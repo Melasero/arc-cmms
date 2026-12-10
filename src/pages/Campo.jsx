@@ -1,11 +1,12 @@
 import { useState, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot } from 'lucide-react'
 import { useCrearObservacion, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
+import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
   estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
@@ -23,6 +24,7 @@ const MODOS = {
   obs_mec:   { label: 'Observación Mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
   obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   repuestos: { label: 'Repuestos pedidos', icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
+  neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
 }
@@ -373,6 +375,68 @@ function Repuestos() {
   )
 }
 
+// ── Neumáticos (misma tabla neu_cocada que la PC) ────────────
+const POS_NEU = ['Dir. Izq', 'Dir. Der', 'T-Izq F', 'T-Der F', 'T-Izq M', 'T-Der M', 'T-Izq T', 'T-Der T', 'Esp-Izq', 'Esp-Der']
+const CLS_NEU = { retiro: 'border-red-400 bg-red-50', alerta: 'border-amber-400 bg-amber-50', ok: 'border-emerald-300 bg-emerald-50', sin_dato: 'border-slate-200 bg-white' }
+const mmOrNull = (v) => (v === '' || v == null ? null : Number(v))
+const minRowNeu = (r) => {
+  const v = POS_NEU.map((_, i) => minCocada(r[`p${i + 1}e`], r[`p${i + 1}i`])).filter(x => x != null)
+  return v.length ? Math.min(...v) : null
+}
+
+function FormNeu({ e, last, onOk }) {
+  const reg = useRegistrarCocada()
+  const [f, setF] = useState(() => {
+    const s = { fecha: hoy(), horometro: e.horas_uso ?? '' }
+    POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) s[k] = last?.[k] ?? '' })
+    return s
+  })
+  const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target.value }))
+  const mins = POS_NEU.map((_, i) => minCocada(mmOrNull(f[`p${i + 1}e`]), mmOrNull(f[`p${i + 1}i`])))
+  const cuenta = (st) => mins.filter(m => cocadaStatus(m) === st).length
+  const submit = async (ev) => {
+    ev.preventDefault()
+    const payload = { equipo_id: e.id, fecha: f.fecha }
+    if (f.horometro !== '') payload.horometro = Number(f.horometro)
+    POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
+    await reg.mutateAsync(payload)
+    onOk('Medición de neumáticos guardada')
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+        <p className="font-semibold text-slate-800">
+          {last ? `Última medición: ${fmtF(last.fecha)}` : 'Este equipo aún no tiene mediciones'}
+        </p>
+        <p className="mt-0.5 tabular-nums text-slate-600">
+          <b className="text-red-700">{cuenta('retiro')}</b> en retiro (≤8 mm) · <b className="text-amber-700">{cuenta('alerta')}</b> en alerta (≤14 mm)
+        </p>
+        {last && <p className="mt-1 text-xs text-slate-500">Los campos vienen con la última medición. Cambia solo los que midas hoy.</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+        <Campo_ label="Horómetro (h)"><input type="number" inputMode="decimal" step="any" value={f.horometro} onChange={set('horometro')} className={inputCls} /></Campo_>
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <span>Cocada (mm)</span><span className="text-center">Ext</span><span className="text-center">Int</span>
+        </div>
+        {POS_NEU.map((d, i) => (
+          <div key={i} className={`grid grid-cols-[1fr_5rem_5rem] items-center gap-2 rounded-xl border-2 px-3 py-2 ${CLS_NEU[cocadaStatus(mins[i])]}`}>
+            <span className="text-sm font-bold text-slate-900">P{i + 1} <span className="font-normal text-slate-500">{d}</span></span>
+            {['e', 'i'].map(l => (
+              <input key={l} type="number" inputMode="decimal" min="0" max="40" step="any" value={f[`p${i + 1}${l}`]} onChange={set(`p${i + 1}${l}`)}
+                aria-label={`P${i + 1} ${l === 'e' ? 'exterior' : 'interior'}`}
+                className="h-12 w-full rounded-lg border border-slate-300 bg-white text-center text-lg font-semibold tabular-nums focus:border-slate-900 focus:outline-none" />
+            ))}
+          </div>
+        ))}
+      </div>
+      <BotonGuardar busy={reg.isPending} error={reg.error}>Guardar medición</BotonGuardar>
+    </form>
+  )
+}
+
 const ESTADO_OT = {
   abierta:    { l: 'Abierta',    cls: 'bg-amber-50 text-amber-700' },
   en_proceso: { l: 'En proceso', cls: 'bg-sky-50 text-sky-700' },
@@ -453,6 +517,7 @@ export default function Campo() {
 
   const { equipos, pmCounts, isLoading, error } = usePlanPM()
   const reg = { co: useMonoxido(), rt: useRevisionesTecnicas(), frenos: useFrenosData() }
+  const { data: neu = [] } = useNeuCocada()
   const INTERVALOS = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }
 
   const pmDone = (e) => e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
@@ -471,6 +536,12 @@ export default function Campo() {
       const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e))
       const t = `PM#${nextNum} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
       return { t, c: horasRest < 30 ? 'rojo' : horasRest <= 150 ? 'ambar' : 'verde' }
+    }
+    if (modo === 'neumaticos') {
+      const r = neu.find(x => x.equipo_id === e.id)
+      const m = r && minRowNeu(r)
+      if (m == null) return { t: 'Sin medición', c: 'gris' }
+      return { t: `Mín ${m} mm · ${fmtF(r.fecha)}`, c: { retiro: 'rojo', alerta: 'ambar', ok: 'verde' }[cocadaStatus(m)] ?? 'gris' }
     }
     if (modo === 'historico' || MODOS[modo].area) return { t: e.nombre || '—', c: 'gris' }
     const u = reg[modo].ultimos[e.id]
@@ -561,7 +632,8 @@ export default function Campo() {
 
         {/* Formulario */}
         {modo && equipo && !M.sinEquipo && (
-          modo === 'historico' ? <Historico e={equipo} />
+          modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
+          : modo === 'historico' ? <Historico e={equipo} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
           : modo === 'pm' ? <FormPM e={equipo} pmDone={pmDone(equipo)} onOk={onOk} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
