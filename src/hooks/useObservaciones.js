@@ -22,12 +22,13 @@ export function useObservaciones(equipoId) {
 export function useCrearObservacion() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ equipoId, descripcion, fotos }) => {
+    mutationFn: async ({ equipoId, descripcion, fotos, area, creadoPor }) => {
       const { error } = await supabase.from('observaciones').insert({
         equipo_id: equipoId,
         descripcion,
         fotos: fotos ?? [],
         fecha: new Date().toISOString(),
+        ...(area && { area, creado_por: creadoPor || null }),
       })
       if (error) throw error
     },

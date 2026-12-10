@@ -32,7 +32,12 @@ function ObsCard({ obs }) {
   return (
     <div className={`${SURFACE} p-4 space-y-3`}>
       <div className="flex items-center justify-between">
-        <span className="text-xs text-slate-500 tabular-nums">{fecha}</span>
+        <span className="text-xs text-slate-500 tabular-nums">{fecha}{obs.creado_por ? ` · ${obs.creado_por}` : ''}</span>
+        {obs.area && (
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
+            {obs.area === 'soldadura' ? 'SOLDADURA' : 'MECÁNICA'}
+          </span>
+        )}
       </div>
       {obs.descripcion && (
         <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{obs.descripcion}</p>
