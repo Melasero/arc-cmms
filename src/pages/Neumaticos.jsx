@@ -6,7 +6,7 @@ import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Dir. Izq' },
@@ -398,6 +398,75 @@ function PedidosNeu({ mediciones }) {
   )
 }
 
+// ── Pestaña Historial ──────────────────────────────────────────────────────
+function HistorialNeu({ mediciones }) {
+  const [equipoId, setEquipoId] = useState('')
+  const id = equipoId || mediciones[0]?.equipo_id
+  const { data: filas = [], isLoading } = useNeuHistorial(id)
+  const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+  const minFila = (r) => {
+    const v = POSICIONES.map(p => minCocada(r[p.keyE], r[p.keyI])).filter(x => x != null)
+    return v.length ? Math.min(...v) : null
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="max-w-xs">
+        <Select label="Equipo" value={id ?? ''} onChange={e => setEquipoId(e.target.value)}>
+          {mediciones.map(m => <option key={m.equipo_id} value={m.equipo_id}>{m.equipo?.codigo} – {m.equipo?.nombre}</option>)}
+        </Select>
+      </div>
+      {isLoading && <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>}
+      {!isLoading && filas.length === 0 && (
+        <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
+      )}
+      {filas.length > 0 && (
+        <div className={`${SURFACE} overflow-x-auto`}>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <th className="px-3 py-2 text-left font-semibold">Fecha</th>
+                <th className="px-3 py-2 text-right font-semibold">Horómetro</th>
+                {POSICIONES.map(p => <th key={p.num} className="px-1 py-2 text-center font-semibold" title={p.desc}>{p.label}</th>)}
+                <th className="px-3 py-2 text-right font-semibold">Mín</th>
+                <th className="px-3 py-2 text-right font-semibold" title="Cambio del mínimo respecto a la medición anterior">Cambio</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filas.map((r, idx) => {
+                const m = minFila(r)
+                const prev = filas[idx + 1] ? minFila(filas[idx + 1]) : null
+                const d = m != null && prev != null ? Math.round((m - prev) * 10) / 10 : null
+                return (
+                  <tr key={r.id} className="hover:bg-slate-50/80">
+                    <td className="px-3 py-2 font-medium tabular-nums text-slate-800 whitespace-nowrap">{fmt(r.fecha)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{r.horometro ?? '—'}</td>
+                    {POSICIONES.map(p => {
+                      const v = minCocada(r[p.keyE], r[p.keyI])
+                      return (
+                        <td key={p.num} className="px-1 py-1.5 text-center">
+                          <span className={`inline-block min-w-9 rounded border px-1.5 py-0.5 text-xs font-bold tabular-nums ${statusCls(v).bg}`}>{v ?? '—'}</span>
+                        </td>
+                      )
+                    })}
+                    <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{m ?? '—'}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${d == null ? 'text-slate-400' : d < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+                      {d == null ? '—' : d > 0 ? `+${d}` : d}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
+            Cada celda es el valor mínimo entre exterior e interior (mm). Más reciente primero. Retiro &le;{NEU_PARAMS.retiro} mm · alerta &le;{NEU_PARAMS.alerta} mm.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ── Página principal ───────────────────────────────────────────────────────
 export default function Neumaticos() {
   const { data: mediciones = [], isLoading } = useNeuCocada()
@@ -448,6 +517,7 @@ export default function Neumaticos() {
           { val: 'retiro', label: 'En Retiro', count: retiroCnt },
           { val: 'alerta', label: 'En Alerta', count: alertaCnt },
           { val: 'pedidos', label: 'Pedidos', count: null },
+          { val: 'historial', label: 'Historial', count: null },
         ].map(t => (
           <button key={t.val} onClick={() => setFiltro(t.val)}
             className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px cursor-pointer ${
@@ -467,8 +537,9 @@ export default function Neumaticos() {
       {isLoading && <p className="text-slate-500 text-sm text-center py-10">Cargando...</p>}
 
       {filtro === 'pedidos' && !isLoading && <PedidosNeu mediciones={mediciones} />}
+      {filtro === 'historial' && !isLoading && <HistorialNeu mediciones={mediciones} />}
 
-      {filtro !== 'pedidos' && !isLoading && lista.length === 0 && (
+      {!['pedidos', 'historial'].includes(filtro) && !isLoading && lista.length === 0 && (
         <div className={SURFACE}>
           <EmptyState icon={Gauge} title="No hay mediciones registradas"
             text="Ejecuta el SQL de seed en Supabase o agrega la primera medición"
@@ -476,7 +547,7 @@ export default function Neumaticos() {
         </div>
       )}
 
-      {filtro !== 'pedidos' && (
+      {!['pedidos', 'historial'].includes(filtro) && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {lista.map(m => <EquipoNeu key={m.id} row={m} onSelect={() => setDetalle(m)} />)}
         </div>
