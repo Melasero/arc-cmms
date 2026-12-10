@@ -1,0 +1,130 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+
+const INTERVALO_PM = 300
+
+export function pmTipo(n) {
+  return ['PM1', 'PM2', 'PM1', 'PM3'][((n - 1) % 4)]
+}
+
+export function calcNextPM(horasActual, ultimaPmHoras, pmDone) {
+  let nextHoras
+  if (ultimaPmHoras != null) {
+    nextHoras = ultimaPmHoras + INTERVALO_PM
+  } else {
+    nextHoras = Math.ceil((horasActual + 0.1) / INTERVALO_PM) * INTERVALO_PM
+  }
+  const horasRest = nextHoras - horasActual
+  const nextNum = pmDone + 1
+  const tipo = pmTipo(nextNum)
+  return { nextHoras, horasRest, nextNum, tipo }
+}
+
+export function usePlanPM() {
+  const equiposQ = useQuery({
+    queryKey: ['equipos_pm'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('equipos')
+        .select('id, codigo, nombre, tipo, linea, estado, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm')
+        .order('codigo')
+      if (error) throw error
+      return data ?? []
+    },
+  })
+
+  const prevsQ = useQuery({
+    queryKey: ['preventivos_cerrados'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('ordenes_trabajo')
+        .select('equipo_id')
+        .eq('tipo', 'preventivo')
+        .eq('estado', 'cerrada')
+      if (error) throw error
+      const counts = {}
+      for (const ot of data ?? []) {
+        counts[ot.equipo_id] = (counts[ot.equipo_id] ?? 0) + 1
+      }
+      return counts
+    },
+  })
+
+  return {
+    equipos: equiposQ.data ?? [],
+    pmCounts: prevsQ.data ?? {},
+    isLoading: equiposQ.isLoading || prevsQ.isLoading,
+    error: equiposQ.error || prevsQ.error,
+  }
+}
+
+export function useHistorialPM(equipoId) {
+  return useQuery({
+    queryKey: ['historial_pm', equipoId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('ordenes_trabajo')
+        .select('id, titulo, fecha_cierre, horometro_cierre, descripcion')
+        .eq('equipo_id', equipoId)
+        .eq('tipo', 'preventivo')
+        .eq('estado', 'cerrada')
+        .not('horometro_cierre', 'is', null)
+        .order('horometro_cierre', { ascending: false })
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: !!equipoId,
+  })
+}
+
+export function useRegistrarPM() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, pmNum, tipo, horometro, fecha, horasActual }) => {
+      const ts = fecha ? new Date(fecha + 'T12:00:00').toISOString() : new Date().toISOString()
+      const { error: e1 } = await supabase.from('ordenes_trabajo').insert({
+        equipo_id: equipoId,
+        tipo: 'preventivo',
+        estado: 'cerrada',
+        titulo: `PM#${pmNum} — ${tipo}`,
+        descripcion: `Ejecutado a las ${horometro} h`,
+        sistema: 'PREVENTIVO',
+        trabajos_realizados: `Mantenimiento preventivo PM#${pmNum} (${tipo}) ejecutado a las ${horometro} h`,
+        horometro_cierre: Number(horometro),
+        fecha_apertura: ts,
+        fecha_inicio: ts,
+        fecha_cierre: ts,
+      })
+      if (e1) throw e1
+      const { error: e2 } = await supabase.from('equipos')
+        .update({
+          ...(Number(horometro) >= Number(horasActual ?? 0) && { horas_uso: Number(horometro), fecha_horometro: fecha }),
+          ultima_hora_pm: Number(horometro),
+          fecha_ultima_pm: fecha,
+          ultimo_pm_num: pmNum,
+        })
+        .eq('id', equipoId)
+      if (e2) throw e2
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['equipos_pm'] })
+      qc.invalidateQueries({ queryKey: ['preventivos_cerrados'] })
+      qc.invalidateQueries({ queryKey: ['historial_pm'] })
+      qc.invalidateQueries({ queryKey: ['ordenes'] })
+      qc.invalidateQueries({ queryKey: ['kpis'] })
+    },
+  })
+}
+
+export function useUpdateHorometro() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, horas, fecha }) => {
+      const { error } = await supabase.from('equipos')
+        .update({ horas_uso: Number(horas), fecha_horometro: fecha })
+        .eq('id', equipoId)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
+  })
+}

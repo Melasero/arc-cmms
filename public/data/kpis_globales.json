@@ -1,0 +1,12 @@
+{
+  "dm_global": 88.75,
+  "dm_meta": 88.0,
+  "mtbf_global": 12.48,
+  "mttr_global": 1.58,
+  "total_fallas": 973,
+  "total_equipos": 15,
+  "operativos": 15,
+  "fuera_servicio": 0,
+  "backlog": 175,
+  "disponibilidad_flota": 100.0
+}

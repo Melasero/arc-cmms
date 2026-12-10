@@ -1,0 +1,604 @@
+﻿import { useState, useRef } from 'react'
+import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench } from 'lucide-react'
+import { PageHeader } from '../components/layout/PageHeader'
+import { Modal } from '../components/ui/Modal'
+import { SURFACE, KpiCard } from '../components/ui/Card'
+import {
+  usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro,
+  pmTipo, calcNextPM,
+} from '../hooks/useMantenimiento'
+
+const PM_STYLE = {
+  PM1: 'bg-blue-100 text-blue-700 border-blue-200',
+  PM2: 'bg-violet-100 text-violet-700 border-violet-200',
+  PM3: 'bg-orange-100 text-orange-700 border-orange-200',
+}
+
+function PmBadge({ tipo }) {
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${PM_STYLE[tipo] ?? 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+      {tipo}
+    </span>
+  )
+}
+
+// Semáforo por horas restantes al próximo PM: crítico < 30 h (o vencido), próximo 30–150 h, normal > 150 h
+const NIVELES = {
+  critico: { label: 'Críticos', rango: '< 30 h o vencido', txt: 'text-red-600', bg: 'bg-red-50', border: 'border-red-200', bar: 'bg-red-500', ring: 'ring-red-500', row: 'bg-red-50/70 border-l-red-500', Icon: AlertTriangle },
+  proximo: { label: 'Próximos', rango: '30 – 150 h', txt: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-200', bar: 'bg-amber-500', ring: 'ring-amber-500', row: 'bg-amber-50/50 border-l-amber-500', Icon: Clock },
+  ok: { label: 'Al día', rango: '> 150 h', txt: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200', bar: 'bg-emerald-500', ring: 'ring-emerald-500', row: 'border-l-transparent', Icon: CheckCircle2 },
+}
+const nivelDe = (r) => (r == null ? null : r < 30 ? 'critico' : r <= 150 ? 'proximo' : 'ok')
+const nivelEquipo = (e, pmCounts) => e.horas_uso == null ? null
+  : nivelDe(calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0).horasRest)
+
+function HorasStatus({ horasRest, horas }) {
+  if (!horas && horas !== 0) return <span className="text-slate-500 text-xs">Sin horómetro</span>
+  const rest = Math.round(horasRest)
+  // desgaste del ciclo de 300 h: cuanto menos falta, más llena la barra
+  const pct = Math.min(100, Math.max(0, ((300 - horasRest) / 300) * 100))
+  const s = NIVELES[nivelDe(horasRest)]
+  return (
+    <div className="flex flex-col gap-1.5 min-w-[140px]">
+      <span className={`inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full border text-sm font-bold leading-none ${s.bg} ${s.border} ${s.txt} ${rest <= 0 ? 'animate-pulse' : ''}`}>
+        <s.Icon size={14} />
+        {rest <= 0 ? `VENCIDO ${Math.abs(rest)} h` : <>{rest} h <span className="font-medium opacity-80">faltan</span></>}
+      </span>
+      <div className="h-1.5 w-24 bg-slate-100 rounded-full overflow-hidden" title={`${Math.round(pct)}% del ciclo de 300 h`}>
+        <div className={`h-full ${s.bar} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  )
+}
+
+// Stepper: nodos unidos por una línea; el paso actual lleva anillo del color de urgencia
+function CicloPM({ pmDone, nextNum, nivel }) {
+  const start = Math.max(1, nextNum - 2)
+  const items = Array.from({ length: 5 }, (_, i) => start + i)
+  const ring = NIVELES[nivel ?? 'ok'].ring
+  return (
+    <div className="relative flex items-center gap-3">
+      <div className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-slate-300" aria-hidden />
+      {items.map(n => {
+        const done = n <= pmDone
+        const isNext = n === nextNum
+        const tipo = pmTipo(n)
+        const cls = isNext
+          ? `bg-white text-slate-900 border-slate-400 ring-2 ring-offset-2 ${ring}`
+          : done
+          ? 'bg-slate-200 text-slate-600 border-slate-300'
+          : 'bg-white text-slate-500 border-slate-300'
+        return (
+          <span key={n}
+            title={`PM#${n} — ${tipo}${done ? ' ✓' : isNext ? ' ← próximo' : ''}`}
+            className={`relative z-10 inline-flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full border text-[11px] leading-none font-bold ${cls}`}>
+            <span className="text-[10px] font-medium opacity-80">#{n}</span>
+            <span>{done ? '✓' : tipo}</span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+// Celda de horómetro editable inline
+function HorometroCell({ equipo }) {
+  const [editing, setEditing] = useState(false)
+  const [val, setVal] = useState('')
+  const [fecha, setFecha] = useState('')
+  const updateH = useUpdateHorometro()
+  const inputRef = useRef(null)
+
+  const startEdit = (e) => {
+    e.stopPropagation()
+    setVal(equipo.horas_uso != null ? String(equipo.horas_uso) : '')
+    setFecha(new Date().toLocaleDateString('en-CA'))
+    setEditing(true)
+    setTimeout(() => inputRef.current?.select(), 0)
+  }
+
+  const save = async (e) => {
+    e?.stopPropagation()
+    const h = parseFloat(val)
+    if (!isNaN(h) && h >= 0 && fecha) {
+      await updateH.mutateAsync({ equipoId: equipo.id, horas: h, fecha })
+    }
+    setEditing(false)
+  }
+
+  const onKey = (e) => {
+    if (e.key === 'Enter') save()
+    if (e.key === 'Escape') setEditing(false)
+    e.stopPropagation()
+  }
+
+  if (editing) {
+    return (
+      <div className="flex flex-col items-center gap-1" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center gap-1">
+          <input
+            ref={inputRef}
+            type="number"
+            value={val}
+            onChange={e => setVal(e.target.value)}
+            onKeyDown={onKey}
+            className="w-24 px-2 py-1 border-2 border-sky-400 rounded-lg text-sm font-mono text-center focus:outline-none"
+            placeholder="0"
+            autoFocus
+          />
+          <span className="text-xs text-slate-500">h</span>
+        </div>
+        <input
+          type="date"
+          value={fecha}
+          onChange={e => setFecha(e.target.value)}
+          onKeyDown={onKey}
+          className="w-32 px-1 py-0.5 border border-slate-300 rounded text-xs focus:outline-none focus:border-sky-400"
+        />
+        <div className="flex gap-1">
+          <button onClick={save} disabled={updateH.isPending} title="Guardar"
+            className="w-7 h-6 flex items-center justify-center rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
+            <Check size={12} />
+          </button>
+          <button onClick={() => setEditing(false)} title="Cancelar"
+            className="w-7 h-6 flex items-center justify-center rounded border border-slate-300 text-slate-500 hover:bg-slate-50 cursor-pointer">
+            <X size={12} />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <button
+      onClick={startEdit}
+      title="Click para actualizar horómetro"
+      className="group relative flex flex-col items-center gap-0.5 cursor-pointer hover:bg-sky-50 pl-2 pr-6 py-1 rounded-lg transition-colors border border-dashed border-slate-300 hover:border-sky-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+    >
+      {equipo.horas_uso != null
+        ? <>
+          <span className="font-mono tabular-nums font-semibold text-slate-800 text-sm">{equipo.horas_uso.toLocaleString()} h</span>
+          <span className="text-[12px] text-slate-500 tabular-nums">
+            {equipo.fecha_horometro ? new Date(String(equipo.fecha_horometro).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'sin fecha'}
+          </span>
+        </>
+        : <span className="text-slate-500 text-xs italic">click para ingresar</span>
+      }
+      <Pencil size={13} className="absolute right-1.5 top-1.5 text-slate-500 opacity-40 group-hover:opacity-100 group-hover:text-sky-600 transition-opacity" />
+    </button>
+  )
+}
+
+// Modal para registrar ejecución de PM
+// Trabajan ~8–14 h/día (promedio 11): fecha estimada en que se alcanzan las horas restantes
+const HORAS_DIA = { min: 8, prom: 11, max: 14 }
+function fechaEstimada(horasRest, base) {
+  if (horasRest == null) return null
+  const f = (hd) => {
+    const d = new Date(base ? String(base).slice(0, 10) + 'T12:00:00' : Date.now())
+    d.setDate(d.getDate() + Math.max(0, Math.ceil(horasRest / hd)))
+    return d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit' })
+  }
+  return { prom: f(HORAS_DIA.prom), desde: f(HORAS_DIA.max), hasta: f(HORAS_DIA.min) }
+}
+
+function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onClose }) {
+  const [horometro, setHorometro] = useState(String(nextHoras ?? currentHoras ?? ''))
+  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10))
+  const registrar = useRegistrarPM()
+
+  const handleConfirm = async () => {
+    const h = parseFloat(horometro)
+    if (isNaN(h) || h < 0) return
+    await registrar.mutateAsync({ equipoId: equipo.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: equipo.horas_uso })
+    onClose()
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Ejecutar PM#${nextNum} — ${tipo}`}>
+      <div className="flex flex-col gap-5">
+        <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+          <div>
+            <p className="font-mono font-bold text-slate-900">{equipo.codigo}</p>
+            <p className="text-xs text-slate-500 truncate">{equipo.nombre}</p>
+          </div>
+          <div className="ml-auto">
+            <PmBadge tipo={tipo} />
+            <p className="text-[12px] text-slate-500 text-right mt-0.5">PM #{nextNum}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Fecha de ejecución</label>
+            <input type="date" value={fecha} onChange={e => setFecha(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Horómetro al ejecutar</label>
+            <div className="flex items-center gap-2">
+              <input type="number" value={horometro} onChange={e => setHorometro(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleConfirm()}
+                placeholder="Ej: 1500"
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 font-mono"
+                autoFocus />
+              <span className="text-sm text-slate-500">h</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              {nextHoras != null && <>Programado: {nextHoras.toLocaleString()} h · </>}
+              {currentHoras != null && <>Actual: {currentHoras.toLocaleString()} h</>}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button onClick={onClose}
+            className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">
+            Cancelar
+          </button>
+          <button
+            onClick={handleConfirm}
+            disabled={registrar.isPending || !horometro}
+            className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer flex items-center gap-2">
+            <Check size={14} />
+            {registrar.isPending ? 'Guardando…' : 'Confirmar ejecución'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// Modal historial de PMs por equipo
+function ModalHistorial({ equipo, pmDone, onClose }) {
+  const { data: historial = [], isLoading } = useHistorialPM(equipo.id)
+
+  return (
+    <Modal open onClose={onClose} title={`Historial PM — ${equipo.codigo}`}>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-slate-500">{equipo.nombre} · {pmDone} PM{pmDone !== 1 ? 's' : ''} ejecutado{pmDone !== 1 ? 's' : ''}</p>
+
+        {isLoading && <p className="text-center py-8 text-slate-500 text-sm">Cargando…</p>}
+
+        {!isLoading && historial.length === 0 && (
+          <p className="text-center py-8 text-slate-500 text-sm">No hay PMs registrados para este equipo</p>
+        )}
+
+        {!isLoading && historial.length > 0 && (
+          <div className="overflow-hidden border border-slate-200 rounded-xl">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase tracking-wide">
+                  <th className="text-center px-3 py-2 font-medium">#</th>
+                  <th className="text-left px-3 py-2 font-medium">Tipo</th>
+                  <th className="text-center px-3 py-2 font-medium">Horómetro</th>
+                  <th className="text-left px-3 py-2 font-medium">Fecha</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historial.map((h) => {
+                  const pmN = h.titulo?.match(/PM#(\d+)/)?.[1] ?? '?'
+                  const tipoMatch = h.titulo?.match(/—\s*(PM\d)/)
+                  const tipo = tipoMatch ? tipoMatch[1] : pmTipo(pmN)
+                  const fecha = h.fecha_cierre
+                    ? new Date(h.fecha_cierre).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : '—'
+                  return (
+                    <tr key={h.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                      <td className="px-3 py-2.5 text-center font-mono text-xs text-slate-500">#{pmN}</td>
+                      <td className="px-3 py-2.5">
+                        <PmBadge tipo={tipo} />
+                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono tabular-nums font-semibold text-slate-900">
+                        {h.horometro_cierre != null ? `${h.horometro_cierre.toLocaleString()} h` : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600 tabular-nums">{fecha}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+// Menú ⋮ con posición fija para que no lo recorte el overflow de la tabla
+function MenuAcciones({ onHistorial }) {
+  const [pos, setPos] = useState(null)
+  const abrir = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setPos({ top: r.bottom + 4, right: window.innerWidth - r.right })
+  }
+  return (
+    <>
+      <button onClick={abrir} title="Más acciones" aria-label="Más acciones" aria-haspopup="menu"
+        className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition-colors cursor-pointer">
+        <MoreVertical size={16} />
+      </button>
+      {pos && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setPos(null)} />
+          <div role="menu" style={{ top: pos.top, right: pos.right }}
+            className="fixed z-50 w-52 bg-white border border-slate-200 rounded-lg shadow-lg py-1 text-sm text-left">
+            <button role="menuitem" onClick={() => { setPos(null); onHistorial() }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50 cursor-pointer">
+              <History size={14} /> Ver historial
+            </button>
+            <button role="menuitem" disabled
+              className="w-full flex items-center gap-2 px-3 py-2 text-slate-500 cursor-not-allowed">
+              <X size={14} /> Omitir / reprogramar <span className="text-[11px]">(próx.)</span>
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
+  const horas = equipo.horas_uso ?? null
+  const { nextHoras, horasRest, nextNum, tipo } = horas != null
+    ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone)
+    : { nextHoras: null, horasRest: null, nextNum: pmDone + 1, tipo: pmTipo(pmDone + 1) }
+
+  const fechaEst = fechaEstimada(horasRest, equipo.fecha_horometro)
+  const nivel = nivelDe(horasRest)
+  const rowBg = `border-l-4 ${nivel ? NIVELES[nivel].row : 'border-l-transparent'} ${nivel === 'ok' || !nivel ? 'hover:bg-slate-50/80' : ''}`
+
+  return (
+    <tr className={`border-b border-slate-100 transition-colors cursor-pointer ${rowBg}`}
+      onClick={() => onHistorial(equipo, pmDone)}>
+      {/* Equipo */}
+      <td className="px-4 py-3 align-middle">
+        <div className="font-bold text-slate-900 font-mono text-sm">{equipo.codigo}</div>
+        <div className="text-xs text-slate-500 truncate max-w-[180px] capitalize">{equipo.tipo ?? equipo.nombre}</div>
+      </td>
+      {/* Último PM ejecutado */}
+      <td className="px-4 py-3">
+        {pmDone > 0 ? (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono font-bold text-slate-900 text-sm">PM#{pmDone}</span>
+              <PmBadge tipo={pmTipo(pmDone)} />
+            </div>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {equipo.fecha_ultima_pm ? new Date(String(equipo.fecha_ultima_pm).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
+              {equipo.ultima_hora_pm != null && <> · {Number(equipo.ultima_hora_pm).toLocaleString()} h</>}
+            </span>
+          </div>
+        ) : <span className="text-slate-500 text-xs">—</span>}
+      </td>
+      {/* Horómetro actual — editable */}
+      <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>
+        <HorometroCell equipo={equipo} />
+      </td>
+      {/* Ciclo visual */}
+      <td className="px-4 py-3">
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} />
+      </td>
+      {/* Acción */}
+      <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-center gap-1">
+          <button
+            onClick={() => onRegistrar(equipo, nextNum, tipo, nextHoras)}
+            title={`Registrar PM#${nextNum} como ejecutado`}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${nivel === 'critico'
+              ? 'bg-red-600 text-white border-red-600 hover:bg-red-700'
+              : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'}`}>
+            <Wrench size={13} /> Registrar PM
+          </button>
+          <MenuAcciones onHistorial={() => onHistorial(equipo, pmDone)} />
+        </div>
+      </td>
+      {/* Próximo PM */}
+      <td className="px-4 py-3">
+        <div className="flex items-center gap-2">
+          <PmBadge tipo={tipo} />
+          {nextHoras != null && (
+            <span className="text-xs text-slate-500 tabular-nums">a las {nextHoras.toLocaleString()} h</span>
+          )}
+        </div>
+        {fechaEst && (
+          <p className="text-xs text-slate-500 mt-1 tabular-nums" title="Según 8–14 h/día de trabajo">
+            {horasRest <= 0 ? 'Debió ser: ya vencido' : <>≈ <b className="text-slate-700">{fechaEst.prom}</b> <span className="text-slate-500">({fechaEst.desde} – {fechaEst.hasta})</span></>}
+          </p>
+        )}
+      </td>
+      {/* Estado */}
+      <td className="px-4 py-3">
+        <HorasStatus horasRest={horasRest} horas={horas} />
+      </td>
+    </tr>
+  )
+}
+
+function TablaLinea({ equipos, pmCounts, linea, filtro, busqueda }) {
+  const [modalRegistrar, setModalRegistrar] = useState(null) // { equipo, nextNum, tipo }
+  const [modalHistorial, setModalHistorial] = useState(null) // { equipo, pmDone }
+
+  const [orden, setOrden] = useState({ col: 'estado', dir: 1 })
+  const ordenar = (col) => setOrden(o => ({ col, dir: o.col === col ? -o.dir : 1 }))
+
+  const done = (e) => e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
+  const calc = (e) => calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, done(e))
+  const valor = {
+    equipo: e => e.codigo,
+    ultimo: e => (e.fecha_ultima_pm ? String(e.fecha_ultima_pm).slice(0, 10) : null),
+    horometro: e => e.horas_uso,
+    proximo: e => calc(e).nextHoras,
+    estado: e => calc(e).horasRest,
+  }[orden.col]
+  // sin dato siempre al final, sea cual sea la dirección
+  const lista = equipos
+    .filter(e => e.linea === linea)
+    .filter(e => !filtro || nivelEquipo(e, pmCounts) === filtro)
+    .filter(e => !busqueda || e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase()))
+    .sort((a, b) => {
+      const va = valor(a), vb = valor(b)
+      if (va == null && vb == null) return 0
+      if (va == null) return 1
+      if (vb == null) return -1
+      return (va < vb ? -1 : va > vb ? 1 : 0) * orden.dir
+    })
+
+  const Th = ({ col, className, children }) => (
+    <th className={`${className} font-medium`}>
+      <button onClick={() => ordenar(col)} className="inline-flex items-center gap-1 uppercase hover:text-slate-800 cursor-pointer">
+        {children}
+        <span className={orden.col === col ? 'text-blue-600' : 'text-slate-500'}>
+          {orden.col === col ? (orden.dir === 1 ? '▲' : '▼') : '↕'}
+        </span>
+      </button>
+    </th>
+  )
+
+  if (!lista.length) return (
+    <div className="text-center py-16 text-slate-500">
+      <p className="text-sm">{filtro || busqueda ? 'Ningún equipo coincide con el filtro' : 'No hay equipos en esta línea'}</p>
+    </div>
+  )
+
+  return (
+    <div>
+      <div className={`${SURFACE} overflow-hidden overflow-x-auto`}>
+        <table className="w-full min-w-[1000px] text-sm">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase tracking-wide">
+              <Th col="equipo" className="text-left px-4 py-3">Equipo</Th>
+              <Th col="ultimo" className="text-left px-4 py-3">Último PM</Th>
+              <Th col="horometro" className="text-center px-4 py-3">Horómetro actual</Th>
+              <th className="text-left px-4 py-3 font-medium">Ciclo PM</th>
+              <th className="text-center px-3 py-3 font-medium">Acción</th>
+              <Th col="proximo" className="text-left px-4 py-3">Próximo PM</Th>
+              <Th col="estado" className="text-left px-4 py-3">Estado</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map(e => (
+              <EquipoRow
+                key={e.id}
+                equipo={e}
+                pmDone={done(e)}
+                onHistorial={(eq, done) => setModalHistorial({ equipo: eq, pmDone: done })}
+                onRegistrar={(eq, nextNum, tipo, nextHoras) => setModalRegistrar({ equipo: eq, nextNum, tipo, nextHoras })}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Leyenda */}
+      <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-500">
+        <div className="flex items-center gap-1.5">
+          <span className="font-bold">Ciclo (cada 300 h):</span>
+        </div>
+        {['PM1','PM2','PM1','PM3'].map((t, i) => (
+          <div key={i} className="flex items-center gap-1">
+            <span className={`inline-flex px-1.5 py-0.5 rounded border text-[12px] font-bold ${PM_STYLE[t]}`}>{t}</span>
+            <span>→</span>
+          </div>
+        ))}
+        <span className="text-slate-500">(se repite)</span>
+        <span className="ml-4 text-slate-500">· Click en equipo para ver historial · Click en horómetro para actualizar</span>
+      </div>
+
+      {/* Modals */}
+      {modalRegistrar && (
+        <ModalRegistrarPM
+          equipo={modalRegistrar.equipo}
+          nextNum={modalRegistrar.nextNum}
+          tipo={modalRegistrar.tipo}
+          currentHoras={modalRegistrar.equipo.horas_uso}
+          nextHoras={modalRegistrar.nextHoras}
+          onClose={() => setModalRegistrar(null)}
+        />
+      )}
+      {modalHistorial && (
+        <ModalHistorial
+          equipo={modalHistorial.equipo}
+          pmDone={modalHistorial.pmDone}
+          onClose={() => setModalHistorial(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+const TABS = [
+  { val: 'blanca', label: 'Línea Blanca', Icon: Truck },
+  { val: 'amarilla', label: 'Línea Amarilla', Icon: Construction },
+]
+
+export default function Mantenimiento() {
+  const [linea, setLinea] = useState('blanca')
+  const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
+  const [busqueda, setBusqueda] = useState('')
+  const { equipos, pmCounts, isLoading, error } = usePlanPM()
+
+  const blancaCount = equipos.filter(e => e.linea === 'blanca').length
+  const amarillaCount = equipos.filter(e => e.linea === 'amarilla').length
+  const conteo = { critico: 0, proximo: 0, ok: 0 }
+  let sinDatos = 0
+  for (const e of equipos) if (e.linea === linea) { const n = nivelEquipo(e, pmCounts); if (n) conteo[n]++; else sinDatos++ }
+
+  return (
+    <div className="p-4 md:p-5">
+      <PageHeader
+        title="Plan de Mantenimiento"
+        subtitle="Ciclo PM1 → PM2 → PM1 → PM3 cada 300 h · Click en equipo = historial · Horómetro editable"
+      />
+
+      {/* KPIs clicables = filtro rápido */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+        {Object.entries(NIVELES).map(([key, s]) => (
+          <KpiCard key={key} icon={s.Icon} label={s.label} value={conteo[key]} sub={s.rango}
+            tone={{ critico: 'red', proximo: 'amber', ok: 'emerald' }[key]}
+            active={filtro === key}
+            onClick={() => setFiltro(filtro === key ? null : key)} />
+        ))}
+      </div>
+
+      {sinDatos > 0 && <p className="-mt-3 mb-4 text-xs text-slate-500">{sinDatos} equipo{sinDatos !== 1 ? 's' : ''} sin horómetro (no incluido{sinDatos !== 1 ? 's' : ''} en los indicadores)</p>}
+
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-5 border-b border-slate-200">
+      <div className="flex gap-1">
+        {TABS.map(({ val, label, Icon }) => {
+          const count = val === 'blanca' ? blancaCount : amarillaCount
+          return (
+            <button
+              key={val}
+              onClick={() => setLinea(val)}
+              className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer -mb-px
+                ${linea === val ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+            >
+              <Icon size={15} />
+              {label}
+              <span className={`px-1.5 py-0.5 rounded-full text-xs ${linea === val ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>
+                {count}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+        <div className="relative mb-2">
+          <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input type="search" value={busqueda} onChange={e => setBusqueda(e.target.value)}
+            placeholder="Buscar equipo (ARC-012)"
+            aria-label="Buscar por código de equipo"
+            className="w-56 pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-sm text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+        </div>
+      </div>
+
+      {isLoading && <p className="text-slate-500 text-sm py-8 text-center">Cargando plan de mantenimiento…</p>}
+      {error && <p className="text-red-600 text-sm">{error.message}</p>}
+
+      {!isLoading && !error && (
+        <TablaLinea equipos={equipos} pmCounts={pmCounts} linea={linea} filtro={filtro} busqueda={busqueda} />
+      )}
+    </div>
+  )
+}
+

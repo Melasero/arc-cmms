@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary:    #0ea5e9;
+  --color-accent:     #f7931e;
+  --color-ok:         #10b981;
+  --color-warn:       #f59e0b;
+  --color-danger:     #dc2626;
+  --color-violet:     #7c3aed;
+  --color-cyan:       #0891b2;
+
+  --color-bg:         #f8fafc;
+  --color-surface:    #ffffff;
+  --color-card:       #ffffff;
+  --color-card2:      #f1f5f9;
+  --color-border:     #e2e8f0;
+  --color-border2:    #cbd5e1;
+  --color-text:       #0f172a;
+  --color-muted:      #64748b;
+
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* escala tipográfica +1 paso para lectura en taller */
+  --text-xs: 0.8125rem;   --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;   --text-sm--line-height: 1.4rem;
+  --text-base: 1.0625rem; --text-base--line-height: 1.6rem;
+  --text-lg: 1.1875rem;   --text-lg--line-height: 1.75rem;
+  --text-xl: 1.375rem;    --text-xl--line-height: 1.9rem;
+  --text-2xl: 1.625rem;   --text-2xl--line-height: 2.1rem;
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  html {
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  .font-mono, td, input[type="number"], input[type="date"] { font-variant-numeric: tabular-nums; }
+  body { background-color: #f8fafc; color: #0f172a; margin: 0; }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #f1f5f9; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+}

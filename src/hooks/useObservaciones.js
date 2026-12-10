@@ -1,0 +1,44 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+
+export function useObservaciones(equipoId) {
+  return useQuery({
+    queryKey: ['observaciones', equipoId],
+    queryFn: async () => {
+      let q = supabase
+        .from('observaciones')
+        .select('*, equipo:equipos(id, codigo, nombre)')
+        .order('fecha', { ascending: false })
+      if (equipoId) q = q.eq('equipo_id', equipoId)
+      const { data, error } = await q
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: equipoId !== undefined,
+  })
+}
+
+export function useCrearObservacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, descripcion, fotos }) => {
+      const { error } = await supabase.from('observaciones').insert({
+        equipo_id: equipoId,
+        descripcion,
+        fotos: fotos ?? [],
+        fecha: new Date().toISOString(),
+      })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['observaciones'] }),
+  })
+}
+
+export async function uploadFotoObs(file) {
+  const ext = file.name.split('.').pop()
+  const name = `obs/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
+  const { error } = await supabase.storage.from('backlog-fotos').upload(name, file)
+  if (error) throw error
+  const { data } = supabase.storage.from('backlog-fotos').getPublicUrl(name)
+  return data.publicUrl
+}

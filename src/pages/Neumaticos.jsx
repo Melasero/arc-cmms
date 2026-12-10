@@ -1,0 +1,501 @@
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge } from 'lucide-react'
+import { PageHeader } from '../components/layout/PageHeader'
+import { Modal } from '../components/ui/Modal'
+import { Button } from '../components/ui/Button'
+import { Input, Select } from '../components/ui/Input'
+import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
+import { useEquiposSelect } from '../hooks/useOrdenes'
+import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+
+const POSICIONES = [
+  { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Dir. Izq' },
+  { num: 2,  keyE: 'p2e',  keyI: 'p2i',  label: 'P2',  desc: 'Dir. Der' },
+  { num: 3,  keyE: 'p3e',  keyI: 'p3i',  label: 'P3',  desc: 'T-Izq F' },
+  { num: 4,  keyE: 'p4e',  keyI: 'p4i',  label: 'P4',  desc: 'T-Der F' },
+  { num: 5,  keyE: 'p5e',  keyI: 'p5i',  label: 'P5',  desc: 'T-Izq M' },
+  { num: 6,  keyE: 'p6e',  keyI: 'p6i',  label: 'P6',  desc: 'T-Der M' },
+  { num: 7,  keyE: 'p7e',  keyI: 'p7i',  label: 'P7',  desc: 'T-Izq T' },
+  { num: 8,  keyE: 'p8e',  keyI: 'p8i',  label: 'P8',  desc: 'T-Der T' },
+  { num: 9,  keyE: 'p9e',  keyI: 'p9i',  label: 'P9',  desc: 'Esp-Izq' },
+  { num: 10, keyE: 'p10e', keyI: 'p10i', label: 'P10', desc: 'Esp-Der' },
+]
+
+function statusCls(mm) {
+  const s = cocadaStatus(mm)
+  if (s === 'retiro') return { bg: 'bg-red-100 border-red-300 text-red-700', icon: <XCircle size={10} /> }
+  if (s === 'alerta') return { bg: 'bg-amber-100 border-amber-300 text-amber-700', icon: <AlertTriangle size={10} /> }
+  if (s === 'ok') return { bg: 'bg-emerald-50 border-emerald-200 text-emerald-700', icon: <CheckCircle2 size={10} /> }
+  return { bg: 'bg-slate-100 border-slate-200 text-slate-500', icon: null }
+}
+
+// Barra de progreso de cocada (0–33mm)
+function CocadaBar({ mm }) {
+  if (mm == null) return <div className="h-1.5 bg-slate-100 rounded-full" />
+  const pct = Math.max(0, Math.min(100, (mm / NEU_PARAMS.nuevo) * 100))
+  const color = mm <= NEU_PARAMS.retiro ? 'bg-red-500'
+    : mm <= NEU_PARAMS.alerta ? 'bg-amber-500'
+    : 'bg-emerald-500'
+  return (
+    <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+      <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+// Rueda individual — muestra el mínimo entre E e I
+function Rueda({ pos, row }) {
+  const mm = minCocada(row[pos.keyE], row[pos.keyI])
+  const { bg, icon } = statusCls(mm)
+  return (
+    <div className={`flex flex-col items-center p-2 rounded-lg border ${bg} min-w-[52px]`}>
+      <div className="text-[11px] font-bold mb-0.5">{pos.label}</div>
+      <div className="text-xs font-mono font-bold tabular-nums">{mm != null ? `${mm}` : '—'}</div>
+      {mm != null && <div className="text-[10px]">mm</div>}
+      <div className="mt-1">{icon}</div>
+      <div className="w-full mt-1"><CocadaBar mm={mm} /></div>
+    </div>
+  )
+}
+
+// ── Componente de detalle gráfico (vista superior volquete) ────────────────
+
+function TireCell({ mm, label }) {
+  const { bg } = statusCls(mm)
+  return (
+    <div className={`flex flex-col items-center px-2 py-2 rounded border ${bg} w-14`}>
+      <div className="text-[11px] font-semibold">{label}</div>
+      <div className="text-base font-mono font-bold leading-none mt-0.5">{mm != null ? mm : '—'}</div>
+      {mm != null && <div className="text-[10px] leading-none mt-1">mm</div>}
+    </div>
+  )
+}
+
+function TruckLayout({ row }) {
+  const e = num => row[`p${num}e`] ?? null
+  const i = num => row[`p${num}i`] ?? null
+
+  // Eje delantero: P1 (izq) y P2 (der) — llanta simple, mostramos I y E
+  const FrontTire = ({ num }) => (
+    <div className="flex flex-col items-center gap-1">
+      <div className="text-[11px] font-bold text-slate-600">P{num}</div>
+      <div className="flex gap-0.5">
+        <TireCell mm={i(num)} label="I" />
+        <TireCell mm={e(num)} label="E" />
+      </div>
+    </div>
+  )
+
+  // Eje trasero: llanta doble. Izq: [I][E] | Der: [E][I]
+  const DualTire = ({ num, side }) => (
+    <div className="flex flex-col items-center gap-1">
+      <div className="text-[11px] font-bold text-slate-600">P{num}</div>
+      <div className="flex gap-0.5">
+        {side === 'left'
+          ? <><TireCell mm={i(num)} label="I" /><TireCell mm={e(num)} label="E" /></>
+          : <><TireCell mm={e(num)} label="E" /><TireCell mm={i(num)} label="I" /></>
+        }
+      </div>
+    </div>
+  )
+
+  // Pares traseros: [izq, der] por eje
+  const rearAxles = [[3,4],[5,6],[7,8],[9,10]]
+
+  return (
+    <div className="bg-slate-50 rounded-xl p-4 space-y-2">
+      {/* Eje delantero */}
+      <div className="flex items-center justify-between">
+        <FrontTire num={1} />
+        <div className="flex-1 flex flex-col items-center mx-3">
+          <span className="text-[11px] text-slate-500 font-medium tracking-wide uppercase">Eje delantero</span>
+          <div className="w-full h-px bg-slate-300 mt-1" />
+        </div>
+        <FrontTire num={2} />
+      </div>
+
+      {/* Carrocería */}
+      <div className="bg-slate-200 rounded-lg h-8 flex items-center justify-center gap-2">
+        <Truck size={14} className="text-slate-500" />
+        <span className="text-xs text-slate-500 font-semibold tracking-wider">VOLQUETE</span>
+      </div>
+
+      {/* Ejes traseros */}
+      {rearAxles.map(([lNum, rNum], idx) => (
+        <div key={idx} className="flex items-center justify-between">
+          <DualTire num={lNum} side="left" />
+          <div className="flex-1 flex flex-col items-center mx-3">
+            <span className="text-[10px] text-slate-500 uppercase tracking-wide">Eje {idx + 1}</span>
+            <div className="w-full h-px bg-slate-300 mt-1" />
+          </div>
+          <DualTire num={rNum} side="right" />
+        </div>
+      ))}
+
+      {/* Leyenda */}
+      <div className="flex gap-3 pt-1 border-t border-slate-200 justify-center">
+        <span className="text-[11px] text-slate-500">I = Interior · E = Exterior</span>
+        <span className="text-[11px] text-red-500">■ Retiro &lt;{NEU_PARAMS.retiro}mm</span>
+        <span className="text-[11px] text-amber-500">■ Alerta &lt;{NEU_PARAMS.alerta}mm</span>
+        <span className="text-[11px] text-emerald-600">■ OK</span>
+      </div>
+    </div>
+  )
+}
+
+// Resumen por equipo
+function EquipoNeu({ row, onSelect }) {
+  const mins = POSICIONES.map(p => minCocada(row[p.keyE], row[p.keyI]))
+  const retiro = mins.filter(v => v != null && v <= NEU_PARAMS.retiro).length
+  const alerta = mins.filter(v => v != null && v > NEU_PARAMS.retiro && v <= NEU_PARAMS.alerta).length
+  const finiteVals = mins.filter(v => v != null)
+  const minVal = finiteVals.length > 0 ? Math.min(...finiteVals) : null
+  const fechaStr = row.fecha ? new Date(row.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—'
+
+  const borderCol = retiro > 0 ? 'border-l-red-500' : alerta > 0 ? 'border-l-amber-500' : 'border-l-emerald-400'
+
+  return (
+    <div
+      className={`${SURFACE} border-l-4 ${borderCol} p-4 cursor-pointer hover:shadow-md transition-shadow`}
+      onClick={onSelect}
+    >
+      {/* Equipo header */}
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Truck size={13} className="text-slate-500" />
+            <span className="font-bold font-mono text-slate-900">{row.equipo?.codigo}</span>
+            <span className="text-xs text-slate-500 truncate">{row.equipo?.nombre}</span>
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">Medición: {fechaStr}</div>
+        </div>
+        <div className="flex gap-1.5">
+          {retiro > 0 && (
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+              <XCircle size={9} /> {retiro} retiro
+            </span>
+          )}
+          {alerta > 0 && (
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">
+              <AlertTriangle size={9} /> {alerta} alerta
+            </span>
+          )}
+          {retiro === 0 && alerta === 0 && (
+            <span className="inline-flex items-center gap-1 text-[12px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
+              <CheckCircle2 size={9} /> OK
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 10 ruedas — valor mínimo por posición */}
+      <div className="flex flex-wrap gap-1.5">
+        {POSICIONES.map(p => <Rueda key={p.keyE} pos={p} row={row} />)}
+      </div>
+
+      <div className="mt-2 text-[12px] text-slate-500">
+        Mín: {minVal != null ? `${minVal} mm` : '—'}
+        {' · '}Alerta &lt;{NEU_PARAMS.alerta}mm · Retiro &lt;{NEU_PARAMS.retiro}mm
+        {' · '}Click para ver detalle I/E
+      </div>
+    </div>
+  )
+}
+
+// ── Formulario nueva medición ──────────────────────────────────────────────
+function MedicionForm({ onClose }) {
+  const { data: equipos = [] } = useEquiposSelect()
+  const registrar = useRegistrarCocada()
+
+  const initForm = () => {
+    const f = { equipo_id: '', fecha: new Date().toISOString().slice(0,10), horometro: '' }
+    for (const p of POSICIONES) { f[p.keyE] = ''; f[p.keyI] = '' }
+    return f
+  }
+  const [form, setForm] = useState(initForm)
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+
+  const submit = async (e) => {
+    e.preventDefault()
+    if (!form.equipo_id) return
+    const payload = { equipo_id: form.equipo_id, fecha: form.fecha }
+    if (form.horometro) payload.horometro = Number(form.horometro)
+    for (const p of POSICIONES) {
+      if (form[p.keyE] !== '') payload[p.keyE] = Number(form[p.keyE])
+      if (form[p.keyI] !== '') payload[p.keyI] = Number(form[p.keyI])
+    }
+    await registrar.mutateAsync(payload)
+    onClose()
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')}>
+          <option value="">Seleccionar...</option>
+          {equipos.map(eq => <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>)}
+        </Select>
+        <Input label="Fecha *" type="date" value={form.fecha} onChange={set('fecha')} />
+      </div>
+      <Input label="Horómetro (h)" type="number" value={form.horometro} onChange={set('horometro')} placeholder="Opcional" />
+
+      <div>
+        <div className="text-xs font-semibold text-slate-700 mb-2 uppercase tracking-wide">Cocada por posición (mm)</div>
+        <div className="grid grid-cols-5 gap-2">
+          {POSICIONES.map(p => (
+            <div key={p.keyE} className="space-y-1">
+              <label className="text-[12px] text-slate-500 block">
+                {p.label} <span className="text-slate-500">({p.desc})</span>
+              </label>
+              <div className="flex gap-1">
+                <div className="flex-1">
+                  <input
+                    type="number" min="0" max="40" step="0.5"
+                    value={form[p.keyE]} onChange={set(p.keyE)}
+                    placeholder="E"
+                    className="w-full border border-slate-200 rounded px-1 py-1.5 text-xs text-center focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                  <div className="text-[10px] text-center text-slate-500">Ext</div>
+                </div>
+                <div className="flex-1">
+                  <input
+                    type="number" min="0" max="40" step="0.5"
+                    value={form[p.keyI]} onChange={set(p.keyI)}
+                    placeholder="I"
+                    className="w-full border border-slate-200 rounded px-1 py-1.5 text-xs text-center focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  />
+                  <div className="text-[10px] text-center text-slate-500">Int</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
+        <Button type="submit" disabled={registrar.isPending || !form.equipo_id}>
+          {registrar.isPending ? 'Guardando...' : 'Registrar medición'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+// ── Pestaña Pedidos ────────────────────────────────────────────────────────
+function PedidosNeu({ mediciones }) {
+  // Para cada equipo y cada posición, clasifica E e I por separado
+  const items = []
+  for (const row of mediciones) {
+    for (const pos of POSICIONES) {
+      const vals = [
+        { key: pos.keyE, label: 'Ext', mm: row[pos.keyE] },
+        { key: pos.keyI, label: 'Int', mm: row[pos.keyI] },
+      ]
+      for (const v of vals) {
+        if (v.mm == null) continue
+        const st = cocadaStatus(v.mm)
+        if (st === 'retiro' || st === 'alerta') {
+          items.push({
+            equipo: row.equipo,
+            pos: pos.label,
+            lado: v.label,
+            mm: v.mm,
+            estado: st,
+          })
+        }
+      }
+    }
+  }
+
+  const inmediatos = items.filter(i => i.estado === 'retiro')
+  const alertas = items.filter(i => i.estado === 'alerta')
+  // "próximo" = alerta muy cerca al retiro (≤10mm)
+  const proximos = alertas.filter(i => i.mm <= 10)
+  const siguientes = alertas.filter(i => i.mm > 10)
+
+  const Section = ({ titulo, items: list, color, icon: Icon, badge }) => {
+    if (list.length === 0) return null
+    // Agrupa por equipo
+    const byEquipo = {}
+    for (const it of list) {
+      const cod = it.equipo?.codigo ?? '?'
+      if (!byEquipo[cod]) byEquipo[cod] = { equipo: it.equipo, posiciones: [] }
+      byEquipo[cod].posiciones.push(`${it.pos}${it.lado}`)
+    }
+    return (
+      <div className={`${SURFACE} ${color.border} overflow-hidden`}>
+        <div className={`flex items-center gap-2 px-4 py-3 ${color.header}`}>
+          <Icon size={15} className={color.icon} />
+          <span className={`font-semibold text-sm ${color.icon}`}>{titulo}</span>
+          <span className={`ml-auto text-xs font-bold px-2 py-0.5 rounded-full ${color.badge}`}>{list.length} neumático{list.length !== 1 ? 's' : ''}</span>
+        </div>
+        {badge && <div className={`px-4 py-1 text-xs ${color.note}`}>{badge}</div>}
+        <div className="divide-y divide-slate-100">
+          {Object.entries(byEquipo).map(([cod, grp]) => (
+            <div key={cod} className="flex items-center px-4 py-2.5 gap-3">
+              <span className="font-mono font-bold text-sm text-slate-800 w-20">{cod}</span>
+              <span className="text-xs text-slate-500 flex-1">{grp.equipo?.nombre}</span>
+              <div className="flex flex-wrap gap-1 justify-end">
+                {grp.posiciones.map((p, i) => (
+                  <span key={i} className={`text-[12px] font-bold px-1.5 py-0.5 rounded ${color.tag}`}>{p}</span>
+                ))}
+              </div>
+              <span className={`text-xs font-bold ${color.icon} w-16 text-right`}>{grp.posiciones.length} unid.</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* KPIs resumen */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <KpiCard icon={Zap} tone="red" label="Retirar ahora" value={inmediatos.length} />
+        <KpiCard icon={Clock} tone="amber" label="Pedir este mes" value={proximos.length} />
+        <KpiCard icon={ShoppingCart} tone="sky" label="Pedir próximo mes" value={siguientes.length} />
+      </div>
+
+      {items.length === 0 && (
+        <div className={SURFACE}>
+          <EmptyState icon={CheckCircle2} title="¡Todos los neumáticos en buen estado!" text="No hay pedidos pendientes" />
+        </div>
+      )}
+
+      <Section
+        titulo="Retirar y reponer inmediatamente"
+        items={inmediatos}
+        icon={Zap}
+        badge={`Cocada ≤${NEU_PARAMS.retiro}mm — FUERA DE SERVICIO`}
+        color={{
+          border: 'border-red-200', header: 'bg-red-50', icon: 'text-red-700',
+          badge: 'bg-red-200 text-red-800', note: 'bg-red-50 text-red-600', tag: 'bg-red-100 text-red-700'
+        }}
+      />
+      <Section
+        titulo="Pedir este mes"
+        items={proximos}
+        icon={Clock}
+        badge={`Cocada ≤10mm — ordenar antes de que llegue a retiro`}
+        color={{
+          border: 'border-amber-200', header: 'bg-amber-50', icon: 'text-amber-700',
+          badge: 'bg-amber-200 text-amber-800', note: 'bg-amber-50 text-amber-600', tag: 'bg-amber-100 text-amber-700'
+        }}
+      />
+      <Section
+        titulo="Pedir el próximo mes"
+        items={siguientes}
+        icon={ShoppingCart}
+        badge={`Cocada 10–${NEU_PARAMS.alerta}mm — en alerta, planificar pedido`}
+        color={{
+          border: 'border-sky-200', header: 'bg-sky-50', icon: 'text-sky-700',
+          badge: 'bg-sky-200 text-sky-800', note: 'bg-sky-50 text-sky-600', tag: 'bg-sky-100 text-sky-700'
+        }}
+      />
+    </div>
+  )
+}
+
+// ── Página principal ───────────────────────────────────────────────────────
+export default function Neumaticos() {
+  const { data: mediciones = [], isLoading } = useNeuCocada()
+  const [showForm, setShowForm] = useState(false)
+  const [filtro, setFiltro] = useState('todos')
+  const [detalle, setDetalle] = useState(null)
+
+  const posMin = (m) => POSICIONES.map(p => minCocada(m[p.keyE], m[p.keyI]))
+
+  const lista = mediciones.filter(m => {
+    if (filtro === 'todos') return true
+    const mins = posMin(m)
+    if (filtro === 'retiro') return mins.some(v => v != null && v <= NEU_PARAMS.retiro)
+    if (filtro === 'alerta') return mins.some(v => v != null && v <= NEU_PARAMS.alerta)
+    return true
+  })
+
+  const retiroCnt = mediciones.filter(m => posMin(m).some(v => v != null && v <= NEU_PARAMS.retiro)).length
+  const alertaCnt = mediciones.filter(m => posMin(m).some(v => v != null && v <= NEU_PARAMS.alerta)).length
+
+  return (
+    <div className="p-4 md:p-5">
+      <PageHeader
+        title="Neumáticos"
+        subtitle="Estado de cocada por equipo · alerta &lt;14mm · retiro &lt;8mm"
+      />
+
+      {/* Alertas resumen */}
+      {(retiroCnt > 0 || alertaCnt > 0) && (
+        <div className="flex flex-wrap gap-3 mb-5">
+          {retiroCnt > 0 && (
+            <div className="flex items-center gap-2 px-4 py-2 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-medium">
+              <XCircle size={15} /> {retiroCnt} equipo{retiroCnt>1?'s':''} con neumáticos en zona de retiro
+            </div>
+          )}
+          {alertaCnt > 0 && (
+            <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-700 font-medium">
+              <AlertTriangle size={15} /> {alertaCnt} equipo{alertaCnt>1?'s':''} con neumáticos en alerta
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex gap-1 mb-5 border-b border-slate-200">
+        {[
+          { val: 'todos', label: 'Todos', count: mediciones.length },
+          { val: 'retiro', label: 'En Retiro', count: retiroCnt },
+          { val: 'alerta', label: 'En Alerta', count: alertaCnt },
+          { val: 'pedidos', label: 'Pedidos', count: null },
+        ].map(t => (
+          <button key={t.val} onClick={() => setFiltro(t.val)}
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px cursor-pointer ${
+              filtro === t.val ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}>
+            {t.val === 'pedidos' && <ShoppingCart size={13} />}
+            {t.label}
+            {t.count != null && <span className={`px-1.5 py-0.5 rounded-full text-xs ${filtro===t.val?'bg-sky-100 text-sky-700':'bg-slate-100 text-slate-500'}`}>{t.count}</span>}
+          </button>
+        ))}
+        <div className="flex-1" />
+        <div className="flex items-center pb-1">
+          <Button onClick={() => setShowForm(true)}><Plus size={14} /> Nueva medición</Button>
+        </div>
+      </div>
+
+      {isLoading && <p className="text-slate-500 text-sm text-center py-10">Cargando...</p>}
+
+      {filtro === 'pedidos' && !isLoading && <PedidosNeu mediciones={mediciones} />}
+
+      {filtro !== 'pedidos' && !isLoading && lista.length === 0 && (
+        <div className={SURFACE}>
+          <EmptyState icon={Gauge} title="No hay mediciones registradas"
+            text="Ejecuta el SQL de seed en Supabase o agrega la primera medición"
+            action={<Button onClick={() => setShowForm(true)}><Plus size={14} /> Nueva medición</Button>} />
+        </div>
+      )}
+
+      {filtro !== 'pedidos' && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {lista.map(m => <EquipoNeu key={m.id} row={m} onSelect={() => setDetalle(m)} />)}
+        </div>
+      )}
+
+      {/* Modal detalle gráfico I/E */}
+      <Modal
+        open={!!detalle}
+        onClose={() => setDetalle(null)}
+        title={detalle ? `${detalle.equipo?.codigo} — Detalle de cocadas` : ''}
+        size="lg"
+      >
+        {detalle && <TruckLayout row={detalle} />}
+      </Modal>
+
+      {/* Modal nueva medición */}
+      <Modal open={showForm} onClose={() => setShowForm(false)} title="Registrar Medición de Cocadas" size="lg">
+        <MedicionForm onClose={() => setShowForm(false)} />
+      </Modal>
+    </div>
+  )
+}

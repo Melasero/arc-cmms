@@ -1,0 +1,338 @@
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor } from 'lucide-react'
+import { usePlanPM, calcNextPM, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
+import { useCreateOT } from '../hooks/useOrdenes'
+import {
+  useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
+  estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
+} from '../hooks/useMonoxidoRT'
+import { SISTEMAS } from '../components/ordenes/OTForm'
+import { TIPOS_MANTENIMIENTO } from '../lib/constants'
+
+const MODOS = {
+  horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
+  pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
+  ot:        { label: 'Orden de trabajo', icon: ClipboardList, color: 'bg-indigo-600' },
+  co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
+  rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
+  frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
+}
+
+const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
+const fmtF = (d) => d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—'
+const num = (n) => n == null ? '—' : Number(n).toLocaleString('es-PE')
+const TONO = { rojo: 'text-red-600', ambar: 'text-amber-600', verde: 'text-emerald-600', gris: 'text-slate-500' }
+
+const leerNombre = () => { try { return localStorage.getItem('campo_nombre') ?? '' } catch { return '' } }
+const guardarNombre = (v) => { try { localStorage.setItem('campo_nombre', v) } catch { /* sin storage */ } }
+
+// ── Piezas de UI ─────────────────────────────────────────────
+const inputCls = 'w-full min-h-12 rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30'
+
+function Campo_({ label, children }) {
+  return <label className="flex flex-col gap-1.5"><span className="text-sm font-semibold text-slate-700">{label}</span>{children}</label>
+}
+
+function Opciones({ value, onChange, opciones }) {
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${opciones.length}, minmax(0,1fr))` }}>
+      {opciones.map(o => (
+        <button type="button" key={String(o.v)} onClick={() => onChange(o.v)}
+          className={`min-h-12 rounded-xl border-2 px-2 text-sm font-semibold transition-colors ${value === o.v ? o.on : 'border-slate-200 bg-white text-slate-600'}`}>
+          {o.l}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const RESULTADOS = [
+  { v: 'aprobado',  l: 'Aprobado',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
+  { v: 'observado', l: 'Observado', on: 'border-amber-500 bg-amber-50 text-amber-700' },
+  { v: 'rechazado', l: 'Rechazado', on: 'border-red-600 bg-red-50 text-red-700' },
+]
+
+function BotonGuardar({ busy, error, children = 'Guardar' }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 mt-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+      {error && <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se guardó: {error.message ?? String(error)}</p>}
+      <button type="submit" disabled={busy}
+        className="min-h-14 w-full rounded-xl bg-emerald-600 text-lg font-bold text-white active:bg-emerald-700 disabled:opacity-60">
+        {busy ? 'Guardando…' : children}
+      </button>
+    </div>
+  )
+}
+
+// ── Formularios por tipo ─────────────────────────────────────
+function FormHorometro({ e, onOk }) {
+  const upd = useUpdateHorometro()
+  const [horas, setHoras] = useState('')
+  const [fecha, setFecha] = useState(hoy())
+  const h = parseFloat(horas)
+  const menor = !isNaN(h) && e.horas_uso != null && h < e.horas_uso
+  const submit = async (ev) => {
+    ev.preventDefault()
+    if (isNaN(h) || h < 0) return
+    await upd.mutateAsync({ equipoId: e.id, horas: h, fecha })
+    onOk(`Horómetro ${num(h)} h`)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <p className="text-sm text-slate-600">Actual: <b className="tabular-nums text-slate-900">{num(e.horas_uso)} h</b> · {fmtF(e.fecha_horometro)}</p>
+      <Campo_ label="Nuevo horómetro (h)">
+        <input autoFocus required inputMode="decimal" type="number" step="0.1" min="0" value={horas}
+          onChange={ev => setHoras(ev.target.value)} className={`${inputCls} text-2xl font-bold tabular-nums`} placeholder={e.horas_uso ?? ''} />
+      </Campo_>
+      {menor && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Es menor al horómetro actual ({num(e.horas_uso)} h). Revisa antes de guardar.</p>}
+      <Campo_ label="Fecha"><input type="date" value={fecha} onChange={ev => setFecha(ev.target.value)} className={inputCls} /></Campo_>
+      <BotonGuardar busy={upd.isPending} error={upd.error} />
+    </form>
+  )
+}
+
+function FormPM({ e, pmDone, onOk }) {
+  const reg = useRegistrarPM()
+  const { nextHoras, nextNum, tipo } = calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, pmDone)
+  const [horas, setHoras] = useState(String(nextHoras))
+  const [fecha, setFecha] = useState(hoy())
+  const submit = async (ev) => {
+    ev.preventDefault()
+    const h = parseFloat(horas)
+    if (isNaN(h) || h < 0) return
+    await reg.mutateAsync({ equipoId: e.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: e.horas_uso })
+    onOk(`PM#${nextNum} (${tipo}) registrado`)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="rounded-xl bg-emerald-50 px-4 py-3">
+        <p className="text-2xl font-bold text-emerald-800">PM#{nextNum} · {tipo}</p>
+        <p className="text-sm text-emerald-700 tabular-nums">Programado a las {num(nextHoras)} h · actual {num(e.horas_uso)} h</p>
+      </div>
+      <Campo_ label="Horómetro al ejecutar (h)">
+        <input required inputMode="decimal" type="number" step="0.1" min="0" value={horas}
+          onChange={ev => setHoras(ev.target.value)} className={`${inputCls} text-2xl font-bold tabular-nums`} />
+      </Campo_>
+      <Campo_ label="Fecha"><input type="date" value={fecha} onChange={ev => setFecha(ev.target.value)} className={inputCls} /></Campo_>
+      <p className="text-xs text-slate-500">Se crea la OT de preventivo cerrada y se actualiza el plan.</p>
+      <BotonGuardar busy={reg.isPending} error={reg.error}>Registrar PM</BotonGuardar>
+    </form>
+  )
+}
+
+function FormOT({ e, nombre, onOk }) {
+  const crear = useCreateOT()
+  const upd = useUpdateHorometro()
+  const [f, setF] = useState({ tipo: 'correctivo', sistema: '', titulo: '', descripcion: '', trabajos: '', terminada: false, horas: '' })
+  const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target?.value ?? ev }))
+  const submit = async (ev) => {
+    ev.preventDefault()
+    if (!f.titulo.trim()) return
+    const ahora = new Date().toISOString()
+    const h = parseFloat(f.horas)
+    await crear.mutateAsync({
+      equipo_id: e.id, tipo: f.tipo, titulo: f.titulo.trim(),
+      sistema: f.sistema || null, descripcion: f.descripcion || null,
+      trabajos_realizados: f.trabajos || null, creado_por: nombre || null,
+      estado: f.terminada ? 'cerrada' : 'abierta', fecha_apertura: ahora,
+      fecha_inicio: f.terminada ? ahora : null, fecha_cierre: f.terminada ? ahora : null,
+      horometro_cierre: isNaN(h) ? null : h,
+    })
+    // El horómetro de la OT también actualiza el del equipo si es mayor
+    if (!isNaN(h) && h > (e.horas_uso ?? 0)) await upd.mutateAsync({ equipoId: e.id, horas: h, fecha: hoy() })
+    onOk(`OT creada (${f.terminada ? 'cerrada' : 'abierta'})`)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Campo_ label="¿Qué pasó? (título)">
+        <input autoFocus required value={f.titulo} onChange={set('titulo')} className={inputCls} placeholder="Ej. Fuga de aceite en cilindro" />
+      </Campo_>
+      <Campo_ label="Tipo">
+        <select value={f.tipo} onChange={set('tipo')} className={inputCls}>
+          {Object.values(TIPOS_MANTENIMIENTO).map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+        </select>
+      </Campo_>
+      <Campo_ label="Sistema">
+        <select value={f.sistema} onChange={set('sistema')} className={inputCls}>
+          <option value="">— Elegir —</option>
+          {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </Campo_>
+      <Campo_ label="Descripción (opcional)"><textarea rows={2} value={f.descripcion} onChange={set('descripcion')} className={`${inputCls} py-3`} /></Campo_>
+      <Campo_ label="Estado">
+        <Opciones value={f.terminada} onChange={set('terminada')} opciones={[
+          { v: false, l: 'Queda abierta', on: 'border-amber-500 bg-amber-50 text-amber-700' },
+          { v: true,  l: 'Ya terminada',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
+        ]} />
+      </Campo_>
+      {f.terminada && (
+        <Campo_ label="Trabajos realizados"><textarea rows={3} value={f.trabajos} onChange={set('trabajos')} className={`${inputCls} py-3`} /></Campo_>
+      )}
+      <Campo_ label="Horómetro (opcional)">
+        <input inputMode="decimal" type="number" step="0.1" min="0" value={f.horas} onChange={set('horas')} className={`${inputCls} tabular-nums`} placeholder={e.horas_uso ?? ''} />
+      </Campo_>
+      <BotonGuardar busy={crear.isPending || upd.isPending} error={crear.error || upd.error}>Crear OT</BotonGuardar>
+    </form>
+  )
+}
+
+function FormRegistro({ modo, e, nombre, onOk }) {
+  const co = useRegistrarMonoxido(), rt = useRegistrarRT(), fr = useRegistrarFrenosData()
+  const mut = { co, rt, frenos: fr }[modo]
+  const [f, setF] = useState({ fecha: hoy(), resultado: 'aprobado', aprobado: true, nivel_co: '', observaciones: '' })
+  const set = (k) => (v) => setF(s => ({ ...s, [k]: v?.target ? v.target.value : v }))
+  const submit = async (ev) => {
+    ev.preventDefault()
+    const base = { equipoId: e.id, fecha: f.fecha, tecnico: nombre, observaciones: f.observaciones }
+    await mut.mutateAsync(modo === 'co' ? { ...base, aprobado: f.aprobado, nivel_co: f.nivel_co } : { ...base, resultado: f.resultado })
+    onOk(`${MODOS[modo].label} registrado`)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      {modo === 'co' ? (
+        <>
+          <Campo_ label="Resultado">
+            <Opciones value={f.aprobado} onChange={set('aprobado')} opciones={[
+              { v: true,  l: 'Aprobado',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
+              { v: false, l: 'Rechazado', on: 'border-red-600 bg-red-50 text-red-700' },
+            ]} />
+          </Campo_>
+          <Campo_ label="Nivel CO (ppm, opcional)">
+            <input inputMode="decimal" type="number" step="0.1" min="0" value={f.nivel_co} onChange={set('nivel_co')} className={inputCls} />
+          </Campo_>
+        </>
+      ) : (
+        <Campo_ label="Resultado"><Opciones value={f.resultado} onChange={set('resultado')} opciones={RESULTADOS} /></Campo_>
+      )}
+      <Campo_ label="Fecha"><input type="date" value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+      <Campo_ label="Observaciones (opcional)"><textarea rows={2} value={f.observaciones} onChange={set('observaciones')} className={`${inputCls} py-3`} /></Campo_>
+      <BotonGuardar busy={mut.isPending} error={mut.error} />
+    </form>
+  )
+}
+
+// ── Página ───────────────────────────────────────────────────
+export default function Campo() {
+  const [params, setParams] = useSearchParams()
+  const modo = MODOS[params.get('m')] ? params.get('m') : null
+  const equipoId = params.get('e')
+  const [q, setQ] = useState('')
+  const [ok, setOk] = useState('')
+  const [nombre, setNombre] = useState(leerNombre)
+
+  const { equipos, pmCounts, isLoading, error } = usePlanPM()
+  const reg = { co: useMonoxido(), rt: useRevisionesTecnicas(), frenos: useFrenosData() }
+  const INTERVALOS = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }
+
+  const pmDone = (e) => e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
+  const equipo = equipos.find(e => String(e.id) === equipoId)
+
+  // Navegar con historial: el botón "atrás" del celular vuelve un paso
+  const ir = (m, e) => { setOk(''); setParams(Object.fromEntries(Object.entries({ m, e }).filter(([, v]) => v != null))) }
+  const atras = () => window.history.length > 1 ? window.history.back() : ir(equipoId ? modo : null)
+  const onOk = (msg) => { setQ(''); setParams({ m: modo }, { replace: true }); setOk(`${equipo.codigo}: ${msg}`) }
+
+  // Dato rápido de cada equipo según la sección
+  const info = (e) => {
+    if (modo === 'horometro') return { t: `${num(e.horas_uso)} h · ${fmtF(e.fecha_horometro)}`, c: 'gris' }
+    if (modo === 'pm' || modo === 'ot') {
+      if (e.horas_uso == null) return { t: 'Sin horómetro', c: 'gris' }
+      const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e))
+      const t = `PM#${nextNum} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
+      return { t, c: horasRest < 30 ? 'rojo' : horasRest <= 150 ? 'ambar' : 'verde' }
+    }
+    const u = reg[modo].ultimos[e.id]
+    const est = estadoIntervalo(diasDesde(u?.fecha), INTERVALOS[modo])
+    return {
+      t: u ? `Último ${fmtF(u.fecha)} · ${{ vencido: 'VENCIDO', proximo: 'por vencer', ok: 'al día' }[est]}` : 'Sin registro',
+      c: { vencido: 'rojo', proximo: 'ambar', ok: 'verde' }[est] ?? 'gris',
+    }
+  }
+
+  const term = q.trim().toLowerCase()
+  const lista = equipos.filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term))
+
+  const M = modo && MODOS[modo]
+  const titulo = equipo ? equipo.codigo : M ? M.label : 'ARC Campo'
+
+  return (
+    <div className="min-h-dvh bg-slate-50">
+      <header className={`sticky top-0 z-10 flex min-h-14 items-center gap-2 px-2 text-white ${M ? M.color : 'bg-slate-950'}`}>
+        {modo ? (
+          <button onClick={atras} aria-label="Volver" className="flex h-11 w-11 items-center justify-center rounded-full active:bg-white/20"><ChevronLeft size={26} /></button>
+        ) : <span className="w-3" />}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-bold">{titulo}</h1>
+          {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}</p>}
+        </div>
+        {!modo && <Link to="/" className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-slate-300 active:bg-white/10"><Monitor size={16} /> Escritorio</Link>}
+      </header>
+
+      <main className="mx-auto w-full max-w-md px-4 pb-8 pt-4">
+        {ok && (
+          <div role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-white">
+            <CheckCircle2 size={22} className="shrink-0" /><span className="font-semibold">{ok}</span>
+          </div>
+        )}
+        {error && <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Sin conexión con la base de datos: {error.message}</p>}
+
+        {/* Inicio: secciones */}
+        {!modo && (
+          <div className="flex flex-col gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold text-slate-700">Tu nombre (queda en cada registro)</span>
+              <input value={nombre} onChange={ev => { setNombre(ev.target.value); guardarNombre(ev.target.value) }} className={inputCls} placeholder="Ej. Juan Pérez" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {Object.entries(MODOS).map(([k, m]) => (
+                <button key={k} onClick={() => ir(k)}
+                  className={`flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
+                  <m.icon size={34} />
+                  <span className="text-center text-base font-bold leading-tight">{m.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Elegir equipo */}
+        {modo && !equipo && (
+          <div className="flex flex-col gap-3">
+            <div className="relative">
+              <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input type="search" value={q} onChange={ev => setQ(ev.target.value)} placeholder="Buscar equipo (ej. 012)" className={`${inputCls} pl-12`} />
+            </div>
+            {isLoading && <p className="py-10 text-center text-slate-500">Cargando equipos…</p>}
+            {!isLoading && lista.length === 0 && <p className="py-10 text-center text-slate-500">No hay equipos con “{q}”.</p>}
+            <ul className="flex flex-col gap-2">
+              {lista.map(e => {
+                const i = info(e)
+                return (
+                  <li key={e.id}>
+                    <button onClick={() => ir(modo, e.id)}
+                      className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-left active:bg-slate-100">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-slate-900">{e.codigo} <span className="font-normal text-slate-500">· {e.tipo || e.nombre}</span></p>
+                        <p className={`truncate text-sm font-medium tabular-nums ${TONO[i.c]}`}>{i.t}</p>
+                      </div>
+                      <ChevronRight size={20} className="shrink-0 text-slate-400" />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+
+        {/* Formulario */}
+        {modo && equipo && (
+          modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
+          : modo === 'pm' ? <FormPM e={equipo} pmDone={pmDone(equipo)} onOk={onOk} />
+          : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
+          : <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
+        )}
+      </main>
+    </div>
+  )
+}

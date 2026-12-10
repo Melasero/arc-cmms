@@ -1,0 +1,436 @@
+import { useState, useRef } from 'react'
+import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
+import { PageHeader } from '../components/layout/PageHeader'
+import { Modal } from '../components/ui/Modal'
+import { Button } from '../components/ui/Button'
+import { Input, Select, Textarea } from '../components/ui/Input'
+import { Badge } from '../components/ui/Badge'
+import { supabase } from '../lib/supabase'
+import { useEquiposSelect } from '../hooks/useOrdenes'
+import {
+  useBacklogs, useBacklogDetail, useCreateBacklog, useUpdateBacklog,
+  useAddRepuesto, useDeleteRepuesto, uploadFoto, deleteFoto,
+} from '../hooks/useBacklogs'
+import { BADGE_COLORS } from '../lib/constants'
+import { SURFACE, EmptyState } from '../components/ui/Card'
+
+const ESTADOS = ['pendiente', 'en_gestion', 'resuelto', 'cancelado']
+const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
+
+function imprimirBacklog(data) {
+  const eq = data.equipo
+  const fecha = new Date(data.fecha + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const rows = Array.from({ length: 20 }, (_, i) => {
+    const r = data.repuestos[i]
+    return `<tr style="height:22px">
+      <td style="border:1px solid #ccc;text-align:center;font-size:11px">${i + 1}</td>
+      <td style="border:1px solid #ccc;font-size:11px;padding:0 4px">${r?.codigo ?? ''}</td>
+      <td style="border:1px solid #ccc;font-size:11px;padding:0 4px">${r?.descripcion ?? ''}</td>
+      <td style="border:1px solid #ccc;text-align:center;font-size:11px">${r?.cantidad ?? ''}</td>
+      <td style="border:1px solid #ccc;font-size:11px;padding:0 4px"></td>
+    </tr>`
+  }).join('')
+
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Backlog ${eq?.codigo}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; font-size: 12px; }
+    h2 { text-align: center; margin-bottom: 4px; }
+    .sub { text-align: center; color: #555; margin-bottom: 16px; font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #f0f0f0; border: 1px solid #ccc; padding: 4px; font-size: 11px; }
+    .info { display: flex; gap: 24px; margin-bottom: 12px; }
+    .info div { flex: 1; }
+    .label { font-size: 10px; color: #777; text-transform: uppercase; }
+    .val { font-weight: bold; font-size: 13px; }
+    @media print { body { margin: 10px; } }
+  </style></head><body>
+  <h2>FORMATO DE REQUERIMIENTOS — BACKLOG</h2>
+  <div class="sub">PROYECTO: ANDAYCHAHUA · ST.EQ.PR.025.F004</div>
+  <div class="info">
+    <div><div class="label">Equipo / Vehículo</div><div class="val">${eq?.codigo ?? ''} ${eq?.nombre ?? ''}</div></div>
+    <div><div class="label">Placa</div><div class="val">${eq?.placa ?? '—'}</div></div>
+    <div><div class="label">Fecha</div><div class="val">${fecha}</div></div>
+    <div><div class="label">Prioridad</div><div class="val">${data.prioridad?.toUpperCase() ?? ''}</div></div>
+  </div>
+  ${data.descripcion ? `<div style="border:1px solid #ccc;padding:8px;margin-bottom:12px;border-radius:4px"><b>Actividad / Síntoma:</b> ${data.descripcion}</div>` : ''}
+  <div style="font-weight:bold;margin-bottom:4px;font-size:12px">SOLICITUD DE REPUESTOS Y/O PARTES</div>
+  <table>
+    <thead><tr>
+      <th style="width:35px">ITEM</th>
+      <th style="width:100px">CÓDIGO SAP</th>
+      <th>DESCRIPCIÓN</th>
+      <th style="width:60px">CANT.</th>
+      <th style="width:80px">UNIDAD</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div style="display:flex;gap:12px;margin-top:40px;border-top:1px solid #ccc;padding-top:12px">
+    <div style="flex:1;text-align:center;font-size:11px"><div style="border-top:1px solid #999;margin-top:30px">ELABORADO / REVISADO</div></div>
+    <div style="flex:1;text-align:center;font-size:11px"><div style="border-top:1px solid #999;margin-top:30px">SUPERVISIÓN EQUIPOS</div></div>
+    <div style="flex:1;text-align:center;font-size:11px"><div style="border-top:1px solid #999;margin-top:30px">JEFE DE EQUIPOS</div></div>
+    <div style="flex:1;text-align:center;font-size:11px"><div style="border-top:1px solid #999;margin-top:30px">ALMACÉN</div></div>
+  </div>
+  <script>window.onload = () => window.print()</script>
+  </body></html>`
+
+  const w = window.open('', '_blank', 'width=900,height=700')
+  w.document.write(html)
+  w.document.close()
+}
+
+const ESTADO_ICON = {
+  pendiente:   <Clock size={13} className="text-orange-500" />,
+  en_gestion:  <AlertTriangle size={13} className="text-amber-500" />,
+  resuelto:    <CheckCircle2 size={13} className="text-emerald-500" />,
+  cancelado:   <X size={13} className="text-slate-500" />,
+}
+
+// ── Formulario rápido de creación ──────────────────────────────────────────
+function BacklogForm({ onClose }) {
+  const { data: equipos = [] } = useEquiposSelect()
+  const create = useCreateBacklog()
+  const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toISOString().slice(0,10), solicitante: '', descripcion: '', prioridad: 'media' })
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+  const [err, setErr] = useState({})
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const errs = {}
+    if (!form.equipo_id) errs.equipo_id = 'Requerido'
+    if (!form.solicitante.trim()) errs.solicitante = 'Requerido'
+    if (Object.keys(errs).length) { setErr(errs); return }
+    await create.mutateAsync(form)
+    onClose()
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={err.equipo_id}>
+        <option value="">Seleccionar equipo...</option>
+        {equipos.map(eq => <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>)}
+      </Select>
+      <div className="grid grid-cols-2 gap-4">
+        <Input label="Fecha *" type="date" value={form.fecha} onChange={set('fecha')} />
+        <Select label="Prioridad" value={form.prioridad} onChange={set('prioridad')}>
+          {PRIORIDADES.map(p => <option key={p} value={p}>{p.charAt(0).toUpperCase()+p.slice(1)}</option>)}
+        </Select>
+      </div>
+      <Input label="Solicitante *" value={form.solicitante} onChange={set('solicitante')} error={err.solicitante}
+        placeholder="Nombre del técnico o jefe que solicita" />
+      <Textarea label="Descripción / necesidad" value={form.descripcion} onChange={set('descripcion')}
+        placeholder="¿Qué falta o qué se necesita?" rows={3} />
+      <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
+        <Button type="submit" disabled={create.isPending}>
+          {create.isPending ? 'Creando...' : 'Crear Backlog'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+// ── Vista de detalle ───────────────────────────────────────────────────────
+function BacklogDetalle({ backlogId, onClose }) {
+  const { data, isLoading, refetch } = useBacklogDetail(backlogId)
+  const update = useUpdateBacklog()
+  const addRep = useAddRepuesto()
+  const delRep = useDeleteRepuesto()
+  const fileRef = useRef()
+  const [uploading, setUploading] = useState(false)
+  const [addingRep, setAddingRep] = useState(false)
+
+  const handleFotoUpload = async (e) => {
+    const files = Array.from(e.target.files)
+    if (!files.length) return
+    setUploading(true)
+    try {
+      for (const f of files) await uploadFoto(backlogId, f)
+      refetch()
+    } catch (err) {
+      alert('Error al subir foto: ' + err.message)
+    } finally {
+      setUploading(false)
+      e.target.value = ''
+    }
+  }
+
+  const handleDelFoto = async (foto) => {
+    if (!confirm('¿Eliminar esta foto?')) return
+    try { await deleteFoto(foto); refetch() }
+    catch (err) { alert('Error: ' + err.message) }
+  }
+
+  // filas multi-repuesto
+  const [filas, setFilas] = useState([{ codigo: '', descripcion: '', cantidad: 1 }])
+  const setFila = (i, k, v) => setFilas(fs => fs.map((f, j) => j === i ? { ...f, [k]: v } : f))
+  const addFila = () => setFilas(fs => [...fs, { codigo: '', descripcion: '', cantidad: 1 }])
+  const delFila = (i) => setFilas(fs => fs.length > 1 ? fs.filter((_, j) => j !== i) : fs)
+
+  const handleAddRep = async () => {
+    const validas = filas.filter(f => f.codigo.trim() || f.descripcion.trim())
+    if (!validas.length) return
+    for (const f of validas) {
+      await addRep.mutateAsync({ backlog_id: backlogId, codigo: f.codigo, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 1 })
+    }
+    setFilas([{ codigo: '', descripcion: '', cantidad: 1 }])
+    setAddingRep(false)
+  }
+
+  if (isLoading) return <div className="py-10 text-center text-slate-500">Cargando...</div>
+  if (!data) return null
+
+  const eq = data.equipo
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Header info */}
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex-1">
+          <div className="text-xs text-slate-500">Equipo</div>
+          <div className="font-semibold text-slate-900">{eq?.codigo} — {eq?.nombre}</div>
+        </div>
+        <div>
+          <div className="text-xs text-slate-500">Fecha</div>
+          <div className="text-sm text-slate-700">{new Date(data.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'})}</div>
+        </div>
+        <div>
+          <div className="text-xs text-slate-500">Solicitante</div>
+          <div className="text-sm text-slate-700">{data.solicitante}</div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <Badge value={data.prioridad} />
+        <select
+          value={data.estado}
+          onChange={e => update.mutate({ id: backlogId, estado: e.target.value })}
+          className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 cursor-pointer"
+        >
+          {ESTADOS.map(s => <option key={s} value={s}>{s.replace('_',' ')}</option>)}
+        </select>
+      </div>
+
+      {data.descripcion && (
+        <div className="bg-slate-50 rounded-xl p-3 text-sm text-slate-600">{data.descripcion}</div>
+      )}
+
+      {/* Repuestos */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Package size={14} /> Repuestos / Materiales</h3>
+          <Button variant="ghost" onClick={() => setAddingRep(true)}><Plus size={13} /> Agregar</Button>
+        </div>
+
+        {addingRep && (
+          <div className="border border-sky-200 rounded-xl mb-3 bg-sky-50 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-sky-100 text-xs text-sky-700 uppercase tracking-wide">
+                  <th className="text-left px-3 py-2 font-medium w-36">Código SAP</th>
+                  <th className="text-left px-3 py-2 font-medium">Descripción</th>
+                  <th className="text-center px-3 py-2 font-medium w-20">Cant.</th>
+                  <th className="w-8" />
+                </tr>
+              </thead>
+              <tbody>
+                {filas.map((f, i) => (
+                  <tr key={i} className="border-t border-sky-200">
+                    <td className="px-2 py-1.5">
+                      <input value={f.codigo} onChange={e => setFila(i,'codigo',e.target.value)}
+                        placeholder="Ej: 23068345"
+                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white font-mono" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input value={f.descripcion} onChange={e => setFila(i,'descripcion',e.target.value)}
+                        placeholder="Nombre del repuesto..."
+                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input type="number" min="1" value={f.cantidad} onChange={e => setFila(i,'cantidad',e.target.value)}
+                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-center focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
+                    </td>
+                    <td className="px-1 py-1.5 text-center">
+                      <button onClick={() => delFila(i)} className="text-slate-500 hover:text-red-500 transition-colors cursor-pointer">
+                        <X size={13} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex items-center gap-2 px-3 py-2 border-t border-sky-200">
+              <button onClick={addFila}
+                className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 cursor-pointer transition-colors font-medium">
+                <Plus size={12} /> Agregar fila
+              </button>
+              <div className="flex-1" />
+              <Button variant="secondary" onClick={() => { setAddingRep(false); setFilas([{ codigo:'', descripcion:'', cantidad:1 }]) }}>Cancelar</Button>
+              <Button onClick={handleAddRep} disabled={addRep.isPending}>
+                {addRep.isPending ? 'Guardando...' : `Guardar ${filas.filter(f=>f.codigo||f.descripcion).length || ''} repuesto${filas.length > 1 ? 's' : ''}`}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {data.repuestos.length === 0 && !addingRep && (
+          <p className="text-sm text-slate-500 py-2">Sin repuestos aún</p>
+        )}
+        {data.repuestos.map(r => (
+          <div key={r.id} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">
+            <div>
+              {r.codigo && <span className="text-xs font-mono bg-slate-100 px-1.5 py-0.5 rounded mr-2">{r.codigo}</span>}
+              <span className="text-sm text-slate-700">{r.descripcion || '—'}</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-slate-500">x{r.cantidad}</span>
+              <button onClick={() => delRep.mutate({ id: r.id, backlog_id: backlogId })}
+                className="text-slate-500 hover:text-red-500 transition-colors">
+                <Trash2 size={13} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Fotos */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Image size={14} /> Fotos</h3>
+          <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
+            <Upload size={13} /> {uploading ? 'Subiendo...' : 'Subir foto'}
+          </Button>
+          <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFotoUpload} />
+        </div>
+
+        {data.fotos.length === 0 && (
+          <p className="text-sm text-slate-500 py-2">Sin fotos aún</p>
+        )}
+        <div className="grid grid-cols-3 gap-2">
+          {data.fotos.map(f => {
+            const url = supabase.storage.from('backlog-fotos').getPublicUrl(f.storage_path).data?.publicUrl
+            return (
+              <div key={f.id} className="relative group rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+                <img src={url} alt={f.nombre} className="w-full h-full object-cover" />
+                <button onClick={() => handleDelFoto(f)}
+                  className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <X size={10} />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <Button variant="secondary" onClick={() => imprimirBacklog(data)}>🖨 Imprimir PDF</Button>
+        <Button variant="secondary" onClick={onClose}>Cerrar</Button>
+      </div>
+    </div>
+  )
+}
+
+// ── Tarjeta de backlog en la lista ─────────────────────────────────────────
+function BacklogCard({ bl, onClick }) {
+  const cls = BADGE_COLORS[bl.prioridad] ?? 'bg-slate-100 text-slate-600 border-slate-200'
+  const borderCol = {
+    pendiente: 'border-l-orange-400',
+    en_gestion: 'border-l-amber-400',
+    resuelto: 'border-l-emerald-400',
+    cancelado: 'border-l-slate-300',
+  }[bl.estado] ?? 'border-l-slate-200'
+
+  return (
+    <button onClick={onClick}
+      className={`w-full text-left ${SURFACE} border-l-4 ${borderCol} p-4 hover:shadow-md transition-all group`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            {ESTADO_ICON[bl.estado]}
+            <span className="font-semibold text-slate-900 font-mono text-sm">{bl.equipo?.codigo}</span>
+            <span className="text-slate-500 text-xs truncate">{bl.equipo?.nombre}</span>
+          </div>
+          <div className="text-sm text-slate-600 line-clamp-1">{bl.descripcion || 'Sin descripción'}</div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            {new Date(bl.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'})} · {bl.solicitante}
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <span className={`text-[12px] font-bold px-2 py-0.5 rounded-full border ${cls}`}>
+            {bl.prioridad.toUpperCase()}
+          </span>
+          <ChevronRight size={15} className="text-slate-500 group-hover:text-sky-500 transition-colors" />
+        </div>
+      </div>
+    </button>
+  )
+}
+
+// ── Página principal ───────────────────────────────────────────────────────
+const FILTROS = ['todos','pendiente','en_gestion','resuelto']
+
+export default function Backlogs() {
+  const { data: backlogs = [], isLoading } = useBacklogs()
+  const [showForm, setShowForm] = useState(false)
+  const [selectedId, setSelectedId] = useState(null)
+  const [filtro, setFiltro] = useState('pendiente')
+
+  const lista = filtro === 'todos' ? backlogs : backlogs.filter(b => b.estado === filtro)
+  const counts = { todos: backlogs.length }
+  for (const f of ['pendiente','en_gestion','resuelto','cancelado']) {
+    counts[f] = backlogs.filter(b => b.estado === f).length
+  }
+
+  return (
+    <div className="p-4 md:p-5">
+      <PageHeader
+        title="Backlogs de Repuestos"
+        subtitle="Solicitudes pendientes de materiales y repuestos"
+      />
+
+      {/* Tabs de estado */}
+      <div className="flex gap-1 mb-5 border-b border-slate-200">
+        {FILTROS.map(f => (
+          <button key={f} onClick={() => setFiltro(f)}
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px cursor-pointer ${
+              filtro === f ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}>
+            {f === 'todos' ? 'Todos' : f.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
+            <span className={`px-1.5 py-0.5 rounded-full text-xs ${filtro === f ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>
+              {counts[f] ?? 0}
+            </span>
+          </button>
+        ))}
+        <div className="flex-1" />
+        <div className="flex items-center pb-1">
+          <Button onClick={() => setShowForm(true)}>
+            <Plus size={14} /> Nuevo Backlog
+          </Button>
+        </div>
+      </div>
+
+      {isLoading && <p className="text-slate-500 text-sm text-center py-10">Cargando...</p>}
+
+      {!isLoading && lista.length === 0 && (
+        <div className={SURFACE}>
+          <EmptyState icon={Package} title={`No hay backlogs ${filtro !== 'todos' ? `en estado "${filtro}"` : ''}`}
+            action={<Button onClick={() => setShowForm(true)}><Plus size={14} /> Nuevo Backlog</Button>} />
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        {lista.map(bl => (
+          <BacklogCard key={bl.id} bl={bl} onClick={() => setSelectedId(bl.id)} />
+        ))}
+      </div>
+
+      {/* Modal creación */}
+      <Modal open={showForm} onClose={() => setShowForm(false)} title="Nuevo Backlog de Repuesto" size="md">
+        <BacklogForm onClose={() => setShowForm(false)} />
+      </Modal>
+
+      {/* Modal detalle */}
+      <Modal open={!!selectedId} onClose={() => setSelectedId(null)} title="Detalle del Backlog" size="lg">
+        {selectedId && <BacklogDetalle backlogId={selectedId} onClose={() => setSelectedId(null)} />}
+      </Modal>
+    </div>
+  )
+}

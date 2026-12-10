@@ -1,0 +1,47 @@
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Layout } from './components/layout/Layout'
+import { AuthGate } from './components/AuthGate'
+import Dashboard from './pages/Dashboard'
+import { Equipos } from './pages/Equipos'
+import { OrdenesTrabajo } from './pages/OrdenesTrabajo'
+import Mantenimiento from './pages/Mantenimiento'
+import Reportes from './pages/Reportes'
+import Backlogs from './pages/Backlogs'
+import Neumaticos from './pages/Neumaticos'
+import Monoxido from './pages/Monoxido'
+import Frenos from './pages/Frenos'
+import RevisionesTecnicas from './pages/RevisionesTecnicas'
+import Observaciones from './pages/Observaciones'
+import Campo from './pages/Campo'
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 1000 * 60 * 2, retry: 1 } },
+})
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthGate>
+      <BrowserRouter basename="/arc-cmms">
+        <Routes>
+          <Route path="campo" element={<Campo />} />
+          <Route element={<Layout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="equipos" element={<Equipos />} />
+            <Route path="ordenes" element={<OrdenesTrabajo />} />
+            <Route path="mantenimiento" element={<Mantenimiento />} />
+            <Route path="neumaticos" element={<Neumaticos />} />
+            <Route path="backlogs" element={<Backlogs />} />
+            <Route path="monoxido" element={<Monoxido />} />
+            <Route path="frenos" element={<Frenos />} />
+            <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
+            <Route path="observaciones" element={<Observaciones />} />
+            <Route path="reportes" element={<Reportes />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+      </AuthGate>
+    </QueryClientProvider>
+  )
+}

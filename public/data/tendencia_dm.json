@@ -1,0 +1,50 @@
+[
+  {
+    "semana": "S44",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 7,
+    "correctivo": 34,
+    "pendiente": 1
+  },
+  {
+    "semana": "S45",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 35,
+    "correctivo": 245,
+    "pendiente": 62
+  },
+  {
+    "semana": "S46",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 31,
+    "correctivo": 221,
+    "pendiente": 38
+  },
+  {
+    "semana": "S47",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 36,
+    "correctivo": 189,
+    "pendiente": 38
+  },
+  {
+    "semana": "S48",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 35,
+    "correctivo": 176,
+    "pendiente": 21
+  },
+  {
+    "semana": "S49",
+    "año": 2026,
+    "dm_pct": 0,
+    "preventivo": 14,
+    "correctivo": 108,
+    "pendiente": 15
+  }
+]
