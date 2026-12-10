@@ -20,7 +20,12 @@ const MODOS = {
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
-const fmtF = (d) => d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—'
+const horaAhora = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) // HH:MM
+const DURACIONES = [
+  { m: 10, l: '10 min' }, { m: 15, l: '15 min' }, { m: 30, l: '30 min' }, { m: 60, l: '1 h' },
+  { m: 120, l: '2 h' }, { m: 180, l: '3 h' }, { m: 300, l: '5 h' }, { m: 480, l: '8 h' },
+]
+const fmtF =(d) => d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—'
 const num = (n) => n == null ? '—' : Number(n).toLocaleString('es-PE')
 const TONO = { rojo: 'text-red-600', ambar: 'text-amber-600', verde: 'text-emerald-600', gris: 'text-slate-500' }
 
@@ -124,19 +129,21 @@ function FormPM({ e, pmDone, onOk }) {
 function FormOT({ e, nombre, onOk }) {
   const crear = useCreateOT()
   const upd = useUpdateHorometro()
-  const [f, setF] = useState({ tipo: 'correctivo', sistema: '', titulo: '', descripcion: '', trabajos: '', terminada: false, horas: '' })
+  const [f, setF] = useState({ tipo: 'correctivo', sistema: '', trabajos: '', terminada: true, horas: '', fecha: hoy(), hora: horaAhora(), dur: 60 })
   const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target?.value ?? ev }))
   const submit = async (ev) => {
     ev.preventDefault()
-    if (!f.titulo.trim()) return
-    const ahora = new Date().toISOString()
+    const trabajos = f.trabajos.trim()
+    if (!trabajos) return
+    const inicio = new Date(`${f.fecha}T${f.hora || '00:00'}`)
+    const fin = new Date(inicio.getTime() + f.dur * 60000)
     const h = parseFloat(f.horas)
     await crear.mutateAsync({
-      equipo_id: e.id, tipo: f.tipo, titulo: f.titulo.trim(),
-      sistema: f.sistema || null, descripcion: f.descripcion || null,
-      trabajos_realizados: f.trabajos || null, creado_por: nombre || null,
-      estado: f.terminada ? 'cerrada' : 'abierta', fecha_apertura: ahora,
-      fecha_inicio: f.terminada ? ahora : null, fecha_cierre: f.terminada ? ahora : null,
+      equipo_id: e.id, tipo: f.tipo, titulo: trabajos.split('\n')[0].slice(0, 80),
+      sistema: f.sistema || null, trabajos_realizados: trabajos, creado_por: nombre || null,
+      estado: f.terminada ? 'cerrada' : 'abierta', fecha_apertura: inicio.toISOString(),
+      fecha_inicio: f.terminada ? inicio.toISOString() : null, fecha_cierre: f.terminada ? fin.toISOString() : null,
+      horas_trabajo: f.terminada ? f.dur / 60 : 0,
       horometro_cierre: isNaN(h) ? null : h,
     })
     // El horómetro de la OT también actualiza el del equipo si es mayor
@@ -145,8 +152,8 @@ function FormOT({ e, nombre, onOk }) {
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Campo_ label="¿Qué pasó? (título)">
-        <input autoFocus required value={f.titulo} onChange={set('titulo')} className={inputCls} placeholder="Ej. Fuga de aceite en cilindro" />
+      <Campo_ label={f.terminada ? 'Trabajo realizado' : 'Trabajo por realizar'}>
+        <textarea autoFocus required rows={4} value={f.trabajos} onChange={set('trabajos')} className={`${inputCls} py-3`} placeholder="Ej. Cambio de manguera hidráulica del cilindro" />
       </Campo_>
       <Campo_ label="Tipo">
         <select value={f.tipo} onChange={set('tipo')} className={inputCls}>
@@ -159,15 +166,27 @@ function FormOT({ e, nombre, onOk }) {
           {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
       </Campo_>
-      <Campo_ label="Descripción (opcional)"><textarea rows={2} value={f.descripcion} onChange={set('descripcion')} className={`${inputCls} py-3`} /></Campo_>
       <Campo_ label="Estado">
         <Opciones value={f.terminada} onChange={set('terminada')} opciones={[
-          { v: false, l: 'Queda abierta', on: 'border-amber-500 bg-amber-50 text-amber-700' },
           { v: true,  l: 'Ya terminada',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
+          { v: false, l: 'Queda abierta', on: 'border-amber-500 bg-amber-50 text-amber-700' },
         ]} />
       </Campo_>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+        <Campo_ label="Hora de inicio"><input type="time" required value={f.hora} onChange={set('hora')} className={inputCls} /></Campo_>
+      </div>
       {f.terminada && (
-        <Campo_ label="Trabajos realizados"><textarea rows={3} value={f.trabajos} onChange={set('trabajos')} className={`${inputCls} py-3`} /></Campo_>
+        <Campo_ label="¿Cuánto duró?">
+          <div className="grid grid-cols-4 gap-2">
+            {DURACIONES.map(d => (
+              <button type="button" key={d.m} onClick={() => set('dur')(d.m)}
+                className={`min-h-12 rounded-xl border-2 px-1 text-sm font-semibold transition-colors ${f.dur === d.m ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-600'}`}>
+                {d.l}
+              </button>
+            ))}
+          </div>
+        </Campo_>
       )}
       <Campo_ label="Horómetro (opcional)">
         <input inputMode="decimal" type="number" step="0.1" min="0" value={f.horas} onChange={set('horas')} className={`${inputCls} tabular-nums`} placeholder={e.horas_uso ?? ''} />
