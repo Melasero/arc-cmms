@@ -47,3 +47,9 @@
   ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 }
+
+@keyframes relevo-brillo {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.45); }
+}
+@media (prefers-reduced-motion: reduce) { .relevo-parpadeo { animation: none !important; } }

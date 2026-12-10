@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat } from 'lucide-react'
+import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
@@ -15,6 +16,8 @@ import { SISTEMAS } from '../components/ordenes/OTForm'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 
 const MODOS = {
+  relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
+  historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
   horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
   pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
   ot:        { label: 'Orden de trabajo', icon: ClipboardList, color: 'bg-indigo-600' },
@@ -25,7 +28,6 @@ const MODOS = {
   obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   repuestos: { label: 'Repuestos pedidos', icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
-  historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
 }
 
@@ -206,11 +208,12 @@ function FormOT({ e, nombre, onOk }) {
   )
 }
 
-function FormObs({ modo, e, nombre, onOk }) {
-  const esHerr = modo === 'herramientas'
-  const crearObs = useCrearObservacion(), crearHerr = useCrearHerramienta()
-  const crear = esHerr ? crearHerr : crearObs
+function FormObs({ modo, e, equipos, nombre, onOk }) {
+  const esHerr = modo === 'herramientas', esRel = modo === 'relevos'
+  const crearObs = useCrearObservacion(), crearHerr = useCrearHerramienta(), crearRel = useCrearRelevo()
+  const crear = esRel ? crearRel : esHerr ? crearHerr : crearObs
   const [herr, setHerr] = useState('')
+  const [codigo, setCodigo] = useState('')
   const [desc, setDesc] = useState('')
   const [fotos, setFotos] = useState([])
   const [subiendo, setSubiendo] = useState(false)
@@ -227,6 +230,12 @@ function FormObs({ modo, e, nombre, onOk }) {
   }
   const submit = async (ev) => {
     ev.preventDefault()
+    if (esRel) {
+      if (!desc.trim()) return
+      await crearRel.mutateAsync({ equipoCodigo: codigo, nota: desc.trim(), fotos, creadoPor: nombre })
+      setCodigo(''); setDesc(''); setFotos([])
+      return onOk('Relevo anotado')
+    }
     if (esHerr) {
       if (!herr.trim()) return
       await crearHerr.mutateAsync({ herramienta: herr.trim(), descripcion: desc.trim(), fotos, creadoPor: nombre })
@@ -239,6 +248,14 @@ function FormObs({ modo, e, nombre, onOk }) {
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      {esRel && (
+        <Campo_ label="Equipo (opcional)">
+          <select value={codigo} onChange={ev => setCodigo(ev.target.value)} className={inputCls}>
+            <option value="">General / sin equipo</option>
+            {equipos.map(q => <option key={q.id} value={q.codigo}>{q.codigo} · {q.tipo || q.nombre}</option>)}
+          </select>
+        </Campo_>
+      )}
       {esHerr && (
         <Campo_ label="¿Qué herramienta?">
           <input required value={herr} onChange={ev => setHerr(ev.target.value)} className={inputCls} placeholder="Ej. Esmeril 4½″, llave de impacto" />
@@ -261,10 +278,10 @@ function FormObs({ modo, e, nombre, onOk }) {
           ))}
         </div>
       )}
-      <Campo_ label={esHerr ? '¿Qué le pasa? (opcional)' : 'Observación (opcional)'}>
-        <textarea rows={3} value={desc} onChange={ev => setDesc(ev.target.value)} className={`${inputCls} py-3`} placeholder={esHerr ? 'Ej. No enciende, disco gastado' : 'Ej. Soldadura agrietada en soporte del brazo'} />
+      <Campo_ label={esRel ? 'Qué queda pendiente' : esHerr ? '¿Qué le pasa? (opcional)' : 'Observación (opcional)'}>
+        <textarea rows={3} required={esRel} value={desc} onChange={ev => setDesc(ev.target.value)} className={`${inputCls} py-3`} placeholder={esRel ? 'Ej. Falta echar aceite al motor' : esHerr ? 'Ej. No enciende, disco gastado' : 'Ej. Soldadura agrietada en soporte del brazo'} />
       </Campo_>
-      <BotonGuardar busy={crear.isPending || subiendo} error={crear.error}>{esHerr ? 'Reportar herramienta' : 'Guardar observación'}</BotonGuardar>
+      <BotonGuardar busy={crear.isPending || subiendo} error={crear.error}>{esRel ? 'Anotar relevo' : esHerr ? 'Reportar herramienta' : 'Guardar observación'}</BotonGuardar>
     </form>
   )
 }
@@ -475,6 +492,32 @@ function Historico({ e }) {
   )
 }
 
+function RelevosLista() {
+  const { data = [], isLoading } = useRelevos()
+  const hm = (d) => new Date(d).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (isLoading) return null
+  return (
+    <section className="mb-6">
+      <h2 className="mb-2 text-sm font-semibold text-slate-700">Relevos vigentes ({data.length})</h2>
+      {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos. Se borran solos a las 10 am y 10 pm.</p>}
+      <ul className="flex flex-col gap-2">
+        {data.map(r => (
+          <li key={r.id} className="rounded-xl border-l-4 border-red-500 bg-white px-4 py-3 shadow-sm">
+            <p className="font-bold text-slate-900">{r.equipo_codigo || 'General'}</p>
+            <p className="whitespace-pre-line text-slate-800">{r.nota}</p>
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`} · se borra a las {hm(r.expira)}</p>
+            {r.fotos?.length > 0 && (
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function HerramientasLista() {
   const { data = [], isLoading } = useHerramientas()
   const resolver = useResolverHerramienta()
@@ -589,7 +632,8 @@ export default function Campo() {
             <div className="grid grid-cols-2 gap-3">
               {Object.entries(MODOS).map(([k, m]) => (
                 <button key={k} onClick={() => ir(k)}
-                  className={`flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
+                  style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : undefined}
+                  className={`${m.parpadea ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
                   <m.icon size={34} />
                   <span className="text-center text-base font-bold leading-tight">{m.label}</span>
                 </button>
@@ -599,6 +643,7 @@ export default function Campo() {
         )}
 
         {/* Elegir equipo */}
+        {modo === 'relevos' && <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>}
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
 
