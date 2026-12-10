@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { comprimirImagen } from '../lib/imagen'
 
 export function useObservaciones(equipoId) {
   return useQuery({
@@ -34,7 +35,8 @@ export function useCrearObservacion() {
   })
 }
 
-export async function uploadFotoObs(file) {
+export async function uploadFotoObs(original) {
+  const file = await comprimirImagen(original)
   const ext = file.name.split('.').pop()
   const name = `obs/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
   const { error } = await supabase.storage.from('backlog-fotos').upload(name, file)

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { comprimirImagen } from '../lib/imagen'
 
 export function useBacklogs() {
   return useQuery({
@@ -81,7 +82,8 @@ export function useDeleteRepuesto() {
 }
 
 // Supabase Storage — bucket "backlog-fotos" debe crearse en el dashboard
-export async function uploadFoto(backlogId, file) {
+export async function uploadFoto(backlogId, original) {
+  const file = await comprimirImagen(original)
   const ext = file.name.split('.').pop()
   const path = `${backlogId}/${Date.now()}.${ext}`
   const { error: upErr } = await supabase.storage.from('backlog-fotos').upload(path, file)
