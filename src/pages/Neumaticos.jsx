@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
+
+const Visor3D = lazy(() => import('../components/neumaticos/Visor3D'))
 import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -473,6 +475,7 @@ export default function Neumaticos() {
   const [showForm, setShowForm] = useState(false)
   const [filtro, setFiltro] = useState('todos')
   const [detalle, setDetalle] = useState(null)
+  const [modo3D,  setModo3D]  = useState(true)
 
   const posMin = (m) => POSICIONES.map(p => minCocada(m[p.keyE], m[p.keyI]))
 
@@ -553,14 +556,35 @@ export default function Neumaticos() {
         </div>
       )}
 
-      {/* Modal detalle gráfico I/E */}
+      {/* Modal detalle */}
       <Modal
         open={!!detalle}
         onClose={() => setDetalle(null)}
         title={detalle ? `${detalle.equipo?.codigo} — Detalle de cocadas` : ''}
-        size="lg"
+        size="xl"
       >
-        {detalle && <TruckLayout row={detalle} />}
+        {detalle && (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg border border-slate-200 bg-white overflow-hidden">
+                <button onClick={() => setModo3D(true)}
+                  className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${modo3D ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                  🧊 Vista 3D
+                </button>
+                <button onClick={() => setModo3D(false)}
+                  className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border-l border-slate-200 ${!modo3D ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                  📋 Vista 2D
+                </button>
+              </div>
+            </div>
+            {modo3D
+              ? <Suspense fallback={<div className="flex h-[480px] items-center justify-center text-slate-400 text-sm">Cargando visor 3D…</div>}>
+                  <Visor3D row={detalle} />
+                </Suspense>
+              : <TruckLayout row={detalle} />
+            }
+          </div>
+        )}
       </Modal>
 
       {/* Modal nueva medición */}
