@@ -1,39 +1,191 @@
 import { useRef, useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { minCocada, cocadaStatus, NEU_PARAMS } from '../../hooks/useNeumaticos'
 
+// Geometría 6×4: radio/ancho de llanta, posiciones laterales y de ejes (z+ = adelante)
+const R = 0.55, W = 0.36
+const XF = 1.05, XO = 1.16, XI = 0.74
+const ZF = 2.6, Z2 = -1.2, Z3 = -2.6
+
+// shortcut: mapeo P3–P10 a duales (izq impar / der par, ext antes que int) asumido, confirmar con el formato de campo
 const TIRES = [
-  { label:'P1',  desc:'Dir. Izq', keyE:'p1e',  keyI:'p1i',  x:-1.65, z: 2.8, front:true  },
-  { label:'P2',  desc:'Dir. Der', keyE:'p2e',  keyI:'p2i',  x: 1.65, z: 2.8, front:true  },
-  { label:'P3',  desc:'T-Izq F',  keyE:'p3e',  keyI:'p3i',  x:-1.95, z: 0.6, front:false },
-  { label:'P4',  desc:'T-Der F',  keyE:'p4e',  keyI:'p4i',  x: 1.95, z: 0.6, front:false },
-  { label:'P5',  desc:'T-Izq M',  keyE:'p5e',  keyI:'p5i',  x:-1.95, z:-0.6, front:false },
-  { label:'P6',  desc:'T-Der M',  keyE:'p6e',  keyI:'p6i',  x: 1.95, z:-0.6, front:false },
-  { label:'P7',  desc:'T-Izq T',  keyE:'p7e',  keyI:'p7i',  x:-1.95, z:-1.8, front:false },
-  { label:'P8',  desc:'T-Der T',  keyE:'p8e',  keyI:'p8i',  x: 1.95, z:-1.8, front:false },
-  { label:'P9',  desc:'Esp-Izq',  keyE:'p9e',  keyI:'p9i',  x:-1.95, z:-3.0, front:false },
-  { label:'P10', desc:'Esp-Der',  keyE:'p10e', keyI:'p10i', x: 1.95, z:-3.0, front:false },
+  { label:'P1',  desc:'Delantera Izq (DI)', keyE:'p1e',  keyI:'p1i',  x:-XF, z:ZF },
+  { label:'P2',  desc:'Delantera Der (DD)', keyE:'p2e',  keyI:'p2i',  x: XF, z:ZF },
+  { label:'P3',  desc:'Eje 2 Izq Ext',      keyE:'p3e',  keyI:'p3i',  x:-XO, z:Z2 },
+  { label:'P4',  desc:'Eje 2 Der Ext',      keyE:'p4e',  keyI:'p4i',  x: XO, z:Z2 },
+  { label:'P5',  desc:'Eje 2 Izq Int',      keyE:'p5e',  keyI:'p5i',  x:-XI, z:Z2, inner:true },
+  { label:'P6',  desc:'Eje 2 Der Int',      keyE:'p6e',  keyI:'p6i',  x: XI, z:Z2, inner:true },
+  { label:'P7',  desc:'Eje 3 Izq Ext',      keyE:'p7e',  keyI:'p7i',  x:-XO, z:Z3 },
+  { label:'P8',  desc:'Eje 3 Der Ext',      keyE:'p8e',  keyI:'p8i',  x: XO, z:Z3 },
+  { label:'P9',  desc:'Eje 3 Izq Int',      keyE:'p9e',  keyI:'p9i',  x:-XI, z:Z3, inner:true },
+  { label:'P10', desc:'Eje 3 Der Int',      keyE:'p10e', keyI:'p10i', x: XI, z:Z3, inner:true },
 ]
 
 const HEX = { ok: 0x10b981, alerta: 0xf59e0b, retiro: 0xef4444, sin: 0x64748b }
 const getHex = mm => HEX[cocadaStatus(mm)] ?? HEX.sin
 const hexCss = hex => `#${hex.toString(16).padStart(6, '0')}`
 
+const AXIS_X = [0, 0, Math.PI / 2]
+const AXIS_Z = [Math.PI / 2, 0, 0]
+
+// Perfil lateral [z, y] extruido a lo ancho (eje X), centrado en x=0
+function extrudeX(pts, width, bevel = 0) {
+  const s = new THREE.Shape()
+  s.moveTo(...pts[0])
+  pts.slice(1).forEach(p => s.lineTo(...p))
+  s.closePath()
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: width, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 4,
+  })
+  g.translate(0, 0, -width / 2)
+  g.rotateY(-Math.PI / 2)
+  return g
+}
+
+function disposeTree(root) {
+  root.traverse(obj => {
+    if (obj.geometry) obj.geometry.dispose()
+    if (obj.material) [].concat(obj.material).forEach(m => m.dispose())
+  })
+}
+
+// Volvo FMX 6×4 con tolva roquera. `mat` crea y registra materiales (para Rayos X).
+function buildTruck(scene, mat) {
+  const white    = mat({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.08 })
+  const graphite = mat({ color: 0x334155, roughness: 0.42, metalness: 0.6 })
+  const rib      = mat({ color: 0x475569, roughness: 0.38, metalness: 0.65 })
+  const black    = mat({ color: 0x111827, roughness: 0.65 })
+  const fender   = mat({ color: 0x1f2937, roughness: 0.7, side: THREE.DoubleSide })
+  const steel    = mat({ color: 0x374151, roughness: 0.4, metalness: 0.75 })
+  const chrome   = mat({ color: 0xe2e8f0, roughness: 0.12, metalness: 1 })
+  const alu      = mat({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.9 })
+  const glass    = mat({ color: 0x0f172a, roughness: 0.05, metalness: 0.9 })
+  const led      = mat({ color: 0xffffff, emissive: 0xf8fafc, emissiveIntensity: 1.6 })
+  const tail     = mat({ color: 0x7f1d1d, emissive: 0xef4444, emissiveIntensity: 0.9 })
+  const amber    = mat({ color: 0x78350f, emissive: 0xf59e0b, emissiveIntensity: 1.2 })
+
+  const add = (geo, m, [x = 0, y = 0, z = 0] = [], [rx = 0, ry = 0, rz = 0] = []) => {
+    const mesh = new THREE.Mesh(geo, m)
+    mesh.position.set(x, y, z)
+    mesh.rotation.set(rx, ry, rz)
+    mesh.castShadow = mesh.receiveShadow = true
+    scene.add(mesh)
+    return mesh
+  }
+  const box = (size, m, pos, rot) => add(new THREE.BoxGeometry(...size), m, pos, rot)
+  const cyl = (r, len, m, pos, rot, seg = 20) => add(new THREE.CylinderGeometry(r, r, len, seg), m, pos, rot)
+
+  // ── Chasis, ejes y tren motriz ──
+  for (const s of [-1, 1]) {
+    box([0.14, 0.3, 7.2], black, [s * 0.45, 0.9, -0.2])          // largueros
+    box([0.16, 0.16, 5.4], steel, [s * 0.45, 1.13, -1.15])       // subchasis tolva
+    box([0.12, 0.1, 2.0], steel, [s * 0.45, 0.7, (Z2 + Z3) / 2]) // ballesta tándem
+  }
+  for (const z of [3.0, 1.8, 0.2, -1.9, -3.5]) box([0.9, 0.12, 0.12], black, [0, 0.9, z])
+  cyl(0.07, 2.1, steel, [0, R, ZF], AXIS_X)
+  for (const z of [Z2, Z3]) {
+    cyl(0.11, 2.5, steel, [0, R, z], AXIS_X)
+    add(new THREE.SphereGeometry(0.26, 20, 14), steel, [0, R + 0.03, z]).scale.set(1, 1, 1.2) // diferencial
+  }
+  cyl(0.05, 4.6, chrome, [0, 0.62, -0.3], AXIS_Z)               // cardán
+
+  // ── Cabina FMX ──
+  add(extrudeX([[2.0, 1.2], [3.72, 1.2], [3.75, 2.05], [3.55, 3.05], [3.3, 3.15], [2.0, 3.15]], 2.18, 0.06), white)
+  const wsTilt = Math.atan2(-0.18, 0.85)
+  box([2.0, 0.85, 0.02], glass, [0, 2.525 + 0.015, 3.66 + 0.07], [wsTilt, 0, 0])   // parabrisas
+  box([2.3, 0.07, 0.42], black, [0, 3.1, 3.72], [0.12, 0, 0])                       // visera parasol
+  box([1.4, 0.62, 0.05], black, [0, 1.62, 3.82])                                    // parrilla
+  box([1.5, 0.05, 0.03], chrome, [0, 1.62, 3.855], [0, 0, -0.35])                   // franja diagonal
+  cyl(0.07, 0.03, chrome, [0, 1.62, 3.87], AXIS_Z, 24)                              // emblema
+  box([2.45, 0.32, 0.32], steel, [0, 1.02, 3.86])                                   // parachoques
+  box([1.6, 0.12, 0.4], steel, [0, 0.82, 3.8])                                      // cubrecárter
+  for (const s of [-1, 1]) {
+    box([0.42, 0.2, 0.04], black, [s * 0.88, 1.38, 3.82])                           // carcasa faro
+    box([0.36, 0.14, 0.03], led, [s * 0.88, 1.38, 3.845])                           // faro LED
+    box([0.02, 0.62, 0.95], glass, [s * 1.155, 2.6, 2.95])                          // ventana lateral
+    box([0.3, 0.04, 0.04], black, [s * 1.3, 2.75, 3.45])                            // brazo espejo
+    box([0.08, 0.45, 0.22], black, [s * 1.45, 2.55, 3.45])                          // espejo
+    // guardafango delantero
+    add(new THREE.CylinderGeometry(0.66, 0.66, 0.44, 24, 1, true, 0, Math.PI), fender, [s * XF, R, ZF], AXIS_X)
+  }
+
+  // ── Entre cabina y tolva: cilindro telescópico, tanque, escape ──
+  cyl(0.16, 0.7, steel,  [0, 1.45, 1.75], [0.08, 0, 0])
+  cyl(0.13, 0.6, chrome, [0, 2.05, 1.72], [0.08, 0, 0])
+  cyl(0.10, 0.55, chrome, [0, 2.55, 1.68], [0.08, 0, 0])
+  box([0.4, 0.2, 0.3], graphite, [0, 2.85, 1.65])
+  cyl(0.28, 1.2, alu, [-0.85, 0.85, 0.95], AXIS_Z, 28)                              // tanque combustible
+  for (const z of [0.55, 1.35]) add(new THREE.TorusGeometry(0.285, 0.02, 6, 28), black, [-0.85, 0.85, z])
+  cyl(0.06, 0.06, black, [-0.85, 1.15, 1.2])                                        // tapa
+  box([0.4, 0.45, 0.8], black, [0.85, 0.85, 1.0])                                   // caja baterías
+  cyl(0.07, 1.5, steel, [1.0, 2.25, 1.88])                                          // escape
+
+  // ── Tolva roquera ──
+  const topY = z => 2.6 + 0.2 * (z + 3.95) / 5.45
+  box([2.5, 0.1, 4.7], graphite, [0, 1.26, -0.85])                                  // piso
+  box([2.5, 0.1, 0.896], graphite, [0, 1.505, -3.575], [0.579, 0, 0])               // caída trasera
+  box([2.5, 2.15, 0.1], graphite, [0, 2.28, 1.5])                                   // pared frontal
+  box([2.5, 0.08, 1.55], graphite, [0, 3.4, 2.25], [-0.05, 0, 0])                   // visera protectora
+  box([2.5, 0.12, 0.08], rib, [0, 3.38, 3.03])                                      // borde visera
+  box([2.5, 0.95, 0.08], graphite, [0, 2.2, -4.0], [-0.1, 0, 0])                    // compuerta
+  cyl(0.06, 2.6, steel, [0, 2.68, -4.0], AXIS_X)                                    // bisagra compuerta
+  for (const s of [-1, 1]) {
+    add(extrudeX([[1.5, 1.21], [-3.2, 1.21], [-3.95, 1.7], [-3.95, 2.6], [1.5, 2.8]], 0.08), graphite, [s * 1.21, 0, 0])
+    add(extrudeX([[1.5, 2.8], [1.5, 3.36], [2.4, 3.36]], 0.06), graphite, [s * 1.22, 0, 0]) // cartela visera
+    box([0.14, 0.12, 5.5], rib, [s * 1.25, (topY(1.5) + topY(-3.95)) / 2, -1.225], [-0.0367, 0, 0]) // larguero superior
+    box([0.1, 0.14, 4.7], rib, [s * 1.26, 1.25, -0.85])                              // larguero inferior
+    for (const z of [1.2, 0.2, -0.8, -1.8, -2.8]) {                                  // costillas
+      const h = topY(z) - 1.21
+      box([0.07, h, 0.12], rib, [s * 1.285, 1.21 + h / 2, z])
+    }
+    box([0.4, 0.5, 0.03], black, [s * 0.95, 0.5, -3.3])                             // faldón
+    box([0.2, 0.1, 0.03], tail, [s * 0.7, 0.95, -3.82])                             // stop
+  }
+  cyl(0.06, 0.1, amber, [0.95, 3.49, 2.85])                                          // baliza
+}
+
+function buildTire(td, rubber, rim, hub, selMat) {
+  const hex = getHex(minCocada(td.mmE, td.mmI))
+  const g = new THREE.Group()
+  g.position.set(td.x, R, td.z)
+  const side = Math.sign(td.x) * (td.inner ? -1 : 1)
+
+  const ringMat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.35, roughness: 0.4 })
+  const onX = (geo, m) => { const mesh = new THREE.Mesh(geo, m); mesh.rotation.z = Math.PI / 2; return mesh }
+  const torusX = (r, t, m, x = 0) => { const mesh = new THREE.Mesh(new THREE.TorusGeometry(r, t, 10, 56), m); mesh.rotation.y = Math.PI / 2; mesh.position.x = x; return mesh }
+
+  const parts = [
+    onX(new THREE.CylinderGeometry(R, R, W - 0.12, 48), rubber),               // banda
+    onX(new THREE.CylinderGeometry(R - 0.06, R - 0.06, W, 48), rubber),        // flancos
+    onX(new THREE.CylinderGeometry(0.3, 0.3, W + 0.01, 28), rim),              // aro
+    onX(new THREE.CylinderGeometry(0.12, 0.12, W + 0.05, 16), hub),            // maza
+    torusX(R - 0.06, 0.06, rubber, -(W / 2 - 0.06)),                           // hombros redondeados
+    torusX(R - 0.06, 0.06, rubber, W / 2 - 0.06),
+    torusX(R + 0.004, 0.02, ringMat),                                          // línea de estado en banda
+    torusX(0.43, 0.016, ringMat, side * (W / 2 + 0.005)),                      // anillo de estado en flanco
+  ]
+  parts.forEach(p => { p.castShadow = p.receiveShadow = true; p.userData.tireLabel = td.label; g.add(p) })
+
+  const selRing = torusX(R + 0.1, 0.025, selMat, side * (W / 2 + 0.02))
+  selRing.visible = false
+  g.add(selRing)
+  return { group: g, parts, ringMat, selRing }
+}
+
 export default function Visor3D({ row }) {
   const containerRef = useRef()
   const bodyMatsRef  = useRef([])
-  const tiresRef     = useRef([])
   const cameraRef    = useRef(null)
   const controlsRef  = useRef(null)
   const rafRef       = useRef(null)
-  const selRef       = useRef(null)   // current selection label (avoids stale closures)
+  const selRef       = useRef(null)
 
   const [selected, setSelected] = useState(null)
   const [tooltip,  setTooltip]  = useState(null)
   const [xray,     setXray]     = useState(false)
 
-  // Build Three.js scene when row changes
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -55,115 +207,88 @@ export default function Visor3D({ row }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.setSize(w, h)
     renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
     renderer.setClearColor(0x0f172a)
 
-    // --- scene / camera / lights ---
+    // --- scene / camera ---
     const scene  = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100)
-    camera.position.set(5, 4, 8)
+    scene.fog = new THREE.Fog(0x0f172a, 18, 40)
+    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100)
+    camera.position.set(7, 5, 9)
     cameraRef.current = camera
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.6))
-    const dir = new THREE.DirectionalLight(0xffffff, 1.2)
-    dir.position.set(5, 8, 5)
-    dir.castShadow = true
-    scene.add(dir)
-    scene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.4))
-    scene.add(new THREE.GridHelper(20, 20, 0x334155, 0x1e293b))
+    // Reflejos del entorno para que el blanco y el metal tengan volumen
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const room  = new RoomEnvironment()
+    const envTex = pmrem.fromScene(room, 0.04).texture
+    disposeTree(room)
+    scene.environment = envTex
+    scene.environmentIntensity = 0.55
 
-    // --- orbit controls ---
+    // --- luces ---
+    const key = new THREE.DirectionalLight(0xfff7ed, 2.6)
+    key.position.set(6, 10, 6)
+    key.castShadow = true
+    key.shadow.mapSize.set(2048, 2048)
+    Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 40 })
+    key.shadow.bias = -0.0005
+    key.shadow.normalBias = 0.02
+    scene.add(key)
+    const fill = new THREE.DirectionalLight(0x93c5fd, 0.7)
+    fill.position.set(-6, 4, -4)
+    scene.add(fill)
+    const rim = new THREE.DirectionalLight(0xffffff, 1.0)
+    rim.position.set(0, 5, -9)
+    scene.add(rim)
+    scene.add(new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.5))
+
+    // --- piso ---
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 1 }))
+    ground.rotation.x = -Math.PI / 2
+    ground.receiveShadow = true
+    scene.add(ground)
+    const grid = new THREE.GridHelper(30, 30, 0x334155, 0x1e293b)
+    grid.material.transparent = true
+    grid.material.opacity = 0.5
+    grid.position.y = 0.003
+    scene.add(grid)
+
+    // --- controls ---
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.maxPolarAngle = Math.PI / 2.1
-    controls.minDistance   = 3
-    controls.maxDistance   = 20
-    controls.target.set(0, 0, 0)
+    controls.minDistance   = 4
+    controls.maxDistance   = 22
+    controls.target.set(0, 1.2, -0.3)
     controlsRef.current = controls
 
-    // --- truck body ---
+    // --- volquete ---
     const bodyMats = []
-    const box = (pos, size, color) => {
-      const geo = new THREE.BoxGeometry(...size)
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.3 })
-      const m = new THREE.Mesh(geo, mat)
-      m.position.set(...pos)
-      m.castShadow = true
-      scene.add(m)
-      bodyMats.push(mat)
-    }
-    box([0, 0.18, -0.4], [2.6, 0.22, 7.0], 0x1e293b)  // chassis
-    box([0, 1.2,  2.5],  [2.1, 2.0,  2.0], 0x334155)  // cabin
-    box([0, 1.1, -1.0],  [2.7, 1.5,  4.5], 0x475569)  // dump bed
-    box([0, 0.38,-1.0],  [2.5, 0.08, 4.3], 0x64748b)  // bed floor
-    // windshield (kept opaque in xray too)
-    const wsGeo = new THREE.BoxGeometry(1.9, 1.0, 0.08)
-    const wsMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.5, roughness: 0.1 })
-    const ws = new THREE.Mesh(wsGeo, wsMat)
-    ws.position.set(0, 1.5, 3.5)
-    scene.add(ws)
-    // exhaust
-    {
-      const geo = new THREE.CylinderGeometry(0.07, 0.07, 1.4, 8)
-      const mat = new THREE.MeshStandardMaterial({ color: 0x475569 })
-      const m   = new THREE.Mesh(geo, mat)
-      m.position.set(0.6, 2.4, 1.8)
-      scene.add(m)
-      bodyMats.push(mat)
-    }
+    buildTruck(scene, params => {
+      const m = new THREE.MeshStandardMaterial(params)
+      bodyMats.push(m)
+      return m
+    })
     bodyMatsRef.current = bodyMats
 
-    // --- tires ---
+    // --- neumáticos ---
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 })
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.25 })
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.35 })
+    const selMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.8 })
+
     const tireMeshes = []
     const hitObjs    = []
-
     TIRES.forEach(td => {
       const mmMin = minCocada(row[td.keyE], row[td.keyI])
-      const hex   = getHex(mmMin)
-      const h     = td.front ? 0.68 : 0.88
-      const r     = 0.52
-
-      const group = new THREE.Group()
-      group.position.set(td.x, 0.55, td.z)
-
-      // rubber
-      const rubberGeo = new THREE.CylinderGeometry(r, r, h, 24)
-      const rubberMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.95 })
-      const rubber    = new THREE.Mesh(rubberGeo, rubberMat)
-      rubber.rotation.z = Math.PI / 2
-      rubber.userData   = { tireLabel: td.label }
-      rubber.castShadow = true
-      group.add(rubber)
-      hitObjs.push(rubber)
-
-      // rim
-      const rimGeo = new THREE.CylinderGeometry(0.31, 0.31, h + 0.02, 16)
-      const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 })
-      const rim    = new THREE.Mesh(rimGeo, rimMat)
-      rim.rotation.z = Math.PI / 2
-      group.add(rim)
-
-      // status ring (torus)
-      const ringGeo = new THREE.TorusGeometry(r + 0.02, 0.055, 8, 32)
-      const ringMat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.35 })
-      const ring    = new THREE.Mesh(ringGeo, ringMat)
-      ring.rotation.z   = Math.PI / 2
-      ring.userData     = { tireLabel: td.label }
-      group.add(ring)
-      hitObjs.push(ring)
-
-      // selection halo
-      const selGeo  = new THREE.TorusGeometry(r + 0.18, 0.04, 8, 32)
-      const selMat  = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.8, transparent: true, opacity: 0.9 })
-      const selRing = new THREE.Mesh(selGeo, selMat)
-      selRing.rotation.z = Math.PI / 2
-      selRing.visible    = false
-      group.add(selRing)
-
-      scene.add(group)
-      tireMeshes.push({ td, rubber, ring, ringMat, selRing, mmMin })
+      const t = buildTire({ ...td, mmE: row[td.keyE], mmI: row[td.keyI] }, rubber, rimMat, hubMat, selMat)
+      scene.add(t.group)
+      hitObjs.push(...t.parts)
+      tireMeshes.push({ td, ringMat: t.ringMat, selRing: t.selRing, mmMin })
     })
-    tiresRef.current = tireMeshes
 
     // --- raycaster ---
     const raycaster = new THREE.Raycaster()
@@ -206,7 +331,7 @@ export default function Visor3D({ row }) {
     }
 
     const onClick = (e) => {
-      const hit    = getHit(e)
+      const hit = getHit(e)
       const clicked = hit ? hit.td.label : null
       const finalSel = selRef.current === clicked ? null : clicked
       selRef.current = finalSel
@@ -249,32 +374,27 @@ export default function Visor3D({ row }) {
       canvas.removeEventListener('click', onClick)
       ro.disconnect()
       controls.dispose()
-      scene.traverse(obj => {
-        if (obj.geometry) obj.geometry.dispose()
-        if (obj.material) {
-          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose())
-          else obj.material.dispose()
-        }
-      })
+      disposeTree(scene)
+      envTex.dispose()
+      pmrem.dispose()
       renderer.dispose()
       if (container.contains(canvas)) container.removeChild(canvas)
-      cameraRef.current    = null
-      controlsRef.current  = null
-      tiresRef.current     = []
-      bodyMatsRef.current  = []
+      cameraRef.current   = null
+      controlsRef.current = null
+      bodyMatsRef.current = []
     }
   }, [row])
 
-  // Sync xray to body materials (runs after scene is built)
   useEffect(() => {
     bodyMatsRef.current.forEach(mat => {
       mat.transparent = xray
       mat.opacity     = xray ? 0.18 : 1.0
+      mat.depthWrite  = !xray
       mat.needsUpdate = true
     })
   }, [xray])
 
-  const goTo = (pos, tgt = [0, 0, 0]) => {
+  const goTo = (pos, tgt) => {
     const cam  = cameraRef.current
     const ctrl = controlsRef.current
     if (!cam || !ctrl) return
@@ -284,10 +404,10 @@ export default function Visor3D({ row }) {
   }
 
   const PRESETS = [
-    { label:'3D',        pos:[5, 4, 8],    tgt:[0,0,0] },
-    { label:'Superior',  pos:[0, 10, 0.1], tgt:[0,0,0] },
-    { label:'Izquierda', pos:[-8, 2, 0],   tgt:[0,0,0] },
-    { label:'Derecha',   pos:[8, 2, 0],    tgt:[0,0,0] },
+    { label:'3D',        pos:[7, 5, 9],      tgt:[0, 1.2, -0.3] },
+    { label:'Superior',  pos:[0, 13, -0.2],  tgt:[0, 0, -0.3] },
+    { label:'Izquierda', pos:[-10, 2.5, 0],  tgt:[0, 1.2, -0.3] },
+    { label:'Derecha',   pos:[10, 2.5, 0],   tgt:[0, 1.2, -0.3] },
   ]
 
   const selData  = selected ? TIRES.find(t => t.label === selected) : null
@@ -298,7 +418,6 @@ export default function Visor3D({ row }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Controls */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg border border-slate-200 bg-white overflow-hidden">
           {PRESETS.map(p => (
@@ -316,7 +435,6 @@ export default function Visor3D({ row }) {
       </div>
 
       <div className="flex gap-3">
-        {/* 3D canvas */}
         <div
           ref={containerRef}
           className="flex-1 h-[480px] rounded-xl overflow-hidden relative"
@@ -336,7 +454,6 @@ export default function Visor3D({ row }) {
           )}
         </div>
 
-        {/* Detail panel */}
         <div className="w-52 shrink-0 rounded-xl border border-slate-200 bg-white overflow-y-auto">
           {!selected ? (
             <div className="flex h-full items-center justify-center text-slate-500 text-sm px-4 text-center">
@@ -367,9 +484,9 @@ export default function Visor3D({ row }) {
               <div className="grid grid-cols-2 gap-3">
                 {[{ k: selData?.keyE, lbl: 'Exterior (E)' }, { k: selData?.keyI, lbl: 'Interior (I)' }].map(({ k, lbl }) => {
                   if (!k) return null
-                  const v  = row[k]
-                  const s  = cocadaStatus(v)
-                  const c  = s === 'ok' ? 'text-emerald-700 bg-emerald-50' : s === 'alerta' ? 'text-amber-700 bg-amber-50' : s === 'retiro' ? 'text-red-700 bg-red-50' : 'text-slate-500 bg-slate-50'
+                  const v = row[k]
+                  const s = cocadaStatus(v)
+                  const c = s === 'ok' ? 'text-emerald-700 bg-emerald-50' : s === 'alerta' ? 'text-amber-700 bg-amber-50' : s === 'retiro' ? 'text-red-700 bg-red-50' : 'text-slate-500 bg-slate-50'
                   return (
                     <div key={k} className={`rounded-lg p-3 ${c}`}>
                       <div className="text-xs font-semibold opacity-70">{lbl}</div>
@@ -386,7 +503,6 @@ export default function Visor3D({ row }) {
         </div>
       </div>
 
-      {/* Legend */}
       <div className="flex flex-wrap gap-4 text-xs text-slate-600 justify-center">
         {[
           { hex: 0x10b981, label: `OK (>${NEU_PARAMS.alerta} mm)` },
