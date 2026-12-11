@@ -86,7 +86,7 @@ const ESTADO_ICON = {
 }
 
 // ── Formulario rápido de creación ──────────────────────────────────────────
-function BacklogForm({ onClose }) {
+function BacklogForm({ onClose, esDiverso = false }) {
   const { data: equipos = [] } = useEquiposSelect()
   const create = useCreateBacklog()
   const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toISOString().slice(0,10), solicitante: '', descripcion: '', prioridad: 'media' })
@@ -96,19 +96,29 @@ function BacklogForm({ onClose }) {
   const submit = async (e) => {
     e.preventDefault()
     const errs = {}
-    if (!form.equipo_id) errs.equipo_id = 'Requerido'
+    if (!esDiverso && !form.equipo_id) errs.equipo_id = 'Requerido'
     if (!form.solicitante.trim()) errs.solicitante = 'Requerido'
+    if (!form.descripcion.trim()) errs.descripcion = 'Requerido'
     if (Object.keys(errs).length) { setErr(errs); return }
-    await create.mutateAsync(form)
+    await create.mutateAsync({
+      ...form,
+      equipo_id: esDiverso ? null : form.equipo_id,
+      es_diverso: esDiverso,
+    })
     onClose()
   }
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={err.equipo_id}>
-        <option value="">Seleccionar equipo...</option>
-        {equipos.map(eq => <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>)}
-      </Select>
+      {esDiverso
+        ? <div className="flex items-center gap-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-sm text-violet-700">
+            🗂 Solicitud diversa — sin equipo asignado (conos, EPP, herramientas generales, etc.)
+          </div>
+        : <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={err.equipo_id}>
+            <option value="">Seleccionar equipo...</option>
+            {equipos.map(eq => <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>)}
+          </Select>
+      }
       <div className="grid grid-cols-2 gap-4">
         <Input label="Fecha *" type="date" value={form.fecha} onChange={set('fecha')} />
         <Select label="Prioridad" value={form.prioridad} onChange={set('prioridad')}>
@@ -117,8 +127,9 @@ function BacklogForm({ onClose }) {
       </div>
       <Input label="Solicitante *" value={form.solicitante} onChange={set('solicitante')} error={err.solicitante}
         placeholder="Nombre del técnico o jefe que solicita" />
-      <Textarea label="Descripción / necesidad" value={form.descripcion} onChange={set('descripcion')}
-        placeholder="¿Qué falta o qué se necesita?" rows={3} />
+      <Textarea label={`${esDiverso ? 'Qué se necesita *' : 'Descripción / necesidad'}`} value={form.descripcion} onChange={set('descripcion')}
+        error={err.descripcion}
+        placeholder={esDiverso ? 'Ej: 10 conos de seguridad, recarga gas aire acondicionado oficina' : '¿Qué falta o qué se necesita?'} rows={3} />
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
         <Button type="submit" disabled={create.isPending}>
@@ -345,8 +356,11 @@ function BacklogCard({ bl, onClick }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
             {ESTADO_ICON[bl.estado]}
-            <span className="font-semibold text-slate-900 font-mono text-sm">{bl.equipo?.codigo}</span>
-            <span className="text-slate-500 text-xs truncate">{bl.equipo?.nombre}</span>
+            {bl.es_diverso
+              ? <span className="font-semibold text-violet-700 text-sm">🗂 DIVERSO</span>
+              : <><span className="font-semibold text-slate-900 font-mono text-sm">{bl.equipo?.codigo}</span>
+                  <span className="text-slate-500 text-xs truncate">{bl.equipo?.nombre}</span></>
+            }
           </div>
           <div className="text-sm text-slate-600 line-clamp-1">{bl.descripcion || 'Sin descripción'}</div>
           <div className="text-xs text-slate-500 mt-1 tabular-nums">
@@ -365,7 +379,7 @@ function BacklogCard({ bl, onClick }) {
 }
 
 // ── Página principal ───────────────────────────────────────────────────────
-const FILTROS = ['todos','pendiente','en_gestion','resuelto']
+const FILTROS = ['todos','pendiente','en_gestion','resuelto','diversos']
 
 export default function Backlogs() {
   const { data: backlogs = [], isLoading } = useBacklogs()
@@ -373,10 +387,13 @@ export default function Backlogs() {
   const [selectedId, setSelectedId] = useState(null)
   const [filtro, setFiltro] = useState('pendiente')
 
-  const lista = filtro === 'todos' ? backlogs : backlogs.filter(b => b.estado === filtro)
-  const counts = { todos: backlogs.length }
+  const normales = backlogs.filter(b => !b.es_diverso)
+  const diversos = backlogs.filter(b => b.es_diverso)
+  const base = filtro === 'diversos' ? diversos : normales
+  const lista = (filtro === 'todos' || filtro === 'diversos') ? base : base.filter(b => b.estado === filtro)
+  const counts = { todos: normales.length, diversos: diversos.length }
   for (const f of ['pendiente','en_gestion','resuelto','cancelado']) {
-    counts[f] = backlogs.filter(b => b.estado === f).length
+    counts[f] = normales.filter(b => b.estado === f).length
   }
 
   return (
@@ -391,10 +408,16 @@ export default function Backlogs() {
         {FILTROS.map(f => (
           <button key={f} onClick={() => setFiltro(f)}
             className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px cursor-pointer ${
-              filtro === f ? 'border-sky-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+              filtro === f
+                ? f === 'diversos' ? 'border-violet-600 text-slate-900' : 'border-sky-600 text-slate-900'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}>
-            {f === 'todos' ? 'Todos' : f.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
-            <span className={`px-1.5 py-0.5 rounded-full text-xs ${filtro === f ? 'bg-sky-100 text-sky-700' : 'bg-slate-100 text-slate-500'}`}>
+            {f === 'todos' ? 'Todos' : f === 'diversos' ? '🗂 Diversos' : f.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
+            <span className={`px-1.5 py-0.5 rounded-full text-xs ${
+              filtro === f
+                ? f === 'diversos' ? 'bg-violet-100 text-violet-700' : 'bg-sky-100 text-sky-700'
+                : 'bg-slate-100 text-slate-500'
+            }`}>
               {counts[f] ?? 0}
             </span>
           </button>
@@ -423,8 +446,9 @@ export default function Backlogs() {
       </div>
 
       {/* Modal creación */}
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Nuevo Backlog de Repuesto" size="md">
-        <BacklogForm onClose={() => setShowForm(false)} />
+      <Modal open={showForm} onClose={() => setShowForm(false)}
+        title={filtro === 'diversos' ? 'Nueva Solicitud Diversa' : 'Nuevo Backlog de Repuesto'} size="md">
+        <BacklogForm esDiverso={filtro === 'diversos'} onClose={() => setShowForm(false)} />
       </Modal>
 
       {/* Modal detalle */}

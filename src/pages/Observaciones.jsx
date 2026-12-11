@@ -3,7 +3,7 @@ import { Camera, Plus, Truck, Image, Trash2, ChevronRight } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { useEquipos } from '../hooks/useEquipos'
-import { useObservaciones, useCrearObservacion, uploadFotoObs } from '../hooks/useObservaciones'
+import { useObservaciones, useCrearObservacion, useEliminarObservacion, uploadFotoObs } from '../hooks/useObservaciones'
 
 function FotoThumb({ url }) {
   const [open, setOpen] = useState(false)
@@ -24,20 +24,30 @@ function FotoThumb({ url }) {
 }
 
 function ObsCard({ obs }) {
+  const eliminar = useEliminarObservacion()
   const fecha = new Date(obs.fecha).toLocaleDateString('es-PE', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   })
   const fotos = Array.isArray(obs.fotos) ? obs.fotos : []
+  const handleEliminar = () => {
+    if (window.confirm('¿Eliminar esta observación? No se puede deshacer.')) eliminar.mutate(obs.id)
+  }
   return (
     <div className={`${SURFACE} p-4 space-y-3`}>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-slate-500 tabular-nums">{fecha}{obs.creado_por ? ` · ${obs.creado_por}` : ''}</span>
-        {obs.area && (
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
-            {obs.area === 'soldadura' ? 'SOLDADURA' : 'MECÁNICA'}
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {obs.area && (
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
+              {obs.area === 'soldadura' ? 'SOLDADURA' : 'MECÁNICA'}
+            </span>
+          )}
+          <button onClick={handleEliminar} disabled={eliminar.isPending} title="Eliminar observación"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40 cursor-pointer">
+            <Trash2 size={14} />
+          </button>
+        </div>
       </div>
       {obs.descripcion && (
         <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{obs.descripcion}</p>

@@ -36,6 +36,17 @@ export function useCrearObservacion() {
   })
 }
 
+export function useEliminarObservacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from('observaciones').delete().eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['observaciones'] }),
+  })
+}
+
 export async function uploadFotoObs(original) {
   const file = await comprimirImagen(original)
   const ext = file.name.split('.').pop()
