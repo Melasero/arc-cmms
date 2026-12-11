@@ -24,7 +24,7 @@ export const mesActual = (n = new Date()) => {
 }
 
 // Horas cubiertas por la unión de intervalos [ini, fin] (ms) recortados a la ventana
-function horasUnion(intervalos, vIni, vFin) {
+export function horasUnion(intervalos, vIni, vFin) {
   const clip = []
   for (const [a0, b0] of intervalos) {
     const a = Math.max(a0, vIni), b = Math.min(b0, vFin)
@@ -40,7 +40,7 @@ function horasUnion(intervalos, vIni, vFin) {
   return total / H
 }
 
-async function fetchDatos() {
+export async function fetchDatos() {
   const [ordenes, equipos] = await Promise.all([
     fetchAll(() => supabase
       .from('ordenes_trabajo')
