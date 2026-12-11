@@ -56,7 +56,8 @@ async function toBase64(file) {
 export async function extraerCapturas(apiKey, files) {
   const parts = [{ text: PROMPT }]
   for (const f of files) parts.push({ inline_data: { mime_type: f.type || 'image/png', data: await toBase64(f) } })
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+  // Google retiró gemini-2.5-flash para claves nuevas; es el modelo que indica su mensaje de error
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } }),
