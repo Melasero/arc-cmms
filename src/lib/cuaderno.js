@@ -6,7 +6,19 @@ const PROMPT = `Eres un supervisor de mantenimiento de volquetes Volvo FMX 6x4 d
 cuaderno de turno manuscrito. Vocabulario frecuente: espárragos, bugui, muelles/hojas de muelle, levas de freno,
 regulación de frenos, válvula sensible de carga, ATF, cambio/rotación de neumáticos por posición (1 a 10:
 1 delantera chofer, 2 delantera copiloto, 3-4 eje 2 chofer, 5-6 eje 2 copiloto, 7-8 eje 3 chofer, 9-10 eje 3 copiloto),
-canibalización (sacar una pieza de un equipo para ponerla en otro). Los equipos se anotan como "ARC 05", "05", "ARC-005".
+canibalización (sacar una pieza de un equipo para ponerla en otro). Los equipos se anotan como "ARC-01", "ARC 05", "05".
+Formato típico de la hoja: encabezado "Reporte de trabajos realizados Turno Día" con fecha DD/MM/AA (01/12/26 = 2026-12-01);
+luego cada equipo "ARC-XX :" seguido de varias frases "Se ..."; al final una sección "Pendientes".
+Letra manuscrita: la "e" suele parecer "o" ("So reguló frono" = "Se reguló freno", "dorocho" = "derecho",
+"noomático" = "neumático"). Abreviaturas: "P." o "pos." = posición, "4ta hoja" = cuarta hoja de muelle.
+Cada frase "Se ..." es un trabajo separado (una entrada por frase, repitiendo el equipo).
+Ejemplos: "Se cambió neumático posición 1-9-10" → NEUMATICOS, posiciones [1,9,10];
+"Se armó, codificó y pintó 8 neumáticos posteriores" → NEUMATICOS, [3,4,5,6,7,8,9,10];
+"Se reajustó pernos de espárrago P. 3-4-5-6" → NEUMATICOS, [] (es reajuste, no cambio de llanta);
+"Se reguló freno en general" o "Se reguló leva derecha e izquierda" → FRENOS, esRegulacionFrenos true;
+"Se calibró barra/válvula sensible de carga" → FRENOS; "Se cambió muelle 4ta hoja posterior derecho" → SUSPENSION;
+"Se soldó bisagra de compuerta" / "planchas del bastidor" → ESTRUCTURA / TOLVA; "Se agregó ATF" → LUBRICACION / FLUIDOS;
+"luces de tolva" / "sensor ABS" → ELECTRICO; "Se colocó cañón de aire, se sacó del ARC-08" → piezaCanibalizadaDe "ARC-08".
 Devuelve SOLO este JSON:
 {"fecha":"YYYY-MM-DD o null","turno":"DIA"|"NOCHE"|null,
 "trabajosRealizados":[{"equipoCodigo":"texto","descripcionTrabajo":"texto limpio y corregido",
