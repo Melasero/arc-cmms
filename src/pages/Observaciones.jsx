@@ -177,7 +177,7 @@ function EquipoPanel({ equipo, onBack }) {
   )
 }
 
-export default function Observaciones() {
+export default function Observaciones({ embebido = false }) {
   const { data: equipos = [], isLoading } = useEquipos()
   const [selected, setSelected] = useState(null)
   const [search, setSearch] = useState('')
@@ -195,18 +195,18 @@ export default function Observaciones() {
 
   if (selected && equipo) {
     return (
-      <div className="flex flex-col h-full">
+      <div className={embebido ? `${SURFACE} flex flex-col h-[75vh] overflow-hidden` : 'flex flex-col h-full'}>
         <EquipoPanel equipo={equipo} onBack={() => setSelected(null)} />
       </div>
     )
   }
 
   return (
-    <div className="p-4 md:p-5">
-      <PageHeader
+    <div className={embebido ? '' : 'p-4 md:p-5'}>
+      {!embebido && <PageHeader
         title="Observaciones"
         subtitle="Novedades y fotos por equipo"
-      />
+      />}
 
       <div className="mb-4">
         <input

@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, ShieldAlert, CheckCircle2, Clock } from 'lucide-react'
+import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, ShieldAlert, MessageSquare, CheckCircle2, Clock } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
@@ -15,6 +15,7 @@ import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
 import { RepuestosCriticos } from '../components/repuestos/RepuestosCriticos'
+import Observaciones from './Observaciones'
 
 const ESTADOS = ['pendiente', 'en_gestion', 'resuelto', 'cancelado']
 const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
@@ -407,11 +408,11 @@ export default function Backlogs() {
     <div className="p-4 md:p-5">
       <PageHeader
         title="Backlogs de Repuestos"
-        subtitle="Solicitudes pendientes de materiales y repuestos críticos por volquete"
+        subtitle="Solicitudes de materiales, repuestos críticos y observaciones por equipo"
       />
 
-      <div className="flex gap-2 mb-4">
-        {[['backlogs', 'Backlogs', Package], ['criticos', 'Repuestos Críticos (1 Volquete)', ShieldAlert]].map(([v, l, Icon]) => (
+      <div className="flex flex-wrap gap-2 mb-4">
+        {[['backlogs', 'Backlogs', Package], ['criticos', 'Repuestos Críticos (1 Volquete)', ShieldAlert], ['observaciones', 'Observaciones', MessageSquare]].map(([v, l, Icon]) => (
           <button key={v} onClick={() => setVista(v)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${vista === v ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
             <Icon size={15} aria-hidden /> {l}
@@ -419,7 +420,7 @@ export default function Backlogs() {
         ))}
       </div>
 
-      {vista === 'criticos' ? <RepuestosCriticos /> : <>
+      {vista === 'criticos' ? <RepuestosCriticos /> : vista === 'observaciones' ? <Observaciones embebido /> : <>
       {/* Tabs de estado */}
       <div className="flex gap-1 mb-5 border-b border-slate-200">
         {FILTROS.map(f => (

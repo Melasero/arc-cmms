@@ -12,7 +12,6 @@ import Neumaticos from './pages/Neumaticos'
 import Monoxido from './pages/Monoxido'
 import Frenos from './pages/Frenos'
 import RevisionesTecnicas from './pages/RevisionesTecnicas'
-import Observaciones from './pages/Observaciones'
 import Campo from './pages/Campo'
 import Disponibilidad from './pages/Disponibilidad'
 
@@ -37,7 +36,7 @@ export default function App() {
             <Route path="monoxido" element={<Monoxido />} />
             <Route path="frenos" element={<Frenos />} />
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
-            <Route path="observaciones" element={<Observaciones />} />
+            <Route path="observaciones" element={<Navigate to="/backlogs" replace />} />
             <Route path="reportes" element={<Reportes />} />
             <Route path="disponibilidad" element={<Disponibilidad />} />
             <Route path="repuestos" element={<Navigate to="/backlogs" replace />} />
