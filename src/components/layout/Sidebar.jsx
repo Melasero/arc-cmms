@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, Wrench, ClipboardList, CalendarClock,
   Truck, BarChart3, CircleDot, PackageSearch,
-  Wind, ShieldCheck, Gauge, MessageSquare, Smartphone, LogOut, Activity, Boxes
+  Wind, ShieldCheck, Gauge, MessageSquare, Smartphone, LogOut, Activity
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
@@ -13,7 +13,6 @@ const NAV = [
   { to: '/disponibilidad', icon: Activity, label: 'Disponibilidad' },
   { to: '/mantenimiento', icon: CalendarClock, label: 'Plan de Mantenimiento' },
   { to: '/neumaticos', icon: CircleDot, label: 'Neumáticos' },
-  { to: '/repuestos', icon: Boxes, label: 'Repuestos y Almacén' },
   { to: '/backlogs', icon: PackageSearch, label: 'Backlogs Repuestos' },
   { to: '/observaciones', icon: MessageSquare, label: 'Observaciones' },
   { to: '/monoxido', icon: Wind, label: 'Monóxido CO' },

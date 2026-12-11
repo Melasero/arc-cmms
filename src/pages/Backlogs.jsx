@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
+import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, ShieldAlert, CheckCircle2, Clock } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
@@ -13,6 +13,8 @@ import {
 } from '../hooks/useBacklogs'
 import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
+import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
+import { RepuestosCriticos } from '../components/repuestos/RepuestosCriticos'
 
 const ESTADOS = ['pendiente', 'en_gestion', 'resuelto', 'cancelado']
 const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
@@ -232,7 +234,11 @@ function BacklogDetalle({ backlogId, onClose }) {
         </div>
 
         {addingRep && (
-          <div className="border border-sky-200 rounded-xl mb-3 bg-sky-50 overflow-hidden">
+          <div className="border border-sky-200 rounded-xl mb-3 bg-sky-50">
+            <div className="p-2 border-b border-sky-200">
+              <BuscarRepuesto placeholder="Buscar en almacén GDS: código o descripción"
+                onAgregar={r => setFilas(fs => [...fs.filter(f => f.codigo.trim() || f.descripcion.trim()), { codigo: r.codigo_norm, descripcion: r.descripcion ?? '', cantidad: 1 }])} />
+            </div>
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-sky-100 text-xs text-sky-700 uppercase tracking-wide">
@@ -386,6 +392,7 @@ export default function Backlogs() {
   const [showForm, setShowForm] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const [filtro, setFiltro] = useState('pendiente')
+  const [vista, setVista] = useState('backlogs')
 
   const normales = backlogs.filter(b => !b.es_diverso)
   const diversos = backlogs.filter(b => b.es_diverso)
@@ -400,9 +407,19 @@ export default function Backlogs() {
     <div className="p-4 md:p-5">
       <PageHeader
         title="Backlogs de Repuestos"
-        subtitle="Solicitudes pendientes de materiales y repuestos"
+        subtitle="Solicitudes pendientes de materiales y repuestos críticos por volquete"
       />
 
+      <div className="flex gap-2 mb-4">
+        {[['backlogs', 'Backlogs', Package], ['criticos', 'Repuestos Críticos (1 Volquete)', ShieldAlert]].map(([v, l, Icon]) => (
+          <button key={v} onClick={() => setVista(v)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${vista === v ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+            <Icon size={15} aria-hidden /> {l}
+          </button>
+        ))}
+      </div>
+
+      {vista === 'criticos' ? <RepuestosCriticos /> : <>
       {/* Tabs de estado */}
       <div className="flex gap-1 mb-5 border-b border-slate-200">
         {FILTROS.map(f => (
@@ -444,6 +461,7 @@ export default function Backlogs() {
           <BacklogCard key={bl.id} bl={bl} onClick={() => setSelectedId(bl.id)} />
         ))}
       </div>
+      </>}
 
       {/* Modal creación */}
       <Modal open={showForm} onClose={() => setShowForm(false)}
