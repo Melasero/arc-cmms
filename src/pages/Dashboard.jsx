@@ -10,7 +10,7 @@ import { AlertasPanel } from '../components/dashboard/AlertasPanel'
 import { Card, CardHeader, KpiCard, EmptyState, SURFACE } from '../components/ui/Card'
 import { PeriodoSelect } from '../components/ui/PeriodoSelect'
 import { useKpis, mesActual } from '../hooks/useKpis'
-import Disponibilidad from './Disponibilidad'
+import Disponibilidad, { DmOpsUltimoDia } from './Disponibilidad'
 
 export const TT = {
   contentStyle: { background: '#0f172a', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12 },
@@ -141,6 +141,8 @@ function Resumen({ tabs }) {
         <KpiCard icon={AlertTriangle} label="Backlog" value={isLoading ? '…' : (g.backlog ?? 0)}
           sub={`${g.intervenciones ?? 0} intervenciones en el período`} tone="violet" />
       </div>
+
+      <DmOpsUltimoDia />
 
       {/* Inoperativos */}
       {inoperativos.length > 0 && (

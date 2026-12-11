@@ -276,6 +276,30 @@ function ListaHoras({ titulo, hint, items, onChange }) {
   )
 }
 
+// ── KPIs del último día conciliado (para el Dashboard) ──────────────
+export function DmOpsUltimoDia() {
+  const dias = useDiasConciliados()
+  const datos = useDatosCmms()
+  const d = dias.data?.[0]
+  const k = useMemo(() => (d ? kpisDia(cruzar(d, datos.data ? estadoCmms(datos.data, d.fecha) : null), d.paradas, d.improductivas) : null), [d, datos.data])
+  if (dias.error || (!dias.isLoading && !d)) return null
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
+        <ScanLine size={14} aria-hidden /> DM Operativa diaria · {d ? fmtFecha(d.fecha) : '…'}
+      </h2>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+        <KpiCard icon={Gauge} label="DM Operaciones" value={k ? fmtPct(k.dmOps) : '…'} sub="promedio del reporte" tone={semaforo(k?.dmOps)} />
+        <KpiCard icon={Gauge} label="DM calculada CMMS" value={k ? fmtPct(k.dmCmms) : '…'} sub="según OTs del día" tone={semaforo(k?.dmCmms)} />
+        <KpiCard icon={Activity} label="Utilización flota" value={k ? fmtPct(k.uf) : '…'} sub="promedio del reporte" tone={semaforo(k?.uf)} />
+        <KpiCard icon={Wrench} label="Parada no programada" value={`${k?.hParadas ?? 0} h`} sub="responsabilidad Mantenimiento" tone="amber" />
+        <KpiCard icon={Hourglass} label="Horas improductivas" value={`${k?.hImprod ?? 0} h`} sub="responsabilidad Operaciones" tone="violet" />
+      </div>
+    </section>
+  )
+}
+
 // ── Historial ────────────────────────────────────────────────────────
 function Historial({ onAbrir }) {
   const dias = useDiasConciliados()
