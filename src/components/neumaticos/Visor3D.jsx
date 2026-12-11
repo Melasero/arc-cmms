@@ -9,18 +9,18 @@ const R = 0.55, W = 0.36
 const XF = 1.05, XO = 1.16, XI = 0.74
 const ZF = 2.6, Z2 = -1.2, Z3 = -2.6
 
-// Numeración de campo: chofer = izq (x−), copiloto = der (x+). Duales recorridos de izq a der (ext→int | int→ext).
+// Numeración de campo. Mirando hacia adelante (z+), la izquierda del camión es x+: chofer = x+, copiloto = x−.
 const TIRES = [
-  { label:'P1',  desc:'Delantera Chofer',       keyE:'p1e',  keyI:'p1i',  x:-XF, z:ZF },
-  { label:'P2',  desc:'Delantera Copiloto',     keyE:'p2e',  keyI:'p2i',  x: XF, z:ZF },
-  { label:'P3',  desc:'Eje 2 Chofer Ext',       keyE:'p3e',  keyI:'p3i',  x:-XO, z:Z2 },
-  { label:'P4',  desc:'Eje 2 Chofer Int',       keyE:'p4e',  keyI:'p4i',  x:-XI, z:Z2, inner:true },
-  { label:'P5',  desc:'Eje 2 Copiloto Int',     keyE:'p5e',  keyI:'p5i',  x: XI, z:Z2, inner:true },
-  { label:'P6',  desc:'Eje 2 Copiloto Ext',     keyE:'p6e',  keyI:'p6i',  x: XO, z:Z2 },
-  { label:'P7',  desc:'Eje 3 Chofer Ext',       keyE:'p7e',  keyI:'p7i',  x:-XO, z:Z3 },
-  { label:'P8',  desc:'Eje 3 Chofer Int',       keyE:'p8e',  keyI:'p8i',  x:-XI, z:Z3, inner:true },
-  { label:'P9',  desc:'Eje 3 Copiloto Int',     keyE:'p9e',  keyI:'p9i',  x: XI, z:Z3, inner:true },
-  { label:'P10', desc:'Eje 3 Copiloto Ext',     keyE:'p10e', keyI:'p10i', x: XO, z:Z3 },
+  { label:'P1',  desc:'Delantera Chofer',       keyE:'p1e',  keyI:'p1i',  x: XF, z:ZF },
+  { label:'P2',  desc:'Delantera Copiloto',     keyE:'p2e',  keyI:'p2i',  x:-XF, z:ZF },
+  { label:'P3',  desc:'Eje 2 Chofer Ext',       keyE:'p3e',  keyI:'p3i',  x: XO, z:Z2 },
+  { label:'P4',  desc:'Eje 2 Chofer Int',       keyE:'p4e',  keyI:'p4i',  x: XI, z:Z2, inner:true },
+  { label:'P5',  desc:'Eje 2 Copiloto Int',     keyE:'p5e',  keyI:'p5i',  x:-XI, z:Z2, inner:true },
+  { label:'P6',  desc:'Eje 2 Copiloto Ext',     keyE:'p6e',  keyI:'p6i',  x:-XO, z:Z2 },
+  { label:'P7',  desc:'Eje 3 Chofer Ext',       keyE:'p7e',  keyI:'p7i',  x: XO, z:Z3 },
+  { label:'P8',  desc:'Eje 3 Chofer Int',       keyE:'p8e',  keyI:'p8i',  x: XI, z:Z3, inner:true },
+  { label:'P9',  desc:'Eje 3 Copiloto Int',     keyE:'p9e',  keyI:'p9i',  x:-XI, z:Z3, inner:true },
+  { label:'P10', desc:'Eje 3 Copiloto Ext',     keyE:'p10e', keyI:'p10i', x:-XO, z:Z3 },
 ]
 
 const HEX = { ok: 0x10b981, alerta: 0xf59e0b, retiro: 0xef4444, sin: 0x64748b }
@@ -409,8 +409,8 @@ export default function Visor3D({ row }) {
   const PRESETS = [
     { label:'3D',        pos:[7, 5, 9],      tgt:[0, 1.2, -0.3] },
     { label:'Superior',  pos:[0, 13, -0.2],  tgt:[0, 0, -0.3] },
-    { label:'Izquierda', pos:[-10, 2.5, 0],  tgt:[0, 1.2, -0.3] },
-    { label:'Derecha',   pos:[10, 2.5, 0],   tgt:[0, 1.2, -0.3] },
+    { label:'Chofer',    pos:[10, 2.5, 0],   tgt:[0, 1.2, -0.3] },
+    { label:'Copiloto',  pos:[-10, 2.5, 0],  tgt:[0, 1.2, -0.3] },
   ]
 
   const selData  = selected ? TIRES.find(t => t.label === selected) : null
