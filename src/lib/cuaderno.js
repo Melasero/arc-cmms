@@ -22,12 +22,13 @@ Ejemplos: "Se cambió neumático posición 1-9-10" → NEUMATICOS, posiciones [1
 Devuelve SOLO este JSON:
 {"fecha":"YYYY-MM-DD o null","turno":"DIA"|"NOCHE"|null,
 "trabajosRealizados":[{"equipoCodigo":"texto","descripcionTrabajo":"texto limpio y corregido",
-"sistema":uno de ${JSON.stringify(SISTEMAS)},"tipoMantenimiento":"correctivo"|"preventivo"|"inspeccion","horas":number|null,"posicionesNeumaticos":[number],
+"sistema":uno de ${JSON.stringify(SISTEMAS)},"tipoMantenimiento":"correctivo"|"preventivo"|"inspeccion","tiempoEquipoHoras":number|null,"posicionesNeumaticos":[number],
 "esRegulacionFrenos":boolean,"piezaCanibalizadaDe":"código del equipo del que se sacó la pieza o null"}],
 "pendientesSiguienteTurno":[{"equipoCodigo":"texto","descripcionPendiente":"texto"}]}
 tipoMantenimiento: "correctivo" solo si se reparó o cambió algo dañado o fallado (sensor, muelle, soldadura de rotura, neumático cambiado);
 "preventivo" para regulaciones, reajustes, calibraciones, agregar fluidos, armar/codificar/pintar; "inspeccion" si solo se revisó.
-posicionesNeumaticos solo si hubo cambio o rotación de llantas, si no []. horas solo si está escrita la duración.
+posicionesNeumaticos solo si hubo cambio o rotación de llantas, si no []. tiempoEquipoHoras: el tiempo estimado escrito debajo del código del equipo (ej. "30 min" = 0.5, "1 h" = 1, "1h30" = 1.5),
+repetido igual en cada trabajo de ese equipo; null si no hay tiempo escrito.
 Los pendientes salen de la sección "Pendientes". Una entrada por equipo y trabajo. No inventes nada que no esté escrito.`
 
 export const lineaVacia = () => ({ equipo: '', descripcion: '', sistema: 'OTROS', horas: null, tipo: 'correctivo', aplicaDm: false, posiciones: [], frenos: false, canibalizadaDe: '' })
@@ -35,16 +36,21 @@ export const lineaVacia = () => ({ equipo: '', descripcion: '', sistema: 'OTROS'
 export async function extraerCuaderno(apiKey, file) {
   const j = await geminiJSON(apiKey, PROMPT, [file])
   const cod = (c) => (c ? normalizeEquipmentCode(String(c).replace(/^(\d{1,3})$/, 'ARC-$1')) : '')
+  const ts = j.trabajosRealizados ?? []
+  const nPorEq = {}
+  for (const t of ts) nPorEq[cod(t.equipoCodigo)] = (nPorEq[cod(t.equipoCodigo)] ?? 0) + 1
+  // El tiempo escrito bajo el código es del equipo: se reparte en partes iguales entre sus trabajos
+  const horasDe = (t) => { const h = Number(t.tiempoEquipoHoras); return h > 0 ? Math.round((h / nPorEq[cod(t.equipoCodigo)]) * 100) / 100 : null }
   return {
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(j.fecha ?? '') ? j.fecha : null,
     turno: j.turno === 'NOCHE' ? 'NOCHE' : j.turno === 'DIA' ? 'DIA' : null,
-    trabajos: (j.trabajosRealizados ?? []).map((t) => ({
+    trabajos: ts.map((t) => ({
       equipo: cod(t.equipoCodigo),
       descripcion: String(t.descripcionTrabajo ?? ''),
       sistema: SISTEMAS.includes(t.sistema) ? t.sistema : 'OTROS',
-      horas: Number(t.horas) > 0 ? Number(t.horas) : null,
+      horas: horasDe(t),
       tipo: ['preventivo', 'inspeccion'].includes(t.tipoMantenimiento) ? t.tipoMantenimiento : 'correctivo',
-      aplicaDm: Number(t.horas) > 0, // sin tiempo escrito = no se paró el equipo (editable)
+      aplicaDm: horasDe(t) > 0, // sin tiempo escrito = no se paró el equipo (editable)
       posiciones: (t.posicionesNeumaticos ?? []).map(Number).filter((n) => n >= 1 && n <= 10),
       frenos: !!t.esRegulacionFrenos,
       canibalizadaDe: cod(t.piezaCanibalizadaDe),
@@ -55,3 +61,17 @@ export async function extraerCuaderno(apiKey, file) {
 
 // Inicio del turno: DIA 07:00, NOCHE 19:00 (hora local)
 export const inicioTurno = (fecha, turno) => new Date(`${fecha}T${turno === 'NOCHE' ? '19' : '07'}:00:00`)
+
+// Reparte los trabajos uno tras otro dentro del turno de 12 h → [{ ini, fin }] (Date).
+// Si se pasa del fin del turno vuelve al inicio: son otros equipos trabajados en paralelo.
+export function horarios(trabajos, fecha, turno) {
+  const t0 = +inicioTurno(fecha, turno), tf = t0 + 12 * 3600e3
+  let c = t0
+  return trabajos.map((t) => {
+    const d = t.horas > 0 ? t.horas * 3600e3 : 0
+    if (c + d > tf) c = t0
+    const r = { ini: new Date(c), fin: new Date(c + d) }
+    c += d
+    return r
+  })
+}

@@ -1,8 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { inicioTurno } from '../lib/cuaderno'
+import { inicioTurno, horarios } from '../lib/cuaderno'
 
-const H = 3600e3
 
 export function usePartesTurno() {
   return useQuery({
@@ -29,8 +28,9 @@ export function useGuardarParte() {
       const { error: e0 } = await supabase.from('partes_turno').insert({ fecha, turno, trabajos, pendientes })
       if (e0) throw new Error(e0.code === '23505' ? `El ${etiqueta} ya estaba guardado` : e0.message)
 
-      // 2. OTs cerradas
-      const ots = trabajos.map((t) => {
+      // 2. OTs cerradas, repartidas en el horario del turno
+      const hs = horarios(trabajos, fecha, turno)
+      const ots = trabajos.map((t, i) => {
         const extra = [
           t.posiciones.length && `Neumáticos pos. ${t.posiciones.join(', ')}`,
           t.frenos && 'Regulación de frenos',
@@ -40,8 +40,8 @@ export function useGuardarParte() {
           equipo_id: idDe[t.equipo], tecnico_id: null, tipo: t.tipo, aplica_dm: t.aplicaDm, estado: 'cerrada',
           titulo: t.descripcion.slice(0, 120), sistema: t.sistema,
           trabajos_realizados: [t.descripcion, ...extra].join(' · '),
-          fecha_apertura: t0.toISOString(), fecha_inicio: t0.toISOString(),
-          fecha_cierre: new Date(+t0 + (t.horas ?? 0) * H).toISOString(),
+          fecha_apertura: hs[i].ini.toISOString(), fecha_inicio: hs[i].ini.toISOString(),
+          fecha_cierre: hs[i].fin.toISOString(),
           horas_trabajo: t.horas, creado_por: `Cuaderno ${etiqueta}`,
         }
       })
