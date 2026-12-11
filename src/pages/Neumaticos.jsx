@@ -202,12 +202,12 @@ function EquipoNeu({ row, onSelect }) {
 }
 
 // ── Formulario nueva medición ──────────────────────────────────────────────
-function MedicionForm({ onClose }) {
+function MedicionForm({ onClose, equipoId = '' }) {
   const { data: equipos = [] } = useEquiposSelect()
   const registrar = useRegistrarCocada()
 
   const initForm = () => {
-    const f = { equipo_id: '', fecha: new Date().toISOString().slice(0,10), horometro: '' }
+    const f = { equipo_id: equipoId, fecha: new Date().toISOString().slice(0,10), horometro: '' }
     for (const p of POSICIONES) { f[p.keyE] = ''; f[p.keyI] = '' }
     return f
   }
@@ -576,7 +576,7 @@ export default function Neumaticos() {
             </div>
             {modo3D
               ? <Suspense fallback={<div className="flex h-[480px] items-center justify-center text-slate-400 text-sm">Cargando visor 3D…</div>}>
-                  <Visor3D row={detalle} />
+                  <Visor3D row={detalle} onRegistrar={() => { setShowForm(detalle.equipo_id ?? detalle.equipo?.id ?? true); setDetalle(null) }} />
                 </Suspense>
               : <TruckLayout row={detalle} />
             }
@@ -585,8 +585,9 @@ export default function Neumaticos() {
       </Modal>
 
       {/* Modal nueva medición */}
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Registrar Medición de Cocadas" size="lg">
-        <MedicionForm onClose={() => setShowForm(false)} />
+      <Modal open={!!showForm} onClose={() => setShowForm(false)} title="Registrar Medición de Cocadas" size="lg">
+        {/* showForm: true (nuevo) o el id del equipo a precargar; key remonta el form con ese equipo */}
+        <MedicionForm key={String(showForm)} equipoId={showForm === true ? '' : String(showForm || '')} onClose={() => setShowForm(false)} />
       </Modal>
     </div>
   )

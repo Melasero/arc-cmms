@@ -177,7 +177,7 @@ function buildTire(td, rubber, rim, hub, selMat) {
   return { group: g, parts, ringMat, selRing }
 }
 
-export default function Visor3D({ row }) {
+export default function Visor3D({ row, onRegistrar }) {
   const containerRef = useRef()
   const bodyMatsRef  = useRef([])
   const cameraRef    = useRef(null)
@@ -454,6 +454,9 @@ export default function Visor3D({ row }) {
   const selData  = selected ? TIRES.find(t => t.label === selected) : null
   const selMmMin = selData  ? minCocada(row[selData.keyE], row[selData.keyI]) : null
   const selSt    = cocadaStatus(selMmMin)
+  const pctNuevo = mm => Math.max(0, Math.min(100, (mm / NEU_PARAMS.nuevo) * 100))
+  // vida útil restante: 0% en el límite de retiro, 100% nuevo
+  const vida = selMmMin != null ? Math.round(Math.max(0, Math.min(1, (selMmMin - NEU_PARAMS.retiro) / (NEU_PARAMS.nuevo - NEU_PARAMS.retiro))) * 100) : null
   const stCls    = { ok:'text-emerald-600', alerta:'text-amber-600', retiro:'text-red-600' }
   const stBg     = { ok:'bg-emerald-50 border-emerald-200', alerta:'bg-amber-50 border-amber-200', retiro:'bg-red-50 border-red-200' }
 
@@ -505,50 +508,68 @@ export default function Visor3D({ row }) {
           )}
         </div>
 
-        <div className="w-52 shrink-0 rounded-xl border border-slate-200 bg-white overflow-y-auto">
+        <div className="w-64 shrink-0 flex flex-col rounded-xl border border-slate-200/80 bg-white overflow-y-auto">
           {!selected ? (
             <div className="flex h-full items-center justify-center text-slate-500 text-sm px-4 text-center">
               Haz clic en un neumático para ver el detalle
             </div>
           ) : (
-            <div className="p-4 space-y-4">
+            <div className="flex flex-1 flex-col gap-4 p-4">
+              {/* Cabecera */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-2xl font-bold tracking-tight text-slate-900">{selected}</div>
+                  <div className="text-sm text-slate-500 truncate">{selData?.desc}</div>
+                </div>
+                <span className={`mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold ${stBg[selSt] ?? 'bg-slate-50 border-slate-200'} ${stCls[selSt] ?? 'text-slate-500'}`}>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: hexCss(getHex(selMmMin)) }} />
+                  {selSt === 'retiro' ? 'Retiro' : selSt === 'alerta' ? 'Alerta' : selSt === 'ok' ? 'Operativo' : 'Sin dato'}
+                </span>
+              </div>
+
+              {/* Medidor de cocada */}
               <div>
-                <div className="text-2xl font-bold text-slate-900">{selected}</div>
-                <div className="text-sm text-slate-500">{selData?.desc}</div>
+                <div className="flex items-baseline justify-between">
+                  <span className={`text-3xl font-bold tabular-nums ${stCls[selSt] ?? 'text-slate-500'}`}>
+                    {selMmMin != null ? `${selMmMin} mm` : '—'}
+                  </span>
+                  {vida != null && <span className="text-xs font-semibold text-slate-500 tabular-nums">{vida}% vida</span>}
+                </div>
+                <div className="relative mt-2 h-2 rounded-full bg-slate-100">
+                  {selMmMin != null && (
+                    <div className="h-full rounded-full transition-all" style={{ width: `${pctNuevo(selMmMin)}%`, backgroundColor: hexCss(getHex(selMmMin)) }} />
+                  )}
+                  {/* marca del límite de retiro */}
+                  <div className="absolute -top-1 h-4 w-0.5 bg-red-500" style={{ left: `${pctNuevo(NEU_PARAMS.retiro)}%` }} />
+                </div>
+                <div className="mt-1 flex justify-between text-[11px] text-slate-500 tabular-nums">
+                  <span className="text-red-600 font-semibold">Mín. {NEU_PARAMS.retiro} mm</span>
+                  <span>Nuevo {NEU_PARAMS.nuevo} mm</span>
+                </div>
               </div>
-              <div className={`rounded-xl border p-3 ${stBg[selSt] ?? 'bg-slate-50 border-slate-200'}`}>
-                <div className={`text-3xl font-bold tabular-nums ${stCls[selSt] ?? 'text-slate-500'}`}>
-                  {selMmMin != null ? `${selMmMin} mm` : '—'}
-                </div>
-                <div className={`text-sm font-semibold ${stCls[selSt] ?? 'text-slate-500'}`}>
-                  {selSt === 'retiro' ? '⛔ FUERA DE SERVICIO' : selSt === 'alerta' ? '⚠ EN ALERTA' : selSt === 'ok' ? '✓ Operativo' : 'Sin medición'}
-                </div>
-                {selMmMin != null && (
-                  <div className="mt-2 h-2 rounded-full bg-white/60">
-                    <div
-                      className={`h-full rounded-full transition-all ${selSt === 'ok' ? 'bg-emerald-500' : selSt === 'alerta' ? 'bg-amber-500' : 'bg-red-500'}`}
-                      style={{ width: `${Math.max(0, Math.min(100, (selMmMin / NEU_PARAMS.nuevo) * 100))}%` }}
-                    />
+
+              {/* Grilla 2×2 */}
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { lbl: 'Interior (I)', val: row[selData.keyI] != null ? `${row[selData.keyI]} mm` : '—', mm: row[selData.keyI] },
+                  { lbl: 'Exterior (E)', val: row[selData.keyE] != null ? `${row[selData.keyE]} mm` : '—', mm: row[selData.keyE] },
+                  { lbl: 'Horómetro',    val: row.horometro != null ? `${Number(row.horometro).toLocaleString('es-PE')} h` : '—' },
+                  { lbl: 'Últ. inspección', val: row.fecha ? new Date(row.fecha + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—' },
+                ].map(c => (
+                  <div key={c.lbl} className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-2">
+                    <div className="text-[11px] font-medium text-slate-500">{c.lbl}</div>
+                    <div className={`text-sm font-bold tabular-nums ${'mm' in c ? (stCls[cocadaStatus(c.mm)] ?? 'text-slate-500') : 'text-slate-900'}`}>{c.val}</div>
                   </div>
-                )}
+                ))}
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                {[{ k: selData?.keyI, lbl: 'Interior (I)' }, { k: selData?.keyE, lbl: 'Exterior (E)' }].map(({ k, lbl }) => {
-                  if (!k) return null
-                  const v = row[k]
-                  const s = cocadaStatus(v)
-                  const c = s === 'ok' ? 'text-emerald-700 bg-emerald-50' : s === 'alerta' ? 'text-amber-700 bg-amber-50' : s === 'retiro' ? 'text-red-700 bg-red-50' : 'text-slate-500 bg-slate-50'
-                  return (
-                    <div key={k} className={`rounded-lg p-3 ${c}`}>
-                      <div className="text-xs font-semibold opacity-70">{lbl}</div>
-                      <div className="text-xl font-bold tabular-nums">{v != null ? `${v} mm` : '—'}</div>
-                    </div>
-                  )
-                })}
-              </div>
-              <div className="text-xs text-slate-500">
-                Retiro: &lt;{NEU_PARAMS.retiro} mm · Alerta: &lt;{NEU_PARAMS.alerta} mm
-              </div>
+
+              {/* Acciones */}
+              {onRegistrar && (
+                <button onClick={onRegistrar}
+                  className="mt-auto w-full rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-700 transition-colors cursor-pointer">
+                  Registrar medición
+                </button>
+              )}
             </div>
           )}
         </div>
