@@ -187,13 +187,13 @@ export default function Visor3D({ row }) {
 
   const [selected, setSelected] = useState(null)
   const [tooltip,  setTooltip]  = useState(null)
-  const [xray,     setXray]     = useState(false)
+  const [xray,     setXray]     = useState(true)
+  const selectFnRef  = useRef(() => {})
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    setXray(false)
     setSelected(null)
     setTooltip(null)
     selRef.current = null
@@ -333,13 +333,17 @@ export default function Visor3D({ row }) {
       }
     }
 
+    const select = (label) => {
+      selRef.current = label
+      tireMeshes.forEach(t => { t.selRing.visible = t.td.label === label })
+      setSelected(label)
+    }
+    selectFnRef.current = select
+
     const onClick = (e) => {
       const hit = getHit(e)
       const clicked = hit ? hit.td.label : null
-      const finalSel = selRef.current === clicked ? null : clicked
-      selRef.current = finalSel
-      tireMeshes.forEach(t => { t.selRing.visible = t.td.label === finalSel })
-      setSelected(finalSel)
+      select(selRef.current === clicked ? null : clicked)
     }
 
     canvas.addEventListener('mousemove', onMouseMove)
@@ -395,7 +399,7 @@ export default function Visor3D({ row }) {
       mat.depthWrite  = !xray
       mat.needsUpdate = true
     })
-  }, [xray])
+  }, [xray, row]) // row: re-aplicar a los materiales nuevos tras reconstruir la escena
 
   const goTo = (pos, tgt) => {
     const cam  = cameraRef.current
@@ -434,6 +438,12 @@ export default function Visor3D({ row }) {
           className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${xray ? 'border-sky-400 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
           🔬 Rayos X {xray ? 'ON' : 'OFF'}
         </button>
+        <select value={selected ?? ''} onChange={e => selectFnRef.current(e.target.value || null)}
+          aria-label="Seleccionar neumático"
+          className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+          <option value="">Seleccionar rueda…</option>
+          {TIRES.map(t => <option key={t.label} value={t.label}>{t.label} · {t.desc}</option>)}
+        </select>
         <div className="ml-auto text-xs text-slate-500">Arrastra · Scroll = zoom · Clic en llanta</div>
       </div>
 
