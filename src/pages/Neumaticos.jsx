@@ -88,15 +88,12 @@ function TruckLayout({ row }) {
     </div>
   )
 
-  // Eje trasero: llanta doble. Izq: [I][E] | Der: [E][I]
-  const DualTire = ({ num, side }) => (
+  // Eje trasero: cada llanta vista de frente → [I][E] (interior izq, exterior der)
+  const DualTire = ({ num }) => (
     <div className="flex flex-col items-center gap-1">
       <div className="text-[11px] font-bold text-slate-600">P{num}</div>
       <div className="flex gap-0.5">
-        {side === 'left'
-          ? <><TireCell mm={i(num)} label="I" /><TireCell mm={e(num)} label="E" /></>
-          : <><TireCell mm={e(num)} label="E" /><TireCell mm={i(num)} label="I" /></>
-        }
+        <TireCell mm={i(num)} label="I" /><TireCell mm={e(num)} label="E" />
       </div>
     </div>
   )

@@ -153,6 +153,7 @@ function buildTire(td, rubber, rim, hub, selMat) {
   const side = Math.sign(td.x) * (td.inner ? -1 : 1)
 
   const ringMat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.35, roughness: 0.4 })
+  const halfMat = mm => { const c = getHex(mm); return new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.4 }) }
   const onX = (geo, m) => { const mesh = new THREE.Mesh(geo, m); mesh.rotation.z = Math.PI / 2; return mesh }
   const torusX = (r, t, m, x = 0) => { const mesh = new THREE.Mesh(new THREE.TorusGeometry(r, t, 10, 56), m); mesh.rotation.y = Math.PI / 2; mesh.position.x = x; return mesh }
 
@@ -163,8 +164,10 @@ function buildTire(td, rubber, rim, hub, selMat) {
     onX(new THREE.CylinderGeometry(0.12, 0.12, W + 0.05, 16), hub),            // maza
     torusX(R - 0.06, 0.06, rubber, -(W / 2 - 0.06)),                           // hombros redondeados
     torusX(R - 0.06, 0.06, rubber, W / 2 - 0.06),
-    torusX(R + 0.004, 0.02, ringMat),                                          // línea de estado en banda
-    torusX(0.43, 0.016, ringMat, side * (W / 2 + 0.005)),                      // anillo de estado en flanco
+    // Banda: hombro exterior (E, hacia afuera del camión) e interior (I), cada uno con su estado
+    torusX(R + 0.004, 0.018, halfMat(td.mmE), Math.sign(td.x) * 0.07),
+    torusX(R + 0.004, 0.018, halfMat(td.mmI), -Math.sign(td.x) * 0.07),
+    torusX(0.43, 0.016, ringMat, side * (W / 2 + 0.005)),                      // anillo de estado (mínimo) en flanco
   ]
   parts.forEach(p => { p.castShadow = p.receiveShadow = true; p.userData.tireLabel = td.label; g.add(p) })
 
@@ -482,7 +485,7 @@ export default function Visor3D({ row }) {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {[{ k: selData?.keyE, lbl: 'Exterior (E)' }, { k: selData?.keyI, lbl: 'Interior (I)' }].map(({ k, lbl }) => {
+                {[{ k: selData?.keyI, lbl: 'Interior (I)' }, { k: selData?.keyE, lbl: 'Exterior (E)' }].map(({ k, lbl }) => {
                   if (!k) return null
                   const v = row[k]
                   const s = cocadaStatus(v)
