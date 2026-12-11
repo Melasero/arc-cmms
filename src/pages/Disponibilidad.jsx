@@ -26,14 +26,14 @@ function cruzar(dia, cmms) {
   })
 }
 
-export default function Disponibilidad() {
+export default function Disponibilidad({ embebido = false }) {
   const [tab, setTab] = useState('importar')
   const [dia, setDia] = useState(vacio)
   const abrirDia = (d) => { setDia({ ...vacio(), ...d }); setTab('importar') }
 
   return (
-    <div className="p-4 md:p-5">
-      <PageHeader title="Disponibilidad" subtitle="Conciliación del reporte diario de Operaciones vs OTs del CMMS" />
+    <div className={embebido ? '' : 'p-4 md:p-5'}>
+      {!embebido && <PageHeader title="Disponibilidad" subtitle="Conciliación del reporte diario de Operaciones vs OTs del CMMS" />}
       <div className="flex gap-1 border-b border-slate-200 mb-5">
         {[['importar', 'Conciliar día', ScanLine], ['historial', 'Historial', History]].map(([val, label, Icon]) => (
           <button key={val} onClick={() => setTab(val)}

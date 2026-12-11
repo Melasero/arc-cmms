@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Activity, AlertTriangle, Clock, TrendingUp, Wrench, AlertCircle, OctagonX, ClipboardList, CheckCircle2 } from 'lucide-react'
+import { Activity, AlertTriangle, LayoutDashboard, ScanLine, Clock, TrendingUp, Wrench, AlertCircle, OctagonX, ClipboardList, CheckCircle2 } from 'lucide-react'
 import {
   BarChart, Bar, LineChart, Line, CartesianGrid,
   XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, ReferenceLine,
@@ -10,6 +10,7 @@ import { AlertasPanel } from '../components/dashboard/AlertasPanel'
 import { Card, CardHeader, KpiCard, EmptyState, SURFACE } from '../components/ui/Card'
 import { PeriodoSelect } from '../components/ui/PeriodoSelect'
 import { useKpis, mesActual } from '../hooks/useKpis'
+import Disponibilidad from './Disponibilidad'
 
 export const TT = {
   contentStyle: { background: '#0f172a', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12 },
@@ -81,19 +82,44 @@ export function TipoBadge({ tipo }) {
 
 export { KpiCard }
 
+const PAGINA = 'p-4 md:p-6 bg-slate-50 min-h-screen space-y-6'
+
 export default function Dashboard() {
+  const [vista, setVista] = useState('resumen')
+  const tabs = (
+    <div className="flex flex-wrap gap-2">
+      {[['resumen', 'Resumen', LayoutDashboard], ['disponibilidad', 'Disponibilidad Ops', ScanLine]].map(([v, l, Icon]) => (
+        <button key={v} onClick={() => setVista(v)}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${vista === v ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+          <Icon size={15} aria-hidden /> {l}
+        </button>
+      ))}
+    </div>
+  )
+  if (vista === 'resumen') return <Resumen tabs={tabs} />
+  return (
+    <div className={PAGINA}>
+      <PageHeader title="Dashboard Ejecutivo" subtitle="Conciliación del reporte diario de Operaciones vs OTs del CMMS" />
+      {tabs}
+      <Disponibilidad embebido />
+    </div>
+  )
+}
+
+function Resumen({ tabs }) {
   const [mes, setMes] = useState(mesActual())
   const { globales: g, equipos, intervenciones, tendencia, backlog, inoperativos, periodo, meses, isLoading, error } = useKpis(mes)
   const metaDm = g.dm_meta ?? 88
   const dm = g.dm_global ?? 0
 
   return (
-    <div className="p-4 md:p-6 bg-slate-50 min-h-screen space-y-6">
+    <div className={PAGINA}>
       <PageHeader
         title="Dashboard Ejecutivo"
         subtitle={periodo.ini ? `Período ${fmtFecha(periodo.ini)} → ${fmtFecha(periodo.fin)} · ${periodo.horas} h calendario por equipo` : 'Cargando datos…'}
         action={<PeriodoSelect value={mes} onChange={setMes} meses={meses} />}
       />
+      {tabs}
 
       {error && (
         <div className="flex items-center gap-2 text-red-700 text-sm bg-red-50 border border-red-200 rounded-lg p-3">
