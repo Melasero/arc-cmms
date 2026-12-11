@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 
 export function Modal({ open, onClose, title, children, size = 'md' }) {
   if (!open) return null
-  const widths = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' }
+  const widths = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl', '5xl': 'max-w-5xl', xl: 'max-w-6xl' }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />

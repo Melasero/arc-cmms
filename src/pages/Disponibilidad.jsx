@@ -227,7 +227,9 @@ function ConciliarDia({ dia, setDia }) {
   )
 }
 
-function ClaveGemini({ onGuardar }) {
+export const claveGeminiGuardada = () => import.meta.env.VITE_GEMINI_API_KEY || lsGet()
+
+export function ClaveGemini({ onGuardar, manual = 'Mientras tanto puedes llenar la tabla a mano con «Agregar equipo».' }) {
   const [v, setV] = useState('')
   return (
     <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -237,7 +239,7 @@ function ClaveGemini({ onGuardar }) {
         <li>En este equipo: pégala aquí abajo. Se guarda solo en este navegador.</li>
         <li>En desarrollo local: agrega <code className="bg-white/70 px-1 rounded">VITE_GEMINI_API_KEY=tu_clave</code> al archivo <code className="bg-white/70 px-1 rounded">.env</code> y reinicia <code className="bg-white/70 px-1 rounded">npm run dev</code>. No la pongas en el build publicado: quedaría visible para cualquiera.</li>
       </ul>
-      <p className="mt-1">Mientras tanto puedes llenar la tabla a mano con «Agregar equipo».</p>
+      <p className="mt-1">{manual}</p>
       <form className="flex gap-2 mt-3" onSubmit={(e) => {
         e.preventDefault()
         try { localStorage.setItem(LS_KEY, v.trim()) } catch { /* sin almacenamiento: vale solo esta sesión */ }

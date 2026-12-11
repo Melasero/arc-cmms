@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart, Bar, Cell, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { Download, TrendingUp, Activity, Clock, Gauge, BarChart3 } from 'lucide-react'
+import { Download, TrendingUp, Activity, Clock, Gauge, BarChart3, Camera, Printer, NotebookPen } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { PeriodoSelect } from '../components/ui/PeriodoSelect'
 import { useKpis, mesActual } from '../hooks/useKpis'
 import { Card, CardHeader, KpiCard, EmptyState } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { TT, dmColor } from './Dashboard'
+import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
+import { usePartesTurno } from '../hooks/usePartesTurno'
 
 const ESTADO_LBL = { operativo: 'Operativo', fuera_servicio: 'Inoperativo', en_mantenimiento: 'En mantenimiento', stand_by: 'Stand-by' }
 const fmt = (v) => (v == null ? '—' : v.toFixed(1))
@@ -19,8 +21,53 @@ function exportCSV(rows, mes) {
   a.download = `kpi_equipos_${mes}.csv`; a.click()
 }
 
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const fmtF = (f) => f.split('-').reverse().join('/')
+
+function imprimirParte(p) {
+  const w = window.open('', '_blank')
+  if (!w) return
+  const filas = p.trabajos.map((t) => `<tr><td>${esc(t.equipo)}</td><td>${esc(t.sistema)}</td><td>${esc(t.descripcion)}${
+    [t.posiciones?.length && `<br><small>Neumáticos pos. ${esc(t.posiciones.join(', '))}</small>`, t.frenos && '<br><small>Regulación de frenos</small>',
+      t.canibalizadaDe && `<br><small>Pieza canibalizada de ${esc(t.canibalizadaDe)}</small>`].filter(Boolean).join('')}</td><td>${t.horas ?? ''}</td></tr>`).join('')
+  const pend = p.pendientes.map((x) => `<li><b>${esc(x.equipo)}</b> — ${esc(x.descripcion)}</li>`).join('')
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Parte ${fmtF(p.fecha)} ${p.turno}</title>
+<style>body{font:13px system-ui,sans-serif;margin:24px;color:#0f172a}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:6px;text-align:left;vertical-align:top}th{background:#f1f5f9}small{color:#475569}</style>
+<h2>Parte de turno — ${fmtF(p.fecha)} · Turno ${p.turno === 'NOCHE' ? 'Noche' : 'Día'}</h2>
+<h3>Trabajos realizados</h3><table><tr><th>Equipo</th><th>Sistema</th><th>Trabajo</th><th>Horas</th></tr>${filas || '<tr><td colspan="4">Sin trabajos</td></tr>'}</table>
+<h3>Pendientes siguiente turno</h3>${pend ? `<ul>${pend}</ul>` : '<p>Sin pendientes</p>'}`)
+  w.document.close(); w.focus(); w.print()
+}
+
+function PartesTurno() {
+  const partes = usePartesTurno()
+  if (partes.error) return null // tabla aún no creada: no ensuciar Reportes
+  return (
+    <Card>
+      <CardHeader title="Partes de turno" subtitle="Digitalizados desde el cuaderno" />
+      {!partes.data?.length
+        ? <EmptyState icon={NotebookPen} title="Sin partes" text="Usa «Digitalizar Cuaderno» para registrar el primero." />
+        : (
+          <div className="divide-y divide-slate-100">
+            {partes.data.map((p) => (
+              <div key={p.id} className="flex items-center gap-3 py-2 text-sm">
+                <span className="font-semibold text-slate-800 tabular-nums w-24">{fmtF(p.fecha)}</span>
+                <span className="text-slate-600 w-16">{p.turno === 'NOCHE' ? 'Noche' : 'Día'}</span>
+                <span className="text-slate-500 tabular-nums flex-1">{p.trabajos.length} trabajos · {p.pendientes.length} pendientes</span>
+                <Button size="sm" variant="secondary" onClick={() => imprimirParte(p)}><Printer size={14} /> Imprimir / PDF</Button>
+              </div>
+            ))}
+          </div>
+        )}
+    </Card>
+  )
+}
+
 export default function Reportes() {
   const [mes, setMes] = useState(mesActual())
+  const [cuaderno, setCuaderno] = useState(false)
+  const [aviso, setAviso] = useState(null)
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 5000); return () => clearTimeout(t) }, [aviso])
   const { globales: g, equipos, sistemas, periodo, meses, isLoading } = useKpis(mes)
   const meta = g.dm_meta ?? 88
   const porCodigo = [...equipos].sort((a, b) => a.equipo.localeCompare(b.equipo))
@@ -32,6 +79,9 @@ export default function Reportes() {
         action={
           <div className="flex gap-2">
             <PeriodoSelect value={mes} onChange={setMes} meses={meses} />
+            <Button variant="outline" size="sm" onClick={() => setCuaderno(true)}>
+              <Camera size={15} aria-hidden /> Digitalizar Cuaderno
+            </Button>
             <Button variant="outline" size="sm" onClick={() => exportCSV(porCodigo, mes)}>
               <Download size={15} aria-hidden /> CSV
             </Button>
@@ -112,6 +162,13 @@ export default function Reportes() {
           Falla = correctivo o emergencia. MTBF = horas operativas / fallas. MTTR = horas de correctivo / fallas.
         </p>
       </Card>
+
+      <PartesTurno />
+
+      <DigitalizarCuaderno open={cuaderno} onClose={() => setCuaderno(false)} onGuardado={setAviso} />
+      {aviso && (
+        <div role="status" className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-sm rounded-xl px-4 py-3 shadow-lg max-w-sm">{aviso}</div>
+      )}
     </div>
   )
 }

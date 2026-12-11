@@ -53,8 +53,9 @@ async function toBase64(file) {
   return btoa(bin)
 }
 
-export async function extraerCapturas(apiKey, files) {
-  const parts = [{ text: PROMPT }]
+// Envía prompt + imágenes a Gemini y devuelve el JSON parseado
+export async function geminiJSON(apiKey, prompt, files) {
+  const parts = [{ text: prompt }]
   for (const f of files) parts.push({ inline_data: { mime_type: f.type || 'image/png', data: await toBase64(f) } })
   // Google retiró gemini-2.5-flash para claves nuevas; es el modelo que indica su mensaje de error
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
@@ -65,7 +66,11 @@ export async function extraerCapturas(apiKey, files) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(body?.error?.message || `Gemini respondió ${res.status}`)
   const txt = body?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
-  const j = JSON.parse(txt)
+  return JSON.parse(txt)
+}
+
+export async function extraerCapturas(apiKey, files) {
+  const j = await geminiJSON(apiKey, PROMPT, files)
   const num = (v) => (v == null || v === '' ? null : Number(String(v).replace(',', '.').replace('%', '')))
   return {
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(j.fecha ?? '') ? j.fecha : null,
