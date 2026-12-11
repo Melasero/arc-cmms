@@ -11,16 +11,16 @@ import { useEquiposSelect } from '../hooks/useOrdenes'
 import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
-  { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Dir. Izq' },
-  { num: 2,  keyE: 'p2e',  keyI: 'p2i',  label: 'P2',  desc: 'Dir. Der' },
-  { num: 3,  keyE: 'p3e',  keyI: 'p3i',  label: 'P3',  desc: 'T-Izq F' },
-  { num: 4,  keyE: 'p4e',  keyI: 'p4i',  label: 'P4',  desc: 'T-Der F' },
-  { num: 5,  keyE: 'p5e',  keyI: 'p5i',  label: 'P5',  desc: 'T-Izq M' },
-  { num: 6,  keyE: 'p6e',  keyI: 'p6i',  label: 'P6',  desc: 'T-Der M' },
-  { num: 7,  keyE: 'p7e',  keyI: 'p7i',  label: 'P7',  desc: 'T-Izq T' },
-  { num: 8,  keyE: 'p8e',  keyI: 'p8i',  label: 'P8',  desc: 'T-Der T' },
-  { num: 9,  keyE: 'p9e',  keyI: 'p9i',  label: 'P9',  desc: 'Esp-Izq' },
-  { num: 10, keyE: 'p10e', keyI: 'p10i', label: 'P10', desc: 'Esp-Der' },
+  { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
+  { num: 2,  keyE: 'p2e',  keyI: 'p2i',  label: 'P2',  desc: 'Del. Copiloto' },
+  { num: 3,  keyE: 'p3e',  keyI: 'p3i',  label: 'P3',  desc: 'E2 Chofer Ext' },
+  { num: 4,  keyE: 'p4e',  keyI: 'p4i',  label: 'P4',  desc: 'E2 Chofer Int' },
+  { num: 5,  keyE: 'p5e',  keyI: 'p5i',  label: 'P5',  desc: 'E2 Copiloto Int' },
+  { num: 6,  keyE: 'p6e',  keyI: 'p6i',  label: 'P6',  desc: 'E2 Copiloto Ext' },
+  { num: 7,  keyE: 'p7e',  keyI: 'p7i',  label: 'P7',  desc: 'E3 Chofer Ext' },
+  { num: 8,  keyE: 'p8e',  keyI: 'p8i',  label: 'P8',  desc: 'E3 Chofer Int' },
+  { num: 9,  keyE: 'p9e',  keyI: 'p9i',  label: 'P9',  desc: 'E3 Copiloto Int' },
+  { num: 10, keyE: 'p10e', keyI: 'p10i', label: 'P10', desc: 'E3 Copiloto Ext' },
 ]
 
 function statusCls(mm) {
@@ -101,8 +101,8 @@ function TruckLayout({ row }) {
     </div>
   )
 
-  // Pares traseros: [izq, der] por eje
-  const rearAxles = [[3,4],[5,6],[7,8],[9,10]]
+  // Tándem 6×4: por eje [chofer ext, chofer int, copiloto int, copiloto ext]
+  const rearAxles = [[3,4,5,6],[7,8,9,10]]
 
   return (
     <div className="bg-slate-50 rounded-xl p-4 space-y-2">
@@ -123,14 +123,14 @@ function TruckLayout({ row }) {
       </div>
 
       {/* Ejes traseros */}
-      {rearAxles.map(([lNum, rNum], idx) => (
+      {rearAxles.map(([lo, li, ri, ro], idx) => (
         <div key={idx} className="flex items-center justify-between">
-          <DualTire num={lNum} side="left" />
+          <div className="flex gap-2"><DualTire num={lo} side="left" /><DualTire num={li} side="left" /></div>
           <div className="flex-1 flex flex-col items-center mx-3">
-            <span className="text-[10px] text-slate-500 uppercase tracking-wide">Eje {idx + 1}</span>
+            <span className="text-[10px] text-slate-500 uppercase tracking-wide">Eje {idx + 2}</span>
             <div className="w-full h-px bg-slate-300 mt-1" />
           </div>
-          <DualTire num={rNum} side="right" />
+          <div className="flex gap-2"><DualTire num={ri} side="right" /><DualTire num={ro} side="right" /></div>
         </div>
       ))}
 

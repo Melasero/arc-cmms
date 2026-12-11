@@ -393,7 +393,7 @@ function Repuestos() {
 }
 
 // ── Neumáticos (misma tabla neu_cocada que la PC) ────────────
-const POS_NEU = ['Dir. Izq', 'Dir. Der', 'T-Izq F', 'T-Der F', 'T-Izq M', 'T-Der M', 'T-Izq T', 'T-Der T', 'Esp-Izq', 'Esp-Der']
+const POS_NEU = ['Del. Chofer', 'Del. Copiloto', 'E2 Chofer Ext', 'E2 Chofer Int', 'E2 Copiloto Int', 'E2 Copiloto Ext', 'E3 Chofer Ext', 'E3 Chofer Int', 'E3 Copiloto Int', 'E3 Copiloto Ext']
 const CLS_NEU = { retiro: 'border-red-400 bg-red-50', alerta: 'border-amber-400 bg-amber-50', ok: 'border-emerald-300 bg-emerald-50', sin_dato: 'border-slate-200 bg-white' }
 const mmOrNull = (v) => (v === '' || v == null ? null : Number(v))
 const minRowNeu = (r) => {

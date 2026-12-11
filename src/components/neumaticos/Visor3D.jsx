@@ -9,18 +9,18 @@ const R = 0.55, W = 0.36
 const XF = 1.05, XO = 1.16, XI = 0.74
 const ZF = 2.6, Z2 = -1.2, Z3 = -2.6
 
-// shortcut: mapeo P3–P10 a duales (izq impar / der par, ext antes que int) asumido, confirmar con el formato de campo
+// Numeración de campo: chofer = izq (x−), copiloto = der (x+). Duales recorridos de izq a der (ext→int | int→ext).
 const TIRES = [
-  { label:'P1',  desc:'Delantera Izq (DI)', keyE:'p1e',  keyI:'p1i',  x:-XF, z:ZF },
-  { label:'P2',  desc:'Delantera Der (DD)', keyE:'p2e',  keyI:'p2i',  x: XF, z:ZF },
-  { label:'P3',  desc:'Eje 2 Izq Ext',      keyE:'p3e',  keyI:'p3i',  x:-XO, z:Z2 },
-  { label:'P4',  desc:'Eje 2 Der Ext',      keyE:'p4e',  keyI:'p4i',  x: XO, z:Z2 },
-  { label:'P5',  desc:'Eje 2 Izq Int',      keyE:'p5e',  keyI:'p5i',  x:-XI, z:Z2, inner:true },
-  { label:'P6',  desc:'Eje 2 Der Int',      keyE:'p6e',  keyI:'p6i',  x: XI, z:Z2, inner:true },
-  { label:'P7',  desc:'Eje 3 Izq Ext',      keyE:'p7e',  keyI:'p7i',  x:-XO, z:Z3 },
-  { label:'P8',  desc:'Eje 3 Der Ext',      keyE:'p8e',  keyI:'p8i',  x: XO, z:Z3 },
-  { label:'P9',  desc:'Eje 3 Izq Int',      keyE:'p9e',  keyI:'p9i',  x:-XI, z:Z3, inner:true },
-  { label:'P10', desc:'Eje 3 Der Int',      keyE:'p10e', keyI:'p10i', x: XI, z:Z3, inner:true },
+  { label:'P1',  desc:'Delantera Chofer',       keyE:'p1e',  keyI:'p1i',  x:-XF, z:ZF },
+  { label:'P2',  desc:'Delantera Copiloto',     keyE:'p2e',  keyI:'p2i',  x: XF, z:ZF },
+  { label:'P3',  desc:'Eje 2 Chofer Ext',       keyE:'p3e',  keyI:'p3i',  x:-XO, z:Z2 },
+  { label:'P4',  desc:'Eje 2 Chofer Int',       keyE:'p4e',  keyI:'p4i',  x:-XI, z:Z2, inner:true },
+  { label:'P5',  desc:'Eje 2 Copiloto Int',     keyE:'p5e',  keyI:'p5i',  x: XI, z:Z2, inner:true },
+  { label:'P6',  desc:'Eje 2 Copiloto Ext',     keyE:'p6e',  keyI:'p6i',  x: XO, z:Z2 },
+  { label:'P7',  desc:'Eje 3 Chofer Ext',       keyE:'p7e',  keyI:'p7i',  x:-XO, z:Z3 },
+  { label:'P8',  desc:'Eje 3 Chofer Int',       keyE:'p8e',  keyI:'p8i',  x:-XI, z:Z3, inner:true },
+  { label:'P9',  desc:'Eje 3 Copiloto Int',     keyE:'p9e',  keyI:'p9i',  x: XI, z:Z3, inner:true },
+  { label:'P10', desc:'Eje 3 Copiloto Ext',     keyE:'p10e', keyI:'p10i', x: XO, z:Z3 },
 ]
 
 const HEX = { ok: 0x10b981, alerta: 0xf59e0b, retiro: 0xef4444, sin: 0x64748b }
