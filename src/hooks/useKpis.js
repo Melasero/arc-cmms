@@ -44,7 +44,7 @@ export async function fetchDatos() {
   const [ordenes, equipos] = await Promise.all([
     fetchAll(() => supabase
       .from('ordenes_trabajo')
-      .select('id,numero,equipo_id,tipo,estado,titulo,sistema,fecha_apertura,fecha_inicio,fecha_cierre,horas_trabajo')
+      .select('id,numero,equipo_id,tipo,estado,titulo,sistema,fecha_apertura,fecha_inicio,fecha_cierre,horas_trabajo,aplica_dm')
       .order('fecha_apertura', { ascending: false })
       .order('id')),
     fetchAll(() => supabase.from('equipos').select('id,codigo,nombre,tipo,linea,estado,inoperativo_desde').order('codigo')),
@@ -68,7 +68,7 @@ export function calcularKpis({ ordenes, equipos }, mes) {
   const g = Object.fromEntries(equipos.map(e => [e.id, { paradas: [], fallas: [], nFallas: 0 }]))
   for (const o of ordenes) {
     const x = g[o.equipo_id]
-    if (!x || o.estado === 'cancelada' || !o.fecha_inicio) continue
+    if (!x || o.estado === 'cancelada' || !o.fecha_inicio || o.aplica_dm === false) continue
     const a = +new Date(o.fecha_inicio)
     const b = o.fecha_cierre ? +new Date(o.fecha_cierre) : (ABIERTAS.has(o.estado) ? now : a)
     x.paradas.push([a, b])

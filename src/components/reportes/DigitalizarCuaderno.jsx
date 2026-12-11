@@ -73,11 +73,12 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
 
   const tValidos = trabajos.filter((t) => t.equipo && t.descripcion.trim())
   const pValidos = pendientes.filter((p) => p.equipo && p.descripcion.trim())
+  const sinHoras = tValidos.some((t) => t.aplicaDm && !(t.horas > 0))
   const faltan = [...new Set([...tValidos.flatMap((t) => [t.equipo, t.canibalizadaDe]), ...pValidos.map((p) => p.equipo)].filter((c) => c && !existe(c)))]
 
   const onGuardar = () => guardar.mutate({ fecha, turno, trabajos: tValidos, pendientes: pValidos, idDe }, {
     onSuccess: (r) => { onGuardado?.(`Parte guardado: ${r.ots} OT, ${r.frenos} control(es) de frenos, ${r.obs} observación(es).`); cerrar() },
-    onError: (err) => setMsg({ tone: 'red', text: `No se guardó: ${err.message}${/partes_turno/.test(err.message) ? '. ¿Ejecutaste add_partes_turno.sql en Supabase?' : ''}` }),
+    onError: (err) => setMsg({ tone: 'red', text: `No se guardó: ${err.message}${/partes_turno/.test(err.message) ? '. ¿Ejecutaste add_partes_turno.sql en Supabase?' : /aplica_dm/.test(err.message) ? '. ¿Ejecutaste add_aplica_dm.sql en Supabase?' : ''}` }),
   })
 
   return (
@@ -136,8 +137,15 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
                   <select value={t.sistema} aria-label="Sistema" onChange={(e) => setT(i, { sistema: e.target.value })} className={`${IN} flex-1 min-w-32`}>
                     {SISTEMAS.map((s) => <option key={s}>{s}</option>)}
                   </select>
-                  <input type="number" step="0.5" min="0" value={t.horas ?? ''} placeholder="h" aria-label="Horas de parada" title="Horas de parada (opcional)"
-                    onChange={(e) => setT(i, { horas: e.target.value === '' ? null : Number(e.target.value) })} className={`${IN} w-16 text-right`} />
+                  <select value={t.tipo} aria-label="Tipo" onChange={(e) => setT(i, { tipo: e.target.value })} className={`${IN} w-28`}>
+                    <option value="correctivo">Correctivo</option><option value="preventivo">Preventivo</option><option value="inspeccion">Inspección</option>
+                  </select>
+                  <input type="number" step="0.5" min="0" value={t.horas ?? ''} placeholder="h" aria-label="Horas de parada" title="Horas de parada"
+                    onChange={(e) => setT(i, { horas: e.target.value === '' ? null : Number(e.target.value), aplicaDm: Number(e.target.value) > 0 })}
+                    className={`${IN} w-16 text-right ${t.aplicaDm && !(t.horas > 0) ? 'border-red-400' : ''}`} />
+                  <label className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer" title="Si el equipo se paró por este trabajo. Sin marcar: no cuenta para DM, MTBF ni MTTR">
+                    <input type="checkbox" checked={t.aplicaDm} onChange={(e) => setT(i, { aplicaDm: e.target.checked })} /> Aplica DM
+                  </label>
                   <button onClick={() => setTrabajos((xs) => xs.filter((_, j) => j !== i))} aria-label="Quitar línea"
                     className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 size={15} /></button>
                 </div>
@@ -181,8 +189,9 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
       {img && (
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200/80 pt-4 mt-5">
           {faltan.length > 0 && <span className="text-sm text-red-600 mr-auto">No existen en el CMMS: {faltan.join(', ')}</span>}
+          {sinHoras && <span className="text-sm text-red-600 mr-auto">Pon las horas en los trabajos con «Aplica DM».</span>}
           <Button variant="ghost" onClick={cerrar}>Cancelar</Button>
-          <Button onClick={onGuardar} disabled={!fecha || guardar.isPending || faltan.length > 0 || (!tValidos.length && !pValidos.length)}>
+          <Button onClick={onGuardar} disabled={!fecha || guardar.isPending || faltan.length > 0 || sinHoras || (!tValidos.length && !pValidos.length)}>
             <Save size={15} /> {guardar.isPending ? 'Guardando…' : 'Guardar Parte del Turno'}
           </Button>
         </div>

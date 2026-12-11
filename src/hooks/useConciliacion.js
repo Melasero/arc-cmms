@@ -25,7 +25,7 @@ export function estadoCmms({ equipos, ordenes }, fecha) {
       if (o.equipo_id !== e.id || o.estado === 'cancelada' || !ini) continue
       const s = +new Date(ini)
       const f = o.fecha_cierre ? +new Date(o.fecha_cierre) : ABIERTAS.has(o.estado) ? now : s + (o.horas_trabajo ?? 0) * H
-      if (s < b && f > a) { iv.push([s, f]); ots.push({ numero: o.numero, tipo: o.tipo }) }
+      if (s < b && f > a) { if (o.aplica_dm !== false) iv.push([s, f]); ots.push({ numero: o.numero, tipo: o.tipo }) }
     }
     // Inoperatividad actual del equipo (solo sabemos desde cuándo, no el historial)
     if (NO_OPERATIVO.has(e.estado) && e.inoperativo_desde && +new Date(e.inoperativo_desde) < b) iv.push([+new Date(e.inoperativo_desde), now])

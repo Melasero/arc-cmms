@@ -37,7 +37,7 @@ export function useGuardarParte() {
           t.canibalizadaDe && `Pieza canibalizada de ${t.canibalizadaDe}`,
         ].filter(Boolean)
         return {
-          equipo_id: idDe[t.equipo], tecnico_id: null, tipo: 'correctivo', estado: 'cerrada',
+          equipo_id: idDe[t.equipo], tecnico_id: null, tipo: t.tipo, aplica_dm: t.aplicaDm, estado: 'cerrada',
           titulo: t.descripcion.slice(0, 120), sistema: t.sistema,
           trabajos_realizados: [t.descripcion, ...extra].join(' · '),
           fecha_apertura: t0.toISOString(), fecha_inicio: t0.toISOString(),

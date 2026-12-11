@@ -22,13 +22,15 @@ Ejemplos: "Se cambió neumático posición 1-9-10" → NEUMATICOS, posiciones [1
 Devuelve SOLO este JSON:
 {"fecha":"YYYY-MM-DD o null","turno":"DIA"|"NOCHE"|null,
 "trabajosRealizados":[{"equipoCodigo":"texto","descripcionTrabajo":"texto limpio y corregido",
-"sistema":uno de ${JSON.stringify(SISTEMAS)},"horas":number|null,"posicionesNeumaticos":[number],
+"sistema":uno de ${JSON.stringify(SISTEMAS)},"tipoMantenimiento":"correctivo"|"preventivo"|"inspeccion","horas":number|null,"posicionesNeumaticos":[number],
 "esRegulacionFrenos":boolean,"piezaCanibalizadaDe":"código del equipo del que se sacó la pieza o null"}],
 "pendientesSiguienteTurno":[{"equipoCodigo":"texto","descripcionPendiente":"texto"}]}
+tipoMantenimiento: "correctivo" solo si se reparó o cambió algo dañado o fallado (sensor, muelle, soldadura de rotura, neumático cambiado);
+"preventivo" para regulaciones, reajustes, calibraciones, agregar fluidos, armar/codificar/pintar; "inspeccion" si solo se revisó.
 posicionesNeumaticos solo si hubo cambio o rotación de llantas, si no []. horas solo si está escrita la duración.
 Los pendientes salen de la sección "Pendientes". Una entrada por equipo y trabajo. No inventes nada que no esté escrito.`
 
-export const lineaVacia = () => ({ equipo: '', descripcion: '', sistema: 'OTROS', horas: null, posiciones: [], frenos: false, canibalizadaDe: '' })
+export const lineaVacia = () => ({ equipo: '', descripcion: '', sistema: 'OTROS', horas: null, tipo: 'correctivo', aplicaDm: false, posiciones: [], frenos: false, canibalizadaDe: '' })
 
 export async function extraerCuaderno(apiKey, file) {
   const j = await geminiJSON(apiKey, PROMPT, [file])
@@ -41,6 +43,8 @@ export async function extraerCuaderno(apiKey, file) {
       descripcion: String(t.descripcionTrabajo ?? ''),
       sistema: SISTEMAS.includes(t.sistema) ? t.sistema : 'OTROS',
       horas: Number(t.horas) > 0 ? Number(t.horas) : null,
+      tipo: ['preventivo', 'inspeccion'].includes(t.tipoMantenimiento) ? t.tipoMantenimiento : 'correctivo',
+      aplicaDm: Number(t.horas) > 0, // sin tiempo escrito = no se paró el equipo (editable)
       posiciones: (t.posicionesNeumaticos ?? []).map(Number).filter((n) => n >= 1 && n <= 10),
       frenos: !!t.esRegulacionFrenos,
       canibalizadaDe: cod(t.piezaCanibalizadaDe),

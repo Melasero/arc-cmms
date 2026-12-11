@@ -61,6 +61,7 @@ export function OTForm({ ot, onClose }) {
     fecha_cierre_d:     initCierre.fecha || fechaHoy(),
     fecha_cierre_t:     initCierre.hora  || '',
     horas_trabajo:      ot?.horas_trabajo ?? '',
+    aplica_dm:          ot?.aplica_dm ?? true,
   })
   const [durSel, setDurSel] = useState(null)
   const [errors, setErrors] = useState({})
@@ -111,6 +112,7 @@ export function OTForm({ ot, onClose }) {
       fecha_inicio:        fechaInicio,
       fecha_cierre:        fechaCierre,
       horas_trabajo:       form.horas_trabajo !== '' ? Number(form.horas_trabajo) : null,
+      aplica_dm:           form.aplica_dm,
       creado_por:          form.tecnico || null,
     }
 
@@ -171,8 +173,12 @@ export function OTForm({ ot, onClose }) {
       {form.tipo && (
         <div className="border border-amber-200 rounded-xl p-3 bg-amber-50">
           <p className="text-xs font-semibold text-amber-700 mb-3 uppercase tracking-wide">
-            Tiempos de parada — {esCorrective ? 'cuenta como falla (MTBF/MTTR)' : 'cuenta como parada'}
+            Tiempos de parada — {!form.aplica_dm ? 'no cuenta para DM' : esCorrective ? 'cuenta como falla (MTBF/MTTR)' : 'cuenta como parada'}
           </p>
+          <label className="flex items-center gap-2 text-sm text-slate-700 mb-3 cursor-pointer">
+            <input type="checkbox" checked={form.aplica_dm} onChange={(e) => setForm(f => ({ ...f, aplica_dm: e.target.checked }))} />
+            Aplica DM <span className="text-xs text-slate-500">(desmarca si el equipo no se paró por este trabajo)</span>
+          </label>
 
           {/* Inicio */}
           <div className="grid grid-cols-2 gap-3 mb-3">
