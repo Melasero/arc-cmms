@@ -53,13 +53,58 @@ async function reemplazar(tabla, filas, onConflict, inicio, onProgreso) {
   if (error) throw error
 }
 
+const BUCKET = 'repuestos'
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
+
+// Sube cada imagen una sola vez (nombre = hash del contenido) y deja en c.imagen la ruta en Storage
+async function subirImagenes(wb, criticos, onProgreso) {
+  const { data: existentes } = await supabase.storage.from(BUCKET).list('img', { limit: 10000 })
+  const ya = new Set((existentes ?? []).map(o => `img/${o.name}`))
+  const rutas = new Map() // ruta zip → ruta storage
+  for (const zipPath of new Set(criticos.map(c => c.imagen).filter(Boolean))) {
+    const bytes = wb.files[zipPath]?.content
+    if (!bytes) continue
+    const ext = zipPath.split('.').pop().toLowerCase()
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
+    rutas.set(zipPath, { dest: `img/${hash}.${ext}`, bytes, ext })
+  }
+  const pendientes = [...rutas.values()].filter(r => !ya.has(r.dest))
+  let n = 0
+  for (let i = 0; i < pendientes.length; i += 6) {
+    await Promise.all(pendientes.slice(i, i + 6).map(async r => {
+      const { error } = await supabase.storage.from(BUCKET)
+        .upload(r.dest, new Blob([r.bytes], { type: MIME[r.ext] ?? 'application/octet-stream' }), { upsert: true })
+      if (error) throw error
+      onProgreso?.('imagenes', ++n, pendientes.length)
+    }))
+  }
+  for (const c of criticos) c.imagen = rutas.get(c.imagen)?.dest ?? null
+}
+
+// URLs firmadas (1 h) para mostrar las imágenes del bucket privado
+export function useImagenesRepuestos(rutas) {
+  const unicas = [...new Set(rutas.filter(Boolean))].sort()
+  return useQuery({
+    queryKey: ['repuestos', 'imagenes', unicas],
+    enabled: unicas.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(unicas, 3600)
+      if (error) throw error
+      return Object.fromEntries(data.filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]))
+    },
+    staleTime: 50 * 60 * 1000,
+  })
+}
+
 export function useImportarExcel() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ file, onProgreso }) => {
       const XLSX = await import('xlsx')
-      const { gds, criticos } = parseWorkbook(XLSX, XLSX.read(await file.arrayBuffer()))
+      const wb = XLSX.read(await file.arrayBuffer(), { bookFiles: true })
+      const { gds, criticos } = parseWorkbook(XLSX, wb)
       const inicio = new Date().toISOString()
+      if (criticos?.length) await subirImagenes(wb, criticos, onProgreso)
       if (gds?.length) await reemplazar('repuestos_gds', gds, 'franquicia,codigo', inicio, onProgreso)
       if (criticos?.length) await reemplazar('repuestos_criticos', criticos, 'part_number', inicio, onProgreso)
       return { gds: gds?.length ?? 0, criticos: criticos?.length ?? 0 }

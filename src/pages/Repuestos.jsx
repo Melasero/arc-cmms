@@ -4,7 +4,8 @@ import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
-import { useCatalogoGds, useCriticos, useImportarExcel } from '../hooks/useRepuestos'
+import { Modal } from '../components/ui/Modal'
+import { useCatalogoGds, useCriticos, useImportarExcel, useImagenesRepuestos } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo, usd } from '../lib/repuestos'
 
 const POR_PAGINA = 50
@@ -27,7 +28,7 @@ export default function Repuestos() {
     if (!file) return
     setMsg(null)
     try {
-      const r = await importar.mutateAsync({ file, onProgreso: (t, n, total) => setProgreso(`${t === 'repuestos_gds' ? 'Almacén GDS' : 'Críticos'}: ${nf(n)} / ${nf(total)}`) })
+      const r = await importar.mutateAsync({ file, onProgreso: (t, n, total) => setProgreso(`${{ repuestos_gds: 'Almacén GDS', imagenes: 'Imágenes' }[t] ?? 'Críticos'}: ${nf(n)} / ${nf(total)}`) })
       setMsg({ ok: true, texto: `Importado: ${nf(r.gds)} ítems GDS y ${nf(r.criticos)} repuestos críticos.` })
     } catch (err) {
       setMsg({ ok: false, texto: `No se pudo importar: ${err.message}` })
@@ -91,10 +92,7 @@ function Catalogo({ items }) {
   const [pagina, setPagina] = useState(0)
 
   const franquicias = useMemo(() => [...new Set(items.map(i => i.franquicia).filter(Boolean))].sort(), [items])
-  const kpi = useMemo(() => {
-    const conStock = items.filter(i => i.stock_gds > 0)
-    return { total: items.length, valor: conStock.reduce((s, i) => s + i.stock_gds * i.precio_usd, 0), con: conStock.length }
-  }, [items])
+  const kpi = useMemo(() => ({ total: items.length, con: items.filter(i => i.stock_gds > 0).length }), [items])
 
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -108,9 +106,8 @@ function Catalogo({ items }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <KpiCard icon={Boxes} label="Ítems en catálogo" value={nf(kpi.total)} />
-        <KpiCard icon={DollarSign} label="Valorizado en stock" value={usd(kpi.valor)} tone="sky" />
         <KpiCard icon={CheckCircle2} label="Con stock" value={nf(kpi.con)} tone="emerald" />
         <KpiCard icon={XCircle} label="Sin stock" value={nf(kpi.total - kpi.con)} tone="slate" />
       </div>
@@ -132,7 +129,7 @@ function Catalogo({ items }) {
           <table className="w-full min-w-[720px]">
             <thead className="bg-slate-50"><tr>
               <th className={TH}>Código</th><th className={TH}>Franq.</th><th className={TH}>Descripción</th>
-              <th className={`${TH} text-right`}>Stock GDS</th><th className={TH}>Ubicación</th><th className={`${TH} text-right`}>Precio Unit.</th>
+              <th className={`${TH} text-right`}>Stock GDS</th><th className={TH}>Ubicación</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {pag.map(i => (
@@ -142,7 +139,6 @@ function Catalogo({ items }) {
                   <td className={TD}>{i.descripcion}</td>
                   <td className={`${TD} text-right tabular-nums ${i.stock_gds > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>{nf(i.stock_gds)}</td>
                   <td className={TD}>{i.ubicacion ?? '—'}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{usd(i.precio_usd)}</td>
                 </tr>
               ))}
             </tbody>
@@ -158,11 +154,17 @@ function Catalogo({ items }) {
 // ── Críticos ─────────────────────────────────────────────────────────
 function Criticos({ criticos, gds }) {
   const [filtro, setFiltro] = useState('todos')
+  const [q, setQ] = useState('')
+  const [ampliada, setAmpliada] = useState(null)
   const filas = useMemo(() => cruzarCriticos(criticos, gds), [criticos, gds])
+  const urls = useImagenesRepuestos(criticos.map(c => c.imagen)).data ?? {}
   const faltan = filas.filter(f => f.stock <= 0)
   const inversion = faltan.reduce((s, f) => s + (f.precio ?? 0), 0)
   const sinPrecio = faltan.filter(f => f.precio == null).length
-  const vista = filtro === 'faltan' ? faltan : filtro === 'cubiertos' ? filas.filter(f => f.stock > 0) : filas
+  const t = q.trim().toLowerCase()
+  const cod = normCodigo(t)
+  const vista = (filtro === 'faltan' ? faltan : filtro === 'cubiertos' ? filas.filter(f => f.stock > 0) : filas)
+    .filter(f => !t || f.part_number.toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t))
 
   return (
     <div className="flex flex-col gap-4">
@@ -173,16 +175,22 @@ function Criticos({ criticos, gds }) {
         <KpiCard icon={DollarSign} label="Inversión requerida" value={usd(inversion)} tone="amber" sub={sinPrecio ? `${sinPrecio} sin precio en GDS` : '1 unidad por faltante'} />
       </div>
       <div className={SURFACE}>
-        <div className="flex flex-wrap gap-1 p-3 border-b border-slate-200/80">
-          {[['todos', 'Todos'], ['faltan', 'Faltantes en Almacén'], ['cubiertos', 'Disponibles']].map(([v, l]) => (
-            <button key={v} onClick={() => setFiltro(v)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors ${filtro === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{l}</button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3 p-3 border-b border-slate-200/80">
+          <div className="relative flex-1 min-w-56">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+            <Input aria-label="Buscar repuesto crítico" value={q} onChange={e => setQ(e.target.value)} placeholder="Part number o descripción" className="pl-9 w-full" />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {[['todos', 'Todos'], ['faltan', 'Faltantes en Almacén'], ['cubiertos', 'Disponibles']].map(([v, l]) => (
+              <button key={v} onClick={() => setFiltro(v)}
+                className={`px-3 py-1.5 rounded-lg text-sm font-medium cursor-pointer transition-colors ${filtro === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{l}</button>
+            ))}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px]">
             <thead className="bg-slate-50"><tr>
-              <th className={TH}>Part Number</th><th className={TH}>Descripción</th><th className={TH}>Grupo</th>
+              <th className={TH}>Part Number</th><th className={TH}>Descripción</th><th className={TH}>Imagen</th>
               <th className={`${TH} text-right`}>Precio GDS</th><th className={`${TH} text-right`}>Stock</th><th className={TH}>Estado</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -190,7 +198,14 @@ function Criticos({ criticos, gds }) {
                 <tr key={f.part_number} className="hover:bg-slate-50">
                   <td className={`${TD} font-mono text-slate-900`}>{f.part_number}</td>
                   <td className={TD}>{f.descripcion}</td>
-                  <td className={`${TD} text-slate-500`}>{f.grupo_funcion ?? '—'}</td>
+                  <td className="px-3 py-1.5">
+                    {urls[f.imagen]
+                      ? <button type="button" title="Ampliar imagen" onClick={() => setAmpliada(f)}
+                          className="block w-28 h-20 rounded-md border border-slate-200/80 bg-white overflow-hidden cursor-zoom-in hover:ring-2 hover:ring-emerald-500">
+                          <img src={urls[f.imagen]} alt={f.descripcion} loading="lazy" className="w-full h-full object-contain" />
+                        </button>
+                      : <span className="text-xs text-slate-400">{f.imagen ? 'Cargando…' : 'Sin imagen'}</span>}
+                  </td>
                   <td className={`${TD} text-right tabular-nums`}>{f.gds ? usd(f.precio) : <span className="text-slate-400">No está en GDS</span>}</td>
                   <td className={`${TD} text-right tabular-nums`}>{nf(f.stock)}</td>
                   <td className={TD}>{f.stock > 0 ? <StatusDot tone="emerald">Cubierto</StatusDot> : <StatusDot tone="red">Sin Stock</StatusDot>}</td>
@@ -198,8 +213,12 @@ function Criticos({ criticos, gds }) {
               ))}
             </tbody>
           </table>
+          {!vista.length && <p className="text-sm text-slate-500 py-8 text-center">Sin resultados</p>}
         </div>
       </div>
+      <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.part_number} · ${ampliada.descripcion}` : ''} size="lg">
+        {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
+      </Modal>
     </div>
   )
 }
