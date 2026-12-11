@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { BarChart, Bar, Cell, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
-import { Download, TrendingUp, Activity, Clock, Gauge, BarChart3, Camera, Printer, NotebookPen } from 'lucide-react'
+import { Download, TrendingUp, Activity, Clock, Gauge, BarChart3, Printer, NotebookPen } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { PeriodoSelect } from '../components/ui/PeriodoSelect'
 import { useKpis, mesActual } from '../hooks/useKpis'
 import { Card, CardHeader, KpiCard, EmptyState } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { TT, dmColor } from './Dashboard'
-import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
 import { usePartesTurno } from '../hooks/usePartesTurno'
 
 const ESTADO_LBL = { operativo: 'Operativo', fuera_servicio: 'Inoperativo', en_mantenimiento: 'En mantenimiento', stand_by: 'Stand-by' }
@@ -46,7 +45,7 @@ function PartesTurno() {
     <Card>
       <CardHeader title="Partes de turno" subtitle="Digitalizados desde el cuaderno" />
       {!partes.data?.length
-        ? <EmptyState icon={NotebookPen} title="Sin partes" text="Usa «Digitalizar Cuaderno» para registrar el primero." />
+        ? <EmptyState icon={NotebookPen} title="Sin partes" text="Usa «Digitalizar Cuaderno» en Órdenes de Trabajo." />
         : (
           <div className="divide-y divide-slate-100">
             {partes.data.map((p) => (
@@ -65,9 +64,6 @@ function PartesTurno() {
 
 export default function Reportes() {
   const [mes, setMes] = useState(mesActual())
-  const [cuaderno, setCuaderno] = useState(false)
-  const [aviso, setAviso] = useState(null)
-  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 5000); return () => clearTimeout(t) }, [aviso])
   const { globales: g, equipos, sistemas, periodo, meses, isLoading } = useKpis(mes)
   const meta = g.dm_meta ?? 88
   const porCodigo = [...equipos].sort((a, b) => a.equipo.localeCompare(b.equipo))
@@ -79,9 +75,6 @@ export default function Reportes() {
         action={
           <div className="flex gap-2">
             <PeriodoSelect value={mes} onChange={setMes} meses={meses} />
-            <Button variant="outline" size="sm" onClick={() => setCuaderno(true)}>
-              <Camera size={15} aria-hidden /> Digitalizar Cuaderno
-            </Button>
             <Button variant="outline" size="sm" onClick={() => exportCSV(porCodigo, mes)}>
               <Download size={15} aria-hidden /> CSV
             </Button>
@@ -165,10 +158,6 @@ export default function Reportes() {
 
       <PartesTurno />
 
-      <DigitalizarCuaderno open={cuaderno} onClose={() => setCuaderno(false)} onGuardado={setAviso} />
-      {aviso && (
-        <div role="status" className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-sm rounded-xl px-4 py-3 shadow-lg max-w-sm">{aviso}</div>
-      )}
     </div>
   )
 }

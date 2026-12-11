@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -6,6 +6,7 @@ import { Modal } from '../components/ui/Modal'
 import { Input, Select } from '../components/ui/Input'
 import { OTForm, SISTEMAS } from '../components/ordenes/OTForm'
 import { OTDetalle } from '../components/ordenes/OTDetalle'
+import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
 import { useOrdenes, useDeleteOT, useUpdateOT } from '../hooks/useOrdenes'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 import { useNavigate } from 'react-router-dom'
@@ -14,7 +15,7 @@ import {
   MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO, estadoIntervalo, diasDesde,
 } from '../hooks/useMonoxidoRT'
 import { ShieldCheck, Wind, Gauge } from 'lucide-react'
-import { Plus, Edit2, Trash2, AlertCircle, ClipboardList, Wrench, CheckCircle2, CalendarDays } from 'lucide-react'
+import { Plus, Edit2, Trash2, AlertCircle, ClipboardList, Wrench, CheckCircle2, CalendarDays, Camera } from 'lucide-react'
 
 const thisMonth = () => {
   const n = new Date()
@@ -38,6 +39,9 @@ export function OrdenesTrabajo() {
   const [showForm, setShowForm] = useState(false)
   const [editOT, setEditOT] = useState(null)
   const [detalleOT, setDetalleOT] = useState(null)
+  const [cuaderno, setCuaderno] = useState(false)
+  const [aviso, setAviso] = useState(null)
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 5000); return () => clearTimeout(t) }, [aviso])
   const [search, setSearch] = useState('')
   const [fSistema, setFSistema] = useState('')
   const [fTipo, setFTipo] = useState('')
@@ -85,7 +89,12 @@ export function OrdenesTrabajo() {
       <PageHeader
         title="Órdenes de Trabajo"
         subtitle="Gestión de mantenimiento"
-        action={<Button onClick={openNew}><Plus size={15} /> Nueva OT</Button>}
+        action={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setCuaderno(true)}><Camera size={15} aria-hidden /> Digitalizar Cuaderno</Button>
+            <Button onClick={openNew}><Plus size={15} /> Nueva OT</Button>
+          </div>
+        }
       />
 
       {/* KPIs — fijos */}
@@ -228,6 +237,10 @@ export function OrdenesTrabajo() {
         <OTForm ot={editOT} onClose={() => setShowForm(false)} />
       </Modal>
       {detalleOT && <OTDetalle ot={detalleOT} onClose={() => setDetalleOT(null)} />}
+      <DigitalizarCuaderno open={cuaderno} onClose={() => setCuaderno(false)} onGuardado={setAviso} />
+      {aviso && (
+        <div role="status" className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-sm rounded-xl px-4 py-3 shadow-lg max-w-sm">{aviso}</div>
+      )}
     </div>
   )
 }
