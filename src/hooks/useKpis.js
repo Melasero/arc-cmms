@@ -64,6 +64,8 @@ export async function fetchDatos() {
 
 const r1 = (x) => Math.round(x * 10) / 10
 const fechaOT = (o) => o.fecha_inicio ?? o.fecha_apertura
+// horas reales de la OT: el intervalo inicio→cierre manda (horas_trabajo puede venir corrupto del Excel)
+const horasOT = (o) => (o.fecha_inicio && o.fecha_cierre ? Math.max(0, (new Date(o.fecha_cierre) - new Date(o.fecha_inicio)) / H) : o.horas_trabajo)
 
 export function calcularKpis({ ordenes, equipos }, mes) {
   const now = Date.now()
@@ -82,7 +84,10 @@ export function calcularKpis({ ordenes, equipos }, mes) {
     const a = +new Date(o.fecha_inicio)
     const b = o.fecha_cierre ? +new Date(o.fecha_cierre) : (ABIERTAS.has(o.estado) ? now : a)
     x.paradas.push([a, b])
-    if (FALLA.has(o.tipo)) {
+    const e = eqById[o.equipo_id]
+    // trabajos dentro de una parada larga (equipo fuera de servicio) son parte de esa misma parada, no fallas nuevas
+    const enParadaLarga = NO_OPERATIVO.has(e.estado) && e.inoperativo_desde && a >= +new Date(e.inoperativo_desde)
+    if (FALLA.has(o.tipo) && !enParadaLarga) {
       x.fallas.push([a, b])
     }
   }
@@ -156,14 +161,14 @@ export function calcularKpis({ ordenes, equipos }, mes) {
     const k = o.sistema || 'SIN SISTEMA'
     porSistema[k] ??= { sistema: k, fallas: 0, horas: 0 }
     porSistema[k].fallas++
-    porSistema[k].horas += o.horas_trabajo ?? 0
+    porSistema[k].horas += horasOT(o) ?? 0
   }
   const sistemas = Object.values(porSistema).map(s => ({ ...s, horas: r1(s.horas) })).sort((a, b) => b.fallas - a.fallas)
 
   const fila = (o) => ({
     id: o.id, numero: o.numero, equipo: eqById[o.equipo_id]?.codigo ?? '—', tipo: o.tipo, estado: o.estado,
     sistema: o.sistema, titulo: o.titulo, fecha: fechaOT(o),
-    horas: o.horas_trabajo ?? (o.fecha_inicio && o.fecha_cierre ? r1((new Date(o.fecha_cierre) - new Date(o.fecha_inicio)) / H) : null),
+    horas: horasOT(o) != null ? r1(horasOT(o)) : null,
   })
   const intervenciones = [...otsPeriodo].sort((a, b) => new Date(fechaOT(b)) - new Date(fechaOT(a))).slice(0, 15).map(fila)
   const backlog = ordenes.filter(o => ABIERTAS.has(o.estado)).map(fila)
