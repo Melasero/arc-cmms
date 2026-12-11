@@ -79,7 +79,7 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
   const faltan = [...new Set([...tValidos.flatMap((t) => [t.equipo, t.canibalizadaDe]), ...pValidos.map((p) => p.equipo)].filter((c) => c && !existe(c)))]
 
   const onGuardar = () => guardar.mutate({ fecha, turno, trabajos: tValidos, pendientes: pValidos, idDe }, {
-    onSuccess: (r) => { onGuardado?.(`Parte guardado: ${r.ots} OT, ${r.frenos} control(es) de frenos, ${r.obs} observación(es).`); cerrar() },
+    onSuccess: (r) => { onGuardado?.(`Parte guardado: ${r.ots} OT, ${r.obs} observación(es).`); cerrar() },
     onError: (err) => setMsg({ tone: 'red', text: `No se guardó: ${err.message}${/partes_turno/.test(err.message) ? '. ¿Ejecutaste add_partes_turno.sql en Supabase?' : /aplica_dm/.test(err.message) ? '. ¿Ejecutaste add_aplica_dm.sql en Supabase?' : ''}` }),
   })
 
@@ -166,7 +166,7 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
                 {(t.posiciones.length > 0 || t.frenos || t.canibalizadaDe) && (
                   <div className="flex flex-wrap gap-3">
                     {t.posiciones.length > 0 && <StatusDot tone="sky">Neumáticos {t.posiciones.join(', ')}</StatusDot>}
-                    {t.frenos && <StatusDot tone="emerald">Control Frenos</StatusDot>}
+                    {t.frenos && <StatusDot tone="emerald">Regulación frenos</StatusDot>}
                     {t.canibalizadaDe && <StatusDot tone="amber">Canibalización de {t.canibalizadaDe}</StatusDot>}
                   </div>
                 )}

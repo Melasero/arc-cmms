@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { inicioTurno, horarios } from '../lib/cuaderno'
+import { horarios } from '../lib/cuaderno'
 
 
 export function usePartesTurno() {
@@ -21,7 +21,6 @@ export function useGuardarParte() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ fecha, turno, trabajos, pendientes, idDe }) => {
-      const t0 = inicioTurno(fecha, turno)
       const etiqueta = `turno ${turno === 'NOCHE' ? 'noche' : 'día'} ${fecha.split('-').reverse().join('/')}`
 
       // 1. El parte primero: unique(fecha, turno) evita duplicar OTs si se guarda dos veces
@@ -47,11 +46,7 @@ export function useGuardarParte() {
       })
       if (ots.length) { const { error } = await supabase.from('ordenes_trabajo').insert(ots); if (error) throw error }
 
-      // 3. Control de frenos
-      const frenos = trabajos.filter((t) => t.frenos).map((t) => ({
-        equipo_id: idDe[t.equipo], fecha: t0.toISOString(), resultado: 'aprobado', observaciones: `Regulación de frenos — cuaderno ${etiqueta}`,
-      }))
-      if (frenos.length) { const { error } = await supabase.from('frenos_registros').insert(frenos); if (error) throw error }
+      // 3. La regulación de frenos queda en la OT; el certificado de frenos se registra aparte en su pestaña
 
       // 4. Observaciones: pendientes y piezas retiradas (en el equipo donante)
       const obs = [
@@ -62,10 +57,10 @@ export function useGuardarParte() {
       ].map((o) => ({ ...o, fotos: [], fecha: new Date().toISOString() }))
       if (obs.length) { const { error } = await supabase.from('observaciones').insert(obs); if (error) throw error }
 
-      return { ots: ots.length, frenos: frenos.length, obs: obs.length }
+      return { ots: ots.length, obs: obs.length }
     },
     onSuccess: () => {
-      for (const k of ['partes_turno', 'ordenes', 'kpis', 'frenos_registros', 'observaciones']) qc.invalidateQueries({ queryKey: [k] })
+      for (const k of ['partes_turno', 'ordenes', 'kpis', 'observaciones']) qc.invalidateQueries({ queryKey: [k] })
     },
   })
 }
