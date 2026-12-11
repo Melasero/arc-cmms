@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../../lib/supabase'
 import { Modal } from '../ui/Modal'
 import { Input, Select, Textarea } from '../ui/Input'
 import { Button } from '../ui/Button'
@@ -13,20 +15,29 @@ const EMPTY = {
 }
 
 const NUM_FIELDS = ['anio', 'horas_uso', 'km_odometro', 'cocada_min_mm']
+// ISO → valor de <input type="datetime-local"> en hora local
+const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 
 export function EquipoForm({ open, onClose, equipo }) {
   const [form, setForm] = useState(EMPTY)
   const [err, setErr] = useState('')
+  const [operativoDesde, setOperativoDesde] = useState('')
   const create = useCreateEquipo()
   const update = useUpdateEquipo()
+  const qc = useQueryClient()
   const isEdit = !!equipo
+  // vuelve a operativo: la parada [inoperativo_desde → operativoDesde] se guarda como OT para no perderla de la DM
+  const volviendo = isEdit && equipo.estado !== 'operativo' && !!equipo.inoperativo_desde && form.estado === 'operativo'
 
   useEffect(() => {
     if (equipo) {
-      setForm({ ...EMPTY, ...Object.fromEntries(Object.entries(equipo).map(([k, v]) => [k, v ?? ''])) })
+      const f = { ...EMPTY, ...Object.fromEntries(Object.entries(equipo).map(([k, v]) => [k, v ?? ''])) }
+      if (equipo.inoperativo_desde) f.inoperativo_desde = local(equipo.inoperativo_desde)
+      setForm(f)
     } else {
       setForm(EMPTY)
     }
+    setOperativoDesde(local(new Date()))
     setErr('')
   }, [equipo, open])
 
@@ -45,8 +56,21 @@ export function EquipoForm({ open, onClose, equipo }) {
     })
     // inoperativo_desde alimenta la DM: se fija al pasar a no-operativo y se limpia al volver
     if (payload.estado === 'operativo') payload.inoperativo_desde = null
-    else if (!payload.inoperativo_desde) payload.inoperativo_desde = new Date().toISOString()
+    else payload.inoperativo_desde = payload.inoperativo_desde ? new Date(payload.inoperativo_desde).toISOString() : new Date().toISOString()
     try {
+      if (volviendo) {
+        const a = new Date(equipo.inoperativo_desde), b = new Date(operativoDesde)
+        if (!(b > a) || b > new Date()) { setErr(`"Operativo desde" debe estar entre ${a.toLocaleString()} y ahora`); return }
+        const { error } = await supabase.from('ordenes_trabajo').insert({
+          equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
+          titulo: `Parada prolongada (${equipo.estado.replace(/_/g, ' ')})`,
+          trabajos_realizados: `Equipo inoperativo del ${a.toLocaleString()} al ${b.toLocaleString()}`,
+          fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: b.toISOString(),
+          horas_trabajo: Math.round((b - a) / 36e5 * 10) / 10, creado_por: 'Cambio de estado del equipo',
+        })
+        if (error) throw error
+        qc.invalidateQueries()
+      }
       if (isEdit) await update.mutateAsync({ id: equipo.id, ...payload })
       else await create.mutateAsync(payload)
       onClose()
@@ -93,6 +117,19 @@ export function EquipoForm({ open, onClose, equipo }) {
           <Input label="Horas de Uso" type="number" value={form.horas_uso} onChange={set('horas_uso')} min="0" />
           <Input label="KM Odómetro" type="number" value={form.km_odometro} onChange={set('km_odometro')} min="0" />
         </div>
+        {form.estado !== 'operativo' && (
+          <Input label="Inoperativo desde" type="datetime-local" value={form.inoperativo_desde || local(new Date())}
+            max={local(new Date())} onChange={set('inoperativo_desde')} />
+        )}
+        {volviendo && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 flex flex-col gap-2">
+            <Input label="Operativo desde *" type="datetime-local" value={operativoDesde} required
+              min={local(equipo.inoperativo_desde)} max={local(new Date())} onChange={(e) => setOperativoDesde(e.target.value)} />
+            <p className="text-xs text-emerald-800">
+              La parada desde el {new Date(equipo.inoperativo_desde).toLocaleDateString()} se guardará como OT cerrada para que siga contando en la DM.
+            </p>
+          </div>
+        )}
         <Input label="Próxima PM" type="date" value={form.proxima_pm} onChange={set('proxima_pm')} />
 
         {/* Cumplimiento legal/técnico */}
