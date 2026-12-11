@@ -2,9 +2,39 @@ import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Input, Textarea } from '../ui/Input'
+import { Input, Select, Textarea } from '../ui/Input'
 import { useUpdateOT } from '../../hooks/useOrdenes'
-import { CheckCircle2, Clock } from 'lucide-react'
+import { useBuscarRepuesto } from '../../hooks/useRepuestos'
+import { usd } from '../../lib/repuestos'
+import { CheckCircle2, Clock, Search, Trash2 } from 'lucide-react'
+
+// Buscador de repuestos del catálogo GDS
+function BuscarRepuesto({ onAgregar }) {
+  const [q, setQ] = useState('')
+  const { data = [], isFetching } = useBuscarRepuesto(q)
+  return (
+    <div className="relative">
+      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+      <Input aria-label="Buscar repuesto" value={q} onChange={e => setQ(e.target.value)} placeholder="Agregar repuesto: código o descripción" className="pl-8 w-full" />
+      {q.trim().length >= 2 && (
+        <ul className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+          {!data.length && <li className="px-3 py-2 text-sm text-slate-500">{isFetching ? 'Buscando…' : 'Sin resultados'}</li>}
+          {data.map(r => (
+            <li key={`${r.franquicia}|${r.codigo}`}>
+              <button type="button" onClick={() => { onAgregar(r); setQ('') }}
+                className="w-full text-left px-3 py-2 hover:bg-slate-50 cursor-pointer flex items-center gap-3 text-sm">
+                <span className="font-mono text-slate-900 shrink-0">{r.codigo}</span>
+                <span className="flex-1 truncate text-slate-600">{r.descripcion}</span>
+                <span className="tabular-nums text-slate-900">{usd(r.precio_usd)}</span>
+                <span className={`tabular-nums text-xs w-14 text-right ${r.stock_gds > 0 ? 'text-emerald-700' : 'text-red-600'}`}>stk {r.stock_gds}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 function Field({ label, value }) {
   return (
@@ -28,11 +58,30 @@ export function OTDetalle({ ot, onClose }) {
     horas_trabajo: ot?.horas_trabajo ?? '',
   })
 
+  const [items, setItems] = useState(() => ot?.repuestos_usados ?? [])
+  const [clase, setClase] = useState(ot?.clase_costo ?? 'OPEX')
+
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }))
+  const totalItems = items.reduce((s, i) => s + i.precio * i.cantidad, 0)
+  const costoRep = items.length ? Math.round(totalItems * 100) / 100 : form.costo_repuestos
+  const costoTotal = Number(form.costo_mano_obra || 0) + Number(costoRep || 0)
+
+  const agregar = (r) => setItems(xs => xs.some(x => x.codigo === r.codigo)
+    ? xs.map(x => x.codigo === r.codigo ? { ...x, cantidad: x.cantidad + 1 } : x)
+    : [...xs, { codigo: r.codigo, descripcion: r.descripcion, precio: Number(r.precio_usd), cantidad: 1 }])
+  const setCant = (codigo, v) => setItems(xs => xs.map(x => x.codigo === codigo ? { ...x, cantidad: Math.max(0, Number(v) || 0) } : x))
+
+  const payload = () => ({
+    ...form,
+    costo_repuestos: costoRep,
+    repuestos_usados: items.filter(i => i.cantidad > 0),
+    // solo se envía si cambia: la columna clase_costo la crea add_repuestos.sql
+    ...(clase !== (ot.clase_costo ?? 'OPEX') && { clase_costo: clase }),
+  })
 
   const handleSave = async () => {
     try {
-      await update.mutateAsync({ id: ot.id, ...form })
+      await update.mutateAsync({ id: ot.id, ...payload() })
     } catch (err) {
       console.error('Error al guardar:', err)
     }
@@ -48,7 +97,7 @@ export function OTDetalle({ ot, onClose }) {
       id: ot.id,
       estado: 'cerrada',
       fecha_cierre: new Date().toISOString(),
-      ...form,
+      ...payload(),
     })
     onClose()
   }
@@ -129,11 +178,55 @@ export function OTDetalle({ ot, onClose }) {
               <Input
                 label="C. Repuestos"
                 type="number"
-                value={form.costo_repuestos}
+                value={costoRep}
                 onChange={set('costo_repuestos')}
+                disabled={items.length > 0}
+                title={items.length ? 'Calculado de los repuestos de la lista' : undefined}
                 min="0"
                 placeholder="0.00"
               />
+            </div>
+          </div>
+        </div>
+
+        {/* Repuestos y costo */}
+        <div className="flex flex-col gap-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200 pb-1.5">Repuestos utilizados</h4>
+          <BuscarRepuesto onAgregar={agregar} />
+          {items.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border border-slate-200/80">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <tr><th className="px-3 py-2 text-left">Código</th><th className="px-3 py-2 text-left">Descripción</th>
+                    <th className="px-3 py-2 text-right">P. Unit.</th><th className="px-3 py-2 text-right w-24">Cant.</th>
+                    <th className="px-3 py-2 text-right">Subtotal</th><th className="w-10" /></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map(i => (
+                    <tr key={i.codigo}>
+                      <td className="px-3 py-1.5 font-mono text-slate-900">{i.codigo}</td>
+                      <td className="px-3 py-1.5 text-slate-600">{i.descripcion}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{usd(i.precio)}</td>
+                      <td className="px-3 py-1.5"><input type="number" min="0" step="1" aria-label={`Cantidad ${i.codigo}`} value={i.cantidad}
+                        onChange={e => setCant(i.codigo, e.target.value)}
+                        className="w-full border border-slate-200 rounded px-2 py-1 text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500" /></td>
+                      <td className="px-3 py-1.5 text-right tabular-nums font-medium text-slate-900">{usd(i.precio * i.cantidad)}</td>
+                      <td className="px-1"><button type="button" title="Quitar" onClick={() => setItems(xs => xs.filter(x => x.codigo !== i.codigo))}
+                        className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"><Trash2 size={14} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Select label="Clase de costo" value={clase} onChange={e => setClase(e.target.value)}>
+              <option value="OPEX">OPEX (mantenimiento)</option>
+              <option value="CAPEX">CAPEX (reparación mayor / overhaul)</option>
+            </Select>
+            <div className="text-right">
+              <span className="text-xs font-medium text-slate-500">Costo total OT · {clase}</span>
+              <p className="text-2xl font-bold text-slate-900 tabular-nums">{usd(costoTotal)}</p>
             </div>
           </div>
         </div>

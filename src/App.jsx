@@ -15,6 +15,7 @@ import RevisionesTecnicas from './pages/RevisionesTecnicas'
 import Observaciones from './pages/Observaciones'
 import Campo from './pages/Campo'
 import Disponibilidad from './pages/Disponibilidad'
+import Repuestos from './pages/Repuestos'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 1000 * 60 * 2, retry: 1 } },
@@ -40,6 +41,7 @@ export default function App() {
             <Route path="observaciones" element={<Observaciones />} />
             <Route path="reportes" element={<Reportes />} />
             <Route path="disponibilidad" element={<Disponibilidad />} />
+            <Route path="repuestos" element={<Repuestos />} />
           </Route>
         </Routes>
       </BrowserRouter>
