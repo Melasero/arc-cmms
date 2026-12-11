@@ -24,6 +24,16 @@ export const mesActual = (n = new Date()) => {
 }
 
 // Horas cubiertas por la unión de intervalos [ini, fin] (ms) recortados a la ventana
+// Nº de fallas = paradas por correctivo: intervalos que se cruzan o tocan cuentan como una sola (iniciada en [vIni, vFin))
+export function contarFallas(intervalos, vIni, vFin) {
+  let n = 0, finActual = -Infinity
+  for (const [a, b] of [...intervalos].sort((p, q) => p[0] - q[0])) {
+    if (a > finActual && a >= vIni && a < vFin) n++
+    finActual = Math.max(finActual, b)
+  }
+  return n
+}
+
 export function horasUnion(intervalos, vIni, vFin) {
   const clip = []
   for (const [a0, b0] of intervalos) {
@@ -65,7 +75,7 @@ export function calcularKpis({ ordenes, equipos }, mes) {
   const eqById = Object.fromEntries(equipos.map(e => [e.id, e]))
 
   // Intervalos de parada por equipo: toda intervención con inicio (abierta → hasta ahora) + inoperatividad
-  const g = Object.fromEntries(equipos.map(e => [e.id, { paradas: [], fallas: [], nFallas: 0 }]))
+  const g = Object.fromEntries(equipos.map(e => [e.id, { paradas: [], fallas: [] }]))
   for (const o of ordenes) {
     const x = g[o.equipo_id]
     if (!x || o.estado === 'cancelada' || !o.fecha_inicio || o.aplica_dm === false) continue
@@ -74,7 +84,6 @@ export function calcularKpis({ ordenes, equipos }, mes) {
     x.paradas.push([a, b])
     if (FALLA.has(o.tipo)) {
       x.fallas.push([a, b])
-      if (a >= ini && a < fin) x.nFallas++
     }
   }
   for (const e of equipos) {
@@ -88,15 +97,16 @@ export function calcularKpis({ ordenes, equipos }, mes) {
     const inop = horasUnion(x.paradas, ini, fin)
     const op = Math.max(0, horasCal - inop)
     const hCorr = horasUnion(x.fallas, ini, fin)
+    const nFallas = contarFallas(x.fallas, ini, fin)
     const dm = horasCal > 0 ? (op / horasCal) * 100 : 100
     return {
       equipo_id: e.id, equipo: e.codigo, nombre: e.nombre, linea: e.linea, tipo: e.tipo,
       estado: e.estado, inoperativo_desde: e.inoperativo_desde,
       dm_pct: r1(dm), cumple_meta: dm >= DM_META,
       horas_inop: r1(inop), horas_op: r1(op), horas_corr: r1(hCorr),
-      fallas: x.nFallas,
-      mtbf: x.nFallas ? r1(op / x.nFallas) : null,
-      mttr: x.nFallas ? r1(hCorr / x.nFallas) : null,
+      fallas: nFallas,
+      mtbf: nFallas ? r1(op / nFallas) : null,
+      mttr: nFallas ? r1(hCorr / nFallas) : null,
     }
   }).sort((a, b) => a.dm_pct - b.dm_pct)
 
