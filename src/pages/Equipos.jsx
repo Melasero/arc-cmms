@@ -6,6 +6,14 @@ import { Button } from '../components/ui/Button'
 import { useEquipos, useDeleteEquipo } from '../hooks/useEquipos'
 import { EquipoForm } from '../components/equipos/EquipoForm'
 import { ESTADO_EQUIPO } from '../lib/constants'
+import { useRevisionesTecnicas, useMonoxido, useFrenosData, RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../hooks/useMonoxidoRT'
+
+// Vencimiento = último registro de su pestaña + intervalo (YYYY-MM-DD local)
+const vence = (reg, dias) => {
+  if (!reg?.fecha) return null
+  const d = new Date(reg.fecha); d.setDate(d.getDate() + dias)
+  return d.toLocaleDateString('en-CA')
+}
 
 function diasHasta(fecha) {
   if (!fecha) return null
@@ -131,7 +139,13 @@ export function Equipos() {
   const [modalOpen, setModalOpen] = useState(false)
   const [selected, setSelected] = useState(null)
 
-  const { data: equipos = [], isLoading, error } = useEquipos()
+  const { data: base = [], isLoading, error } = useEquipos()
+  const rt = useRevisionesTecnicas().ultimos, co = useMonoxido().ultimos, fr = useFrenosData().ultimos
+  const equipos = base.map(e => ({ ...e,
+    venc_revision_tecnica: vence(rt[e.id], RT_INTERVALO),
+    venc_monoxido: vence(co[e.id], MONOXIDO_INTERVALO),
+    venc_frenos: vence(fr[e.id], FRENOS_INTERVALO),
+  }))
   const del = useDeleteEquipo()
 
   const blancaCount = equipos.filter(e => e.linea === 'blanca').length
@@ -149,7 +163,7 @@ export function Equipos() {
     )
   }).sort(ORDENES[orden].fn)
 
-  function handleEdit(equipo) { setSelected(equipo); setModalOpen(true) }
+  function handleEdit(equipo) { setSelected(base.find(b => b.id === equipo.id)); setModalOpen(true) }
   function handleDelete(id) { if (window.confirm('¿Eliminar este equipo?')) del.mutate(id) }
   function handleClose() { setModalOpen(false); setSelected(null) }
 

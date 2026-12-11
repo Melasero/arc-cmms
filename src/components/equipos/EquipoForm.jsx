@@ -11,7 +11,7 @@ const EMPTY = {
   codigo: '', nombre: '', tipo: '', linea: 'blanca',
   marca: '', modelo: '', anio: '', serie: '', placa: '', ubicacion: '',
   estado: 'operativo', horas_uso: '', km_odometro: '', proxima_pm: '', notas: '',
-  venc_revision_tecnica: '', venc_monoxido: '', venc_frenos: '', prox_engrase: '', cocada_min_mm: '',
+  prox_engrase: '', cocada_min_mm: '',
 }
 
 const NUM_FIELDS = ['anio', 'horas_uso', 'km_odometro', 'cocada_min_mm']
@@ -137,10 +137,8 @@ export function EquipoForm({ open, onClose, equipo }) {
           <p className="text-xs font-semibold text-amber-400 mb-2 uppercase tracking-wide border-t border-[#334155] pt-3">
             Vencimientos — Cumplimiento
           </p>
+          <p className="text-xs text-slate-500 mb-2">R/T, Monóxido y Frenos se calculan solos desde su pestaña al registrar cada control.</p>
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Venc. Revisión Técnica" type="date" value={form.venc_revision_tecnica} onChange={set('venc_revision_tecnica')} />
-            <Input label="Venc. Monóxido / CO" type="date" value={form.venc_monoxido} onChange={set('venc_monoxido')} />
-            <Input label="Venc. Certificado Frenos" type="date" value={form.venc_frenos} onChange={set('venc_frenos')} />
             <Input label="Próximo Engrase" type="date" value={form.prox_engrase} onChange={set('prox_engrase')} />
             <Input label="Cocada mín. (mm)" type="number" min="0" step="0.5" value={form.cocada_min_mm} onChange={set('cocada_min_mm')} placeholder="0.0" />
           </div>
