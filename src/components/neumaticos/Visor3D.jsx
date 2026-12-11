@@ -184,6 +184,7 @@ export default function Visor3D({ row }) {
   const controlsRef  = useRef(null)
   const rafRef       = useRef(null)
   const selRef       = useRef(null)
+  const goalRef      = useRef(null) // destino de cámara { pos, tgt } que se interpola en el loop
 
   const [selected, setSelected] = useState(null)
   const [tooltip,  setTooltip]  = useState(null)
@@ -194,9 +195,9 @@ export default function Visor3D({ row }) {
     const container = containerRef.current
     if (!container) return
 
-    setSelected(null)
     setTooltip(null)
     selRef.current = null
+    goalRef.current = null
 
     const w = container.clientWidth  || 600
     const h = container.clientHeight || 480
@@ -212,7 +213,7 @@ export default function Visor3D({ row }) {
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.05
+    renderer.toneMappingExposure = 1.1
     renderer.setClearColor(0x0f172a)
 
     // --- scene / camera ---
@@ -258,6 +259,25 @@ export default function Visor3D({ row }) {
     grid.position.y = 0.003
     scene.add(grid)
 
+    // Sombra de contacto: textura radial oscura bajo el camión para que "pese" sobre el piso
+    const sc = document.createElement('canvas')
+    sc.width = sc.height = 128
+    const sctx = sc.getContext('2d')
+    const grad = sctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+    grad.addColorStop(0, 'rgba(0,0,0,0.75)')
+    grad.addColorStop(0.6, 'rgba(0,0,0,0.35)')
+    grad.addColorStop(1, 'rgba(0,0,0,0)')
+    sctx.fillStyle = grad
+    sctx.fillRect(0, 0, 128, 128)
+    const shadowTex = new THREE.CanvasTexture(sc)
+    const contact = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.6, 8.6),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
+    )
+    contact.rotation.x = -Math.PI / 2
+    contact.position.set(0, 0.006, -0.1)
+    scene.add(contact)
+
     // --- controls ---
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
@@ -266,6 +286,7 @@ export default function Visor3D({ row }) {
     controls.minDistance   = 4
     controls.maxDistance   = 22
     controls.target.set(0, 1.2, -0.3)
+    controls.addEventListener('start', () => { goalRef.current = null }) // el usuario toma el control
     controlsRef.current = controls
 
     // --- volquete ---
@@ -312,33 +333,32 @@ export default function Visor3D({ row }) {
     const onMouseMove = (e) => {
       const hit = getHit(e)
       canvas.style.cursor = hit ? 'pointer' : 'default'
+      hoveredLabel = hit ? hit.td.label : null
       if (hit) {
         const rect = container.getBoundingClientRect()
         setTooltip({ label: hit.td.label, desc: hit.td.desc, mmMin: hit.mmMin, x: e.clientX - rect.left, y: e.clientY - rect.top })
-        if (hoveredLabel !== hit.td.label) {
-          if (hoveredLabel) {
-            const prev = tireMeshes.find(t => t.td.label === hoveredLabel)
-            if (prev) prev.ringMat.emissiveIntensity = 0.35
-          }
-          hit.ringMat.emissiveIntensity = 0.9
-          hoveredLabel = hit.td.label
-        }
-      } else {
-        setTooltip(null)
-        if (hoveredLabel) {
-          const prev = tireMeshes.find(t => t.td.label === hoveredLabel)
-          if (prev && cocadaStatus(prev.mmMin) !== 'retiro') prev.ringMat.emissiveIntensity = 0.35
-          hoveredLabel = null
-        }
-      }
+      } else setTooltip(null)
     }
 
-    const select = (label) => {
+    // focus: vuela la cámara al neumático desde su lado (chips/selector)
+    const select = (label, focus = false) => {
       selRef.current = label
       tireMeshes.forEach(t => { t.selRing.visible = t.td.label === label })
       setSelected(label)
+      const td = TIRES.find(t => t.label === label)
+      if (focus && td) {
+        const s = Math.sign(td.x)
+        goalRef.current = {
+          pos: new THREE.Vector3(td.x + s * 4.2, 2.4, td.z + 2.6),
+          tgt: new THREE.Vector3(td.x * 0.6, R, td.z),
+        }
+      }
     }
     selectFnRef.current = select
+
+    // Auto-selección: el neumático más crítico (menor cocada), o P1 si no hay mediciones
+    const worst = tireMeshes.filter(t => t.mmMin != null).sort((a, b) => a.mmMin - b.mmMin)[0]
+    select(worst ? worst.td.label : 'P1')
 
     const onClick = (e) => {
       const hit = getHit(e)
@@ -355,10 +375,16 @@ export default function Visor3D({ row }) {
       rafRef.current = requestAnimationFrame(animate)
       tick += 0.025
       tireMeshes.forEach(t => {
-        if (cocadaStatus(t.mmMin) === 'retiro') {
-          t.ringMat.emissiveIntensity = 0.2 + Math.abs(Math.sin(tick * 2)) * 0.9
-        }
+        const base = t.td.label === selRef.current ? 1.3 : t.td.label === hoveredLabel ? 0.9 : 0.35
+        const pulse = cocadaStatus(t.mmMin) === 'retiro' ? (Math.sin(tick * 3) + 1) * 0.5 : 0
+        t.ringMat.emissiveIntensity = base + pulse
       })
+      const goal = goalRef.current
+      if (goal) {
+        camera.position.lerp(goal.pos, 0.08)
+        controls.target.lerp(goal.tgt, 0.08)
+        if (camera.position.distanceTo(goal.pos) < 0.02 && controls.target.distanceTo(goal.tgt) < 0.02) goalRef.current = null
+      }
       controls.update()
       renderer.render(scene, camera)
     }
@@ -383,6 +409,7 @@ export default function Visor3D({ row }) {
       controls.dispose()
       disposeTree(scene)
       envTex.dispose()
+      shadowTex.dispose()
       pmrem.dispose()
       renderer.dispose()
       if (container.contains(canvas)) container.removeChild(canvas)
@@ -402,13 +429,20 @@ export default function Visor3D({ row }) {
   }, [xray, row]) // row: re-aplicar a los materiales nuevos tras reconstruir la escena
 
   const goTo = (pos, tgt) => {
-    const cam  = cameraRef.current
-    const ctrl = controlsRef.current
-    if (!cam || !ctrl) return
-    cam.position.set(...pos)
-    ctrl.target.set(...tgt)
-    ctrl.update()
+    goalRef.current = { pos: new THREE.Vector3(...pos), tgt: new THREE.Vector3(...tgt) }
   }
+
+  // Selección externa (chips / selector): enfoca la llanta; en internas activa Rayos X para verla
+  const pick = (label) => {
+    if (TIRES.find(t => t.label === label)?.inner) setXray(true)
+    selectFnRef.current(label, true)
+  }
+
+  const AXLES = [
+    { name: 'Dir',    tires: ['P1', 'P2'] },
+    { name: 'Trac 1', tires: ['P3', 'P4', 'P5', 'P6'] },
+    { name: 'Trac 2', tires: ['P7', 'P8', 'P9', 'P10'] },
+  ]
 
   const PRESETS = [
     { label:'3D',        pos:[7, 5, 9],      tgt:[0, 1.2, -0.3] },
@@ -438,7 +472,7 @@ export default function Visor3D({ row }) {
           className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${xray ? 'border-sky-400 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
           🔬 Rayos X {xray ? 'ON' : 'OFF'}
         </button>
-        <select value={selected ?? ''} onChange={e => selectFnRef.current(e.target.value || null)}
+        <select value={selected ?? ''} onChange={e => e.target.value ? pick(e.target.value) : selectFnRef.current(null)}
           aria-label="Seleccionar neumático"
           className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 cursor-pointer">
           <option value="">Seleccionar rueda…</option>
@@ -455,13 +489,17 @@ export default function Visor3D({ row }) {
         >
           {tooltip && (
             <div
-              className="pointer-events-none absolute z-10 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-sm whitespace-nowrap"
-              style={{ left: tooltip.x + 14, top: Math.max(4, tooltip.y - 10) }}>
-              <div className="text-slate-300">{tooltip.label} · {tooltip.desc}</div>
-              <div className="mt-0.5" style={{ color: hexCss(getHex(tooltip.mmMin)) }}>
-                {tooltip.mmMin != null
-                  ? `${tooltip.mmMin} mm · ${cocadaStatus(tooltip.mmMin) === 'retiro' ? '⛔ RETIRO' : cocadaStatus(tooltip.mmMin) === 'alerta' ? '⚠ Alerta' : '✓ OK'}`
-                  : 'Sin medición'}
+              className="pointer-events-none absolute z-10 min-w-[150px] rounded-xl border-l-4 border border-white/10 bg-slate-900/75 px-3 py-2 text-white shadow-2xl backdrop-blur-md whitespace-nowrap"
+              style={{ left: tooltip.x + 16, top: Math.max(4, tooltip.y - 12), borderLeftColor: hexCss(getHex(tooltip.mmMin)) }}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-bold">{tooltip.label}</span>
+                <span className="text-lg font-bold tabular-nums" style={{ color: hexCss(getHex(tooltip.mmMin)) }}>
+                  {tooltip.mmMin != null ? `${tooltip.mmMin} mm` : '—'}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-300">{tooltip.desc}</div>
+              <div className="mt-0.5 text-[11px] font-semibold" style={{ color: hexCss(getHex(tooltip.mmMin)) }}>
+                {tooltip.mmMin == null ? 'Sin medición' : cocadaStatus(tooltip.mmMin) === 'retiro' ? '⛔ Retiro' : cocadaStatus(tooltip.mmMin) === 'alerta' ? '⚠ Alerta' : '✓ Operativo'}
               </div>
             </div>
           )}
@@ -514,6 +552,27 @@ export default function Visor3D({ row }) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Tira rápida de los 10 neumáticos por eje */}
+      <div className="flex flex-wrap items-stretch gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
+        {AXLES.map(ax => (
+          <div key={ax.name} className="flex items-center gap-1.5">
+            <span className="w-12 shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-500">{ax.name}</span>
+            {ax.tires.map(lbl => {
+              const td = TIRES.find(t => t.label === lbl)
+              const mm = minCocada(row[td.keyE], row[td.keyI])
+              const on = selected === lbl
+              return (
+                <button key={lbl} onClick={() => pick(lbl)} title={td.desc}
+                  className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold tabular-nums transition-colors cursor-pointer ${on ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: hexCss(getHex(mm)) }} />
+                  {lbl} · {mm != null ? `${mm}mm` : '—'}
+                </button>
+              )
+            })}
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-wrap gap-4 text-xs text-slate-600 justify-center">
