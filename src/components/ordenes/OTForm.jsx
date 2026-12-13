@@ -88,7 +88,6 @@ export function OTForm({ ot, onClose }) {
     const e = {}
     if (!form.equipo_id) e.equipo_id = 'Requerido'
     if (!form.tipo) e.tipo = 'Requerido'
-    if (!form.prioridad) e.prioridad = 'Requerido'
     if (!form.titulo.trim()) e.titulo = 'Requerido'
     return e
   }
