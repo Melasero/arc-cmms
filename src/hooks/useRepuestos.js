@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
 import { normCodigo } from '../lib/repuestos'
+import { leerArchivo, planificar, claveAlterna } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
 
 const BUCKET = 'repuestos'
@@ -99,5 +100,44 @@ export function useImagenesRepuestos(rutas) {
       return Object.fromEntries(data.filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]))
     },
     staleTime: 50 * 60 * 1000,
+  })
+}
+
+const LOTE = 100
+const COLS_GDS = 'franquicia,codigo,codigo_norm,descripcion,stock_gds'
+
+// Lee el archivo, busca en repuestos_gds los códigos que trae y arma el plan (sin escribir nada)
+export async function prepararCarga(file, modo) {
+  const filas = await leerArchivo(file)
+  if (!filas.length) throw new Error('El archivo no tiene filas con código y cantidad')
+  const claves = [...new Set(filas.flatMap(f => [normCodigo(f.codigo), claveAlterna(f)]).filter(Boolean))]
+  const existentes = []
+  for (let i = 0; i < claves.length; i += LOTE) {
+    const { data, error } = await supabase.from('repuestos_gds').select(COLS_GDS).in('codigo_norm', claves.slice(i, i + LOTE))
+    if (error) throw error
+    existentes.push(...data)
+  }
+  if (modo === 'reemplazo') {
+    const { data, error } = await supabase.from('repuestos_gds').select(COLS_GDS).neq('stock_gds', 0)
+    if (error) throw error
+    for (const e of data) if (!existentes.some(x => x.franquicia === e.franquicia && x.codigo === e.codigo)) existentes.push(e)
+  }
+  return { filas: filas.length, ...planificar(filas, existentes, modo) }
+}
+
+export function useAplicarCarga() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ actualizar, nuevos, aCero }) => {
+      const lim = ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ubicacion }) =>
+        ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ...(ubicacion ? { ubicacion } : {}) })
+      for (const grupo of [[...actualizar, ...aCero].map(lim), nuevos.map(lim)]) {
+        for (let i = 0; i < grupo.length; i += 500) {
+          const { error } = await supabase.from('repuestos_gds').upsert(grupo.slice(i, i + 500), { onConflict: 'franquicia,codigo' })
+          if (error) throw error
+        }
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
 }

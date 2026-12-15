@@ -14,10 +14,12 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
     "lucide-react": "^1.89.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-is": "^19.3.1",
     "react-router-dom": "^7.18.7",
+    "read-excel-file": "^9.3.28",
     "recharts": "^3.11.3",
     "three": "^0.167.1"
   },

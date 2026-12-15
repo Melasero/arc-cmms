@@ -1,0 +1,131 @@
+import { normCodigo } from './repuestos'
+
+// Cargas de almacén (PDF o Excel): cada fila → { codigo, descripcion, cantidad, ubicacion }
+// Las columnas se detectan por el nombre del encabezado (sto_nparte, Código, Cantidad, Saldo…)
+const COLUMNAS = {
+  codigo: /nparte|n_parte|c[oó]digo|referencia|part ?n|^p\/?n$|^parte$/i,
+  descripcion: /descri/i,
+  cantidad: /saldo|cantidad|^cant\.?$|ingreso|stock/i,
+  ubicacion: /ubica/i,
+  unidad: /unidad/i, // se detecta solo para que no se pegue al código
+}
+const detectar = (txt) => Object.keys(COLUMNAS).find(k => COLUMNAS[k].test(String(txt ?? '').trim()))
+
+const num = (v) => {
+  if (typeof v === 'number') return v
+  const n = parseFloat(String(v ?? '').trim().replace(/,/g, ''))
+  return Number.isFinite(n) ? n : null
+}
+
+// Une las filas repetidas (mismo código) sumando la cantidad; descarta las sin código o sin cantidad numérica
+function juntar(filas) {
+  const m = new Map()
+  for (const f of filas) {
+    const cantidad = num(f.cantidad)
+    const codigo = String(f.codigo ?? '').trim()
+    const descripcion = String(f.descripcion ?? '').trim()
+    if (cantidad == null || (!codigo && !descripcion)) continue
+    const k = normCodigo(codigo) || normCodigo(descripcion.split(/\s+/)[0])
+    const prev = m.get(k)
+    if (prev) prev.cantidad += cantidad
+    else m.set(k, { codigo, descripcion, cantidad, ubicacion: String(f.ubicacion ?? '').trim() })
+  }
+  return [...m.values()]
+}
+
+// Excel / matriz de celdas: busca el encabezado en las primeras 15 filas
+export function filasDeTabla(matriz) {
+  const h = matriz.slice(0, 15).findIndex(r => {
+    const cols = r.map(detectar)
+    return cols.includes('codigo') && cols.includes('cantidad')
+  })
+  if (h < 0) throw new Error('No encontré las columnas de código y cantidad en el Excel')
+  const cols = matriz[h].map(detectar)
+  return juntar(matriz.slice(h + 1).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]]).filter(([c]) => c))))
+}
+
+// PDF: paginas = [[{ str, x, y }]] (texto con su posición). Sin líneas de tabla: las columnas
+// salen de la posición x de cada encabezado y se repiten por página si la página no lo trae.
+export function filasDePaginas(paginas) {
+  let cols = null
+  const filas = []
+  for (const items of paginas) {
+    const lineas = []
+    for (const it of [...items].sort((a, b) => b.y - a.y)) {
+      const l = lineas.find(l => Math.abs(l.y - it.y) <= 2.5)
+      if (l) l.items.push(it)
+      else lineas.push({ y: it.y, items: [it] })
+    }
+    for (const l of lineas) {
+      l.items.sort((a, b) => a.x - b.x)
+      const enc = l.items.map(i => ({ campo: detectar(i.str), x: i.x })).filter(e => e.campo)
+      if (enc.some(e => e.campo === 'codigo') && enc.some(e => e.campo === 'cantidad')) { cols = enc; continue }
+      if (!cols) continue
+      const fila = {}
+      for (const it of l.items) {
+        let campo = cols[0].campo
+        for (const c of cols) if (it.x >= c.x - 3) campo = c.campo
+        fila[campo] = fila[campo] ? `${fila[campo]} ${it.str.trim()}` : it.str.trim()
+      }
+      filas.push(fila)
+    }
+  }
+  if (!cols) throw new Error('No encontré las columnas de código y cantidad en el PDF')
+  return juntar(filas)
+}
+
+export async function leerArchivo(file) {
+  const ext = file.name.split('.').pop().toLowerCase()
+  if (ext === 'pdf') {
+    const pdfjs = await import('pdfjs-dist')
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
+    const paginas = []
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const { items } = await (await pdf.getPage(p)).getTextContent()
+      paginas.push(items.filter(i => i.str.trim()).map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5] })))
+    }
+    return filasDePaginas(paginas)
+  }
+  if (ext === 'xlsx') {
+    const { default: readXlsx } = await import('read-excel-file/browser')
+    const hojas = await readXlsx(file)
+    return filasDeTabla(Array.isArray(hojas[0]?.data) ? hojas[0].data : hojas)
+  }
+  throw new Error('Formato no soportado: sube un PDF o un Excel (.xlsx)')
+}
+
+export const claveCodigo = (f) => normCodigo(f.codigo) || normCodigo(f.descripcion.split(/\s+/)[0])
+// Si el nparte no existe en el catálogo, muchos PDFs traen el número Volvo al inicio de la descripción
+export const claveAlterna = (f) => normCodigo(f.descripcion.split(/\s+/)[0])
+
+// modo 'reemplazo': stock = cantidad del archivo y lo que no está en el archivo pasa a 0
+// modo 'ingreso': stock actual + cantidad
+// existentes: filas de repuestos_gds { franquicia, codigo, codigo_norm, descripcion, stock_gds }
+export function planificar(filas, existentes, modo) {
+  const porNorm = new Map()
+  for (const e of existentes) {
+    const prev = porNorm.get(e.codigo_norm)
+    if (!prev || e.stock_gds > prev.stock_gds) porNorm.set(e.codigo_norm, e)
+  }
+  const porFila = new Map(), nuevosPorNorm = new Map()
+  for (const f of filas) {
+    const e = porNorm.get(normCodigo(f.codigo)) ?? porNorm.get(claveAlterna(f))
+    if (e) {
+      // dos filas del archivo pueden caer en el mismo repuesto: se juntan (un upsert no admite la misma clave dos veces)
+      const prev = porFila.get(e)
+      if (prev) { prev.cantidad += f.cantidad; prev.stock_gds = modo === 'ingreso' ? prev.antes + prev.cantidad : prev.cantidad }
+      else porFila.set(e, { ...e, antes: e.stock_gds ?? 0, cantidad: f.cantidad, stock_gds: modo === 'ingreso' ? (e.stock_gds ?? 0) + f.cantidad : f.cantidad })
+    } else {
+      const k = claveCodigo(f)
+      const prev = nuevosPorNorm.get(k)
+      if (prev) { prev.cantidad += f.cantidad; prev.stock_gds = prev.cantidad }
+      else nuevosPorNorm.set(k, { franquicia: '', codigo: f.codigo || k, codigo_norm: k, descripcion: f.descripcion, stock_gds: f.cantidad, ubicacion: f.ubicacion || null, cantidad: f.cantidad })
+    }
+  }
+  const actualizar = [...porFila.values()], nuevos = [...nuevosPorNorm.values()], usados = new Set(porFila.keys())
+  const aCero = modo === 'reemplazo'
+    ? existentes.filter(e => !usados.has(e) && e.stock_gds !== 0).map(e => ({ ...e, stock_gds: 0, antes: e.stock_gds }))
+    : []
+  return { actualizar, nuevos, aCero }
+}

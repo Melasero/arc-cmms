@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Boxes, Search, CheckCircle2, XCircle, MapPin, ImageOff } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, ClipboardList, Upload, CheckCircle2, XCircle, MapPin, ImageOff } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
+import { Button } from '../components/ui/Button'
+import { CargaStock } from '../components/almacen/CargaStock'
 import { useCriticos, useGdsDe, useImagenesRepuestos } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
@@ -17,6 +19,7 @@ export default function Almacen() {
   const [filtro, setFiltro] = useState('todos')
   const [q, setQ] = useState('')
   const [ampliada, setAmpliada] = useState(null)
+  const [carga, setCarga] = useState(null)
 
   const filas = useMemo(() => cruzarCriticos(criticos, gds.data ?? []), [criticos, gds.data])
   const cubiertos = filas.filter(f => f.stock > 0)
@@ -28,6 +31,12 @@ export default function Almacen() {
   return (
     <div>
       <PageHeader title="Almacén" subtitle="Repuestos críticos de 1 volquete: imagen, stock y ubicación" />
+      <div className="flex flex-wrap gap-2 mb-4">
+        <Button variant="outline" onClick={() => setCarga('reemplazo')}><Upload size={16} />Stock de Almacén</Button>
+        <Button variant="outline" onClick={() => setCarga('ingreso')}><PackagePlus size={16} />Ingresos</Button>
+        <Button variant="outline" disabled title="Pendiente de definir"><PackageMinus size={16} />Salidas</Button>
+        <Button variant="outline" disabled title="Pendiente de definir"><ClipboardList size={16} />Por definir</Button>
+      </div>
       {crit.isLoading || gds.isLoading ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
         : crit.error || gds.error ? <p className="text-sm text-red-600 py-10 text-center">Error: {(crit.error || gds.error).message}</p>
         : (
@@ -64,6 +73,7 @@ export default function Almacen() {
           </div>
         </div>
       )}
+      {carga && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.part_number} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>
