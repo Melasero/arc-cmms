@@ -159,8 +159,8 @@ export default function Almacen() {
                         {/* los críticos no se unen: su lista se enlaza por este código */}
                         {f.fila && !f.critico && (
                           <button type="button" onClick={() => setUnirDe(f)} title="Unir con otro repuesto (duplicado)" aria-label={`Unir ${f.codigo} con otro repuesto`}
-                            className="p-1 rounded text-slate-300 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer">
-                            <Merge size={13} aria-hidden />
+                            className="ml-1 inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 text-slate-500 font-sans text-[11px] font-medium px-2 py-0.5 align-middle cursor-pointer hover:border-emerald-500 hover:text-emerald-700">
+                            <Merge size={12} aria-hidden />Unir con…
                           </button>
                         )}
                       </td>
