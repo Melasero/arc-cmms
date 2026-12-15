@@ -11,9 +11,10 @@ const COLUMNAS = {
 }
 export const GAL_CILINDRO = 55
 // Aceites y grasas vienen por cilindro en la guía; el stock se lleva en galones.
-// Por la unidad, o por la descripción solo si es un lubricante ("CILINDRO HIDRAULICO" es un repuesto, no un envase)
+// Por la unidad, o si la descripción EMPIEZA con un lubricante y dice cilindro
+// ("BUJE ... CILINDRO DE INCLINACION HIDRAULICO" es un repuesto, no un envase)
 const esCilindro = (f) => /^cil/i.test(String(f.unidad ?? '').trim())
-  || (/\bcil(indro)?\b/i.test(f.descripcion ?? '') && /aceite|grasa|refrig|coolant|oil|lubric|hidraul/i.test(f.descripcion ?? '') && !/cilindro (hidr|maestro|de freno|neum)/i.test(f.descripcion ?? ''))
+  || (/^\s*(aceite|grasa|refrigerante|coolant|lubricante)/i.test(f.descripcion ?? '') && /\bcil(indro)?\b/i.test(f.descripcion ?? ''))
 const detectar = (txt) => Object.keys(COLUMNAS).find(k => COLUMNAS[k].test(String(txt ?? '').trim()))
 
 const num = (v) => {
