@@ -132,6 +132,21 @@ export async function guiaCargada(guia) {
   return data
 }
 
+// Totales de todo el catálogo (no solo críticos), sin bajar las filas
+export function useConteoStock() {
+  return useQuery({
+    queryKey: ['repuestos', 'conteo'],
+    queryFn: async () => {
+      const [t, c] = await Promise.all([
+        supabase.from('repuestos_gds').select('*', { count: 'exact', head: true }),
+        supabase.from('repuestos_gds').select('*', { count: 'exact', head: true }).gt('stock_gds', 0),
+      ])
+      if (t.error || c.error) throw t.error || c.error
+      return { total: t.count, conStock: c.count }
+    },
+  })
+}
+
 export function useIngresos() {
   return useQuery({
     queryKey: ['repuestos', 'ingresos'],

@@ -1,4 +1,4 @@
-import { normCodigo } from './repuestos'
+import { normCodigo } from './repuestos.js'
 
 // Cargas de almacén (PDF o Excel): cada fila → { codigo, descripcion, cantidad, ubicacion }
 // Las columnas se detectan por el nombre del encabezado (sto_nparte, Código, Cantidad, Saldo…)
@@ -7,8 +7,13 @@ const COLUMNAS = {
   descripcion: /descri/i,
   cantidad: /saldo|cantidad|^cant\.?$|ingreso|stock/i,
   ubicacion: /ubica/i,
-  unidad: /unidad/i, // se detecta solo para que no se pegue al código
+  unidad: /unidad/i,
 }
+export const GAL_CILINDRO = 55
+// Aceites y grasas vienen por cilindro en la guía; el stock se lleva en galones.
+// Por la unidad, o por la descripción solo si es un lubricante ("CILINDRO HIDRAULICO" es un repuesto, no un envase)
+const esCilindro = (f) => /^cil/i.test(String(f.unidad ?? '').trim())
+  || (/\bcil(indro)?\b/i.test(f.descripcion ?? '') && /aceite|grasa|refrig|coolant|oil|lubric|hidraul/i.test(f.descripcion ?? '') && !/cilindro (hidr|maestro|de freno|neum)/i.test(f.descripcion ?? ''))
 const detectar = (txt) => Object.keys(COLUMNAS).find(k => COLUMNAS[k].test(String(txt ?? '').trim()))
 
 const num = (v) => {
@@ -21,14 +26,16 @@ const num = (v) => {
 function juntar(filas) {
   const m = new Map()
   for (const f of filas) {
-    const cantidad = num(f.cantidad)
+    let cantidad = num(f.cantidad)
+    const cilindro = esCilindro(f)
+    if (cilindro && cantidad != null) cantidad *= GAL_CILINDRO
     const codigo = String(f.codigo ?? '').trim()
     const descripcion = String(f.descripcion ?? '').trim()
     if (cantidad == null || (!codigo && !descripcion)) continue
     const k = claveCodigo({ codigo, descripcion })
     const prev = m.get(k)
-    if (prev) prev.cantidad += cantidad
-    else m.set(k, { codigo, descripcion, cantidad, ubicacion: String(f.ubicacion ?? '').trim() })
+    if (prev) { prev.cantidad += cantidad; prev.cilindro ||= cilindro }
+    else m.set(k, { codigo, descripcion, cantidad, cilindro, ubicacion: String(f.ubicacion ?? '').trim() })
   }
   return [...m.values()]
 }
@@ -125,13 +132,13 @@ export function planificar(filas, existentes, modo) {
     if (e) {
       // dos filas del archivo pueden caer en el mismo repuesto: se juntan (un upsert no admite la misma clave dos veces)
       const prev = porFila.get(e)
-      if (prev) { prev.cantidad += f.cantidad; prev.stock_gds = modo === 'ingreso' ? prev.antes + prev.cantidad : prev.cantidad }
-      else porFila.set(e, { ...e, antes: e.stock_gds ?? 0, cantidad: f.cantidad, stock_gds: modo === 'ingreso' ? (e.stock_gds ?? 0) + f.cantidad : f.cantidad })
+      if (prev) { prev.cantidad += f.cantidad; prev.cilindro ||= f.cilindro; prev.stock_gds = modo === 'ingreso' ? prev.antes + prev.cantidad : prev.cantidad }
+      else porFila.set(e, { ...e, antes: e.stock_gds ?? 0, cantidad: f.cantidad, cilindro: f.cilindro, stock_gds: modo === 'ingreso' ? (e.stock_gds ?? 0) + f.cantidad : f.cantidad })
     } else {
       const k = claveCodigo(f)
       const prev = nuevosPorNorm.get(k)
-      if (prev) { prev.cantidad += f.cantidad; prev.stock_gds = prev.cantidad }
-      else nuevosPorNorm.set(k, { franquicia: '', codigo: f.codigo || k, codigo_norm: k, descripcion: f.descripcion, stock_gds: f.cantidad, ubicacion: f.ubicacion || null, cantidad: f.cantidad })
+      if (prev) { prev.cantidad += f.cantidad; prev.cilindro ||= f.cilindro; prev.stock_gds = prev.cantidad }
+      else nuevosPorNorm.set(k, { franquicia: '', codigo: f.codigo || k, codigo_norm: k, descripcion: f.descripcion, stock_gds: f.cantidad, ubicacion: f.ubicacion || null, cantidad: f.cantidad, cilindro: f.cilindro })
     }
   }
   const actualizar = [...porFila.values()], nuevos = [...nuevosPorNorm.values()], usados = new Set(porFila.keys())

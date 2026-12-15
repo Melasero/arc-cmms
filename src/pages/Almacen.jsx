@@ -7,7 +7,7 @@ import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
-import { useCriticos, useGdsDe, useImagenesRepuestos } from '../hooks/useRepuestos'
+import { useCriticos, useGdsDe, useImagenesRepuestos, useConteoStock } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
@@ -16,6 +16,7 @@ export default function Almacen() {
   const crit = useCriticos()
   const criticos = crit.data ?? []
   const gds = useGdsDe(criticos.map(c => c.part_number))
+  const conteo = useConteoStock().data
   const urls = useImagenesRepuestos(criticos.map(c => c.imagen)).data ?? {}
   const [filtro, setFiltro] = useState('todos')
   const [q, setQ] = useState('')
@@ -44,9 +45,18 @@ export default function Almacen() {
         : (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-3">
-            <KpiCard icon={Boxes} label="Repuestos" value={nf(filas.length)} onClick={() => setFiltro('todos')} active={filtro === 'todos'} />
-            <KpiCard icon={CheckCircle2} label="Con stock" value={nf(cubiertos.length)} tone="emerald" onClick={() => setFiltro('cubiertos')} active={filtro === 'cubiertos'} />
-            <KpiCard icon={XCircle} label="Sin stock" value={nf(filas.length - cubiertos.length)} tone="red" onClick={() => setFiltro('faltan')} active={filtro === 'faltan'} />
+            <KpiCard icon={Boxes} label="Repuestos" value={conteo ? nf(conteo.total) : '…'} sub="Todo el almacén" />
+            <KpiCard icon={CheckCircle2} label="Con stock" value={conteo ? nf(conteo.conStock) : '…'} tone="emerald" sub={`${nf(cubiertos.length)} críticos`} />
+            <KpiCard icon={XCircle} label="Sin stock" value={conteo ? nf(conteo.total - conteo.conStock) : '…'} tone="red" sub={`${nf(filas.length - cubiertos.length)} críticos`} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-slate-700 mr-1">Repuestos críticos</span>
+            {[['todos', 'Todos', filas.length], ['cubiertos', 'Con stock', cubiertos.length], ['faltan', 'Sin stock', filas.length - cubiertos.length]].map(([k, txt, n]) => (
+              <button key={k} type="button" aria-pressed={filtro === k} onClick={() => setFiltro(k)}
+                className={`px-3 py-1.5 rounded-full text-sm border tabular-nums ${filtro === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}>
+                {txt} · {nf(n)}
+              </button>
+            ))}
           </div>
           <div className="relative max-w-md">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
