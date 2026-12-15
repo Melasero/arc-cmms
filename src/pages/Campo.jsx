@@ -232,6 +232,7 @@ function HistorialObs({ e, area }) {
   const { data = [], isLoading } = useObservaciones(e.id)
   const actualizar = useActualizarObservacion()
   const levantar = useLevantarObservacion()
+  const eliminar = useEliminarObservacion()
   const [editId, setEditId] = useState(null)
   const [editDesc, setEditDesc] = useState('')
   const lista = area ? data.filter(o => o.area === area) : data
@@ -295,6 +296,11 @@ function HistorialObs({ e, area }) {
                     <Pencil size={13} /> Editar
                   </button>
                 )}
+                <button type="button" disabled={eliminar.isPending} aria-label="Borrar observación"
+                  onClick={() => confirm('¿Borrar esta observación? Úsalo solo si fue un error.') && eliminar.mutate(o.id)}
+                  className="flex items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-red-600 active:bg-red-50 disabled:opacity-60">
+                  <Trash2 size={15} />
+                </button>
               </div>
             )}
           </li>
