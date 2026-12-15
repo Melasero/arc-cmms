@@ -612,7 +612,9 @@ export default function Mantenimiento() {
   const [linea, setLinea] = useState('blanca')
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
   const [busqueda, setBusqueda] = useState('')
-  const { equipos, pmCounts, isLoading, error } = usePlanPM()
+  const [soloOp, setSoloOp] = useState(true)
+  const { equipos: todos, pmCounts, isLoading, error } = usePlanPM()
+  const equipos = soloOp ? todos.filter(e => e.estado === 'operativo') : todos
 
   const blancaCount = equipos.filter(e => e.linea === 'blanca').length
   const amarillaCount = equipos.filter(e => e.linea === 'amarilla').length
@@ -658,6 +660,14 @@ export default function Mantenimiento() {
             </button>
           )
         })}
+        <div role="group" aria-label="Equipos a mostrar" className="ml-2 mb-2 self-center inline-flex rounded-lg border border-slate-200 overflow-hidden">
+          {[[true, 'Operativos'], [false, 'Full']].map(([v, lbl], i) => (
+            <button key={lbl} onClick={() => setSoloOp(v)} aria-pressed={soloOp === v}
+              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${i ? 'border-l border-slate-200' : ''} ${soloOp === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+              {lbl}
+            </button>
+          ))}
+        </div>
       </div>
         <div className="relative mb-2">
           <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
