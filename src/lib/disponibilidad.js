@@ -58,13 +58,22 @@ export async function geminiJSON(apiKey, prompt, files) {
   const parts = [{ text: prompt }]
   for (const f of files) parts.push({ inline_data: { mime_type: f.type || 'image/png', data: await toBase64(f) } })
   // Google retiró gemini-2.5-flash para claves nuevas; es el modelo que indica su mensaje de error
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+  const req = () => fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } }),
   })
+  // 503/429 = Google saturado o límite por minuto: suele pasar en segundos, reintenta antes de rendirse
+  let res
+  for (const espera of [3000, 8000, 15000, 0]) {
+    res = await req()
+    if (!espera || (res.status !== 503 && res.status !== 429)) break
+    await new Promise(r => setTimeout(r, espera))
+  }
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body?.error?.message || `Gemini respondió ${res.status}`)
+  if (!res.ok) throw new Error(res.status === 503 || res.status === 429
+    ? 'La IA de Google está saturada en este momento. Espera un minuto e intenta de nuevo.'
+    : body?.error?.message || `Gemini respondió ${res.status}`)
   const txt = body?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
   return JSON.parse(txt)
 }
