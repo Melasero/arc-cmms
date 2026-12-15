@@ -346,7 +346,7 @@ function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
   return (
     <Modal open onClose={onClose} title={`Corregir ciclo PM — ${equipo.codigo}`}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm text-slate-600">Usa las flechas hasta que el <b>siguiente PM</b> sea el que realmente le toca. El historial no se modifica.</p>
+        <p className="text-sm text-slate-600">Usa las flechas hasta que el <b>siguiente PM</b> sea el que realmente le toca. Los PM del historial se renumeran con el mismo salto.</p>
         <div className="flex items-center justify-center gap-4">
           <button className={btn} disabled={n <= 0} onClick={() => setN(n - 1)} aria-label="Retroceder un PM">‹</button>
           <div className="text-center min-w-48">
@@ -359,7 +359,7 @@ function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button onClick={onClose} className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Cancelar</button>
-          <button disabled={n === pmDone || corregir.isPending}
+          <button disabled={corregir.isPending}
             onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
             className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer flex items-center gap-2">
             <Check size={14} />{corregir.isPending ? 'Guardando…' : 'Guardar'}

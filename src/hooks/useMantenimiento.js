@@ -116,15 +116,37 @@ export function useRegistrarPM() {
   })
 }
 
-// Corrige la posición en el ciclo cuando el equipo quedó desfasado (no toca el historial)
+// Corrige la posición en el ciclo cuando el equipo quedó desfasado:
+// renumera todos sus PM registrados con el mismo salto para que el historial siga la secuencia
 export function useCorregirCicloPM() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ equipoId, pmNum }) => {
+      const { data, error: e0 } = await supabase.from('ordenes_trabajo')
+        .select('id, titulo, trabajos_realizados')
+        .eq('equipo_id', equipoId).eq('tipo', 'preventivo').like('titulo', 'PM#%')
+      if (e0) throw e0
+      const num = (ot) => Number(ot.titulo.match(/^PM#(\d+)/)?.[1]) || 0
+      // el PM más alto del historial pasa a ser el "último ejecutado" elegido; el resto se corre igual
+      const delta = pmNum - Math.max(0, ...(data ?? []).map(num))
+      for (const ot of delta ? data ?? [] : []) {
+        const viejo = num(ot)
+        if (!viejo) continue
+        const n = Math.max(1, viejo + delta), t = pmTipo(n)
+        const { error } = await supabase.from('ordenes_trabajo').update({
+          titulo: `PM#${n} — ${t}`,
+          trabajos_realizados: (ot.trabajos_realizados ?? '').replace(/PM#\d+ \(PM\d\)/, `PM#${n} (${t})`),
+        }).eq('id', ot.id)
+        if (error) throw error
+      }
       const { error } = await supabase.from('equipos').update({ ultimo_pm_num: pmNum }).eq('id', equipoId)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['equipos_pm'] })
+      qc.invalidateQueries({ queryKey: ['historial_pm'] })
+      qc.invalidateQueries({ queryKey: ['ordenes'] })
+    },
   })
 }
 
