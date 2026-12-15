@@ -36,6 +36,17 @@ export function useCrearObservacion() {
   })
 }
 
+export function useActualizarObservacion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, descripcion, fotos }) => {
+      const { error } = await supabase.from('observaciones').update({ descripcion, fotos }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['observaciones'] }),
+  })
+}
+
 export function useEliminarObservacion() {
   const qc = useQueryClient()
   return useMutation({

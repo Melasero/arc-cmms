@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus } from 'lucide-react'
 import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
-import { useCrearObservacion, uploadFotoObs } from '../hooks/useObservaciones'
+import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
@@ -208,17 +208,94 @@ function FormOT({ e, nombre, onOk }) {
   )
 }
 
+// Selector de fotos con dos botones: cámara directa + galería
+function Botonesfoto({ subiendo, onFiles }) {
+  const camRef = useRef(), galRef = useRef()
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={ev => onFiles(ev.target.files)} />
+      <input ref={galRef} type="file" accept="image/*" multiple className="hidden" onChange={ev => onFiles(ev.target.files)} />
+      <button type="button" disabled={subiendo} onClick={() => camRef.current?.click()}
+        className="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-white text-sm font-bold text-slate-700 active:bg-slate-100 disabled:opacity-60">
+        <Camera size={22} /> {subiendo ? 'Subiendo…' : 'Cámara'}
+      </button>
+      <button type="button" disabled={subiendo} onClick={() => galRef.current?.click()}
+        className="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-white text-sm font-bold text-slate-700 active:bg-slate-100 disabled:opacity-60">
+        <ImagePlus size={22} /> Galería
+      </button>
+    </div>
+  )
+}
+
+// Historial de observaciones del equipo con editar/borrar
+function HistorialObs({ e, area }) {
+  const { data = [], isLoading } = useObservaciones(e.id)
+  const actualizar = useActualizarObservacion()
+  const eliminar = useEliminarObservacion()
+  const [editId, setEditId] = useState(null)
+  const [editDesc, setEditDesc] = useState('')
+  const lista = area ? data.filter(o => o.area === area) : data
+  if (isLoading) return <p className="py-6 text-center text-slate-500">Cargando…</p>
+  if (!lista.length) return <p className="py-6 text-center text-slate-500">Sin observaciones registradas.</p>
+  return (
+    <ul className="flex flex-col gap-3">
+      {lista.map(o => (
+        <li key={o.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <p className="text-xs text-slate-500 tabular-nums mb-1">{fmtF(o.fecha)}{o.creado_por && ` · ${o.creado_por}`}</p>
+          {editId === o.id ? (
+            <form onSubmit={async ev => { ev.preventDefault(); await actualizar.mutateAsync({ id: o.id, descripcion: editDesc, fotos: o.fotos }); setEditId(null) }}
+              className="flex flex-col gap-2">
+              <textarea rows={3} value={editDesc} onChange={ev => setEditDesc(ev.target.value)}
+                className={`${inputCls} py-2 text-sm`} />
+              <div className="flex gap-2">
+                <button type="submit" disabled={actualizar.isPending}
+                  className="flex-1 min-h-10 rounded-xl bg-emerald-600 text-sm font-bold text-white disabled:opacity-60">
+                  {actualizar.isPending ? 'Guardando…' : 'Guardar'}
+                </button>
+                <button type="button" onClick={() => setEditId(null)}
+                  className="flex-1 min-h-10 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="whitespace-pre-line text-sm text-slate-800">{o.descripcion}</p>
+          )}
+          {o.fotos?.length > 0 && (
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {o.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-lg border border-slate-200 object-cover" />)}
+            </div>
+          )}
+          {editId !== o.id && (
+            <div className="mt-2 flex gap-2 justify-end">
+              <button type="button" onClick={() => { setEditId(o.id); setEditDesc(o.descripcion) }}
+                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 active:bg-slate-100">
+                <Pencil size={13} /> Editar
+              </button>
+              <button type="button" onClick={() => { if (window.confirm('¿Eliminar esta observación?')) eliminar.mutate(o.id) }}
+                className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 active:bg-red-100">
+                <Trash2 size={13} /> Borrar
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function FormObs({ modo, e, equipos, nombre, onOk }) {
   const esHerr = modo === 'herramientas', esRel = modo === 'relevos'
+  const esObs = !esHerr && !esRel
   const crearObs = useCrearObservacion(), crearHerr = useCrearHerramienta(), crearRel = useCrearRelevo()
   const crear = esRel ? crearRel : esHerr ? crearHerr : crearObs
+  const [tab, setTab] = useState('nueva') // 'nueva' | 'historial'
   const [herr, setHerr] = useState('')
   const [codigo, setCodigo] = useState('')
   const [desc, setDesc] = useState('')
   const [fotos, setFotos] = useState([])
   const [subiendo, setSubiendo] = useState(false)
   const [errFoto, setErrFoto] = useState('')
-  const fileRef = useRef()
   const agregar = async (files) => {
     if (!files?.length) return
     setSubiendo(true); setErrFoto('')
@@ -226,7 +303,7 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
       const urls = await Promise.all([...files].map(uploadFotoObs))
       setFotos(f => [...f, ...urls])
     } catch (er) { setErrFoto(er.message ?? String(er)) }
-    finally { setSubiendo(false); if (fileRef.current) fileRef.current.value = '' }
+    finally { setSubiendo(false) }
   }
   const submit = async (ev) => {
     ev.preventDefault()
@@ -244,45 +321,64 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
     }
     if (!desc.trim() && !fotos.length) return
     await crear.mutateAsync({ equipoId: e.id, descripcion: desc.trim(), fotos, area: MODOS[modo].area, creadoPor: nombre })
+    setDesc(''); setFotos([])
     onOk(`${MODOS[modo].label} guardada`)
   }
+
+  // Tabs solo para obs_mec / obs_sol
+  const conTabs = esObs && e
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      {esRel && (
-        <Campo_ label="Equipo (opcional)">
-          <select value={codigo} onChange={ev => setCodigo(ev.target.value)} className={inputCls}>
-            <option value="">General / sin equipo</option>
-            {equipos.map(q => <option key={q.id} value={q.codigo}>{q.codigo} · {q.tipo || q.nombre}</option>)}
-          </select>
-        </Campo_>
-      )}
-      {esHerr && (
-        <Campo_ label="¿Qué herramienta?">
-          <input required value={herr} onChange={ev => setHerr(ev.target.value)} className={inputCls} placeholder="Ej. Esmeril 4½″, llave de impacto" />
-        </Campo_>
-      )}
-      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={ev => agregar(ev.target.files)} />
-      <button type="button" disabled={subiendo} onClick={() => fileRef.current?.click()}
-        className="flex min-h-16 items-center justify-center gap-3 rounded-xl border-2 border-dashed border-slate-300 bg-white text-lg font-bold text-slate-700 active:bg-slate-100 disabled:opacity-60">
-        <Camera size={28} /> {subiendo ? 'Subiendo…' : fotos.length ? 'Agregar más fotos' : 'Tomar o elegir fotos'}
-      </button>
-      {errFoto && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se subió la foto: {errFoto}</p>}
-      {fotos.length > 0 && (
-        <div className="grid grid-cols-3 gap-2">
-          {fotos.map((url, i) => (
-            <div key={url} className="relative aspect-square">
-              <img src={url} alt="" className="h-full w-full rounded-lg border border-slate-200 object-cover" />
-              <button type="button" aria-label="Quitar foto" onClick={() => setFotos(f => f.filter((_, j) => j !== i))}
-                className="absolute -right-1.5 -top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-white shadow"><X size={16} /></button>
-            </div>
+    <div className="flex flex-col gap-4">
+      {conTabs && (
+        <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+          {[['nueva', <Plus size={15} />, 'Nueva'], ['historial', <History size={15} />, 'Historial']].map(([v, ic, lbl]) => (
+            <button key={v} type="button" onClick={() => setTab(v)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-semibold transition-colors ${tab === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+              {ic}{lbl}
+            </button>
           ))}
         </div>
       )}
-      <Campo_ label={esRel ? 'Qué queda pendiente' : esHerr ? '¿Qué le pasa? (opcional)' : 'Observación (opcional)'}>
-        <textarea rows={3} required={esRel} value={desc} onChange={ev => setDesc(ev.target.value)} className={`${inputCls} py-3`} placeholder={esRel ? 'Ej. Falta echar aceite al motor' : esHerr ? 'Ej. No enciende, disco gastado' : 'Ej. Soldadura agrietada en soporte del brazo'} />
-      </Campo_>
-      <BotonGuardar busy={crear.isPending || subiendo} error={crear.error}>{esRel ? 'Anotar relevo' : esHerr ? 'Reportar herramienta' : 'Guardar observación'}</BotonGuardar>
-    </form>
+
+      {(!conTabs || tab === 'nueva') && (
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          {esRel && (
+            <Campo_ label="Equipo (opcional)">
+              <select value={codigo} onChange={ev => setCodigo(ev.target.value)} className={inputCls}>
+                <option value="">General / sin equipo</option>
+                {equipos.map(q => <option key={q.id} value={q.codigo}>{q.codigo} · {q.tipo || q.nombre}</option>)}
+              </select>
+            </Campo_>
+          )}
+          {esHerr && (
+            <Campo_ label="¿Qué herramienta?">
+              <input required value={herr} onChange={ev => setHerr(ev.target.value)} className={inputCls} placeholder="Ej. Esmeril 4½″, llave de impacto" />
+            </Campo_>
+          )}
+          <Botonesfoto subiendo={subiendo} onFiles={agregar} />
+          {errFoto && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se subió la foto: {errFoto}</p>}
+          {fotos.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {fotos.map((url, i) => (
+                <div key={url} className="relative aspect-square">
+                  <img src={url} alt="" className="h-full w-full rounded-lg border border-slate-200 object-cover" />
+                  <button type="button" aria-label="Quitar foto" onClick={() => setFotos(f => f.filter((_, j) => j !== i))}
+                    className="absolute -right-1.5 -top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-white shadow"><X size={16} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <Campo_ label={esRel ? 'Qué queda pendiente' : esHerr ? '¿Qué le pasa? (opcional)' : 'Observación (opcional)'}>
+            <textarea rows={3} required={esRel} value={desc} onChange={ev => setDesc(ev.target.value)} className={`${inputCls} py-3`} placeholder={esRel ? 'Ej. Falta echar aceite al motor' : esHerr ? 'Ej. No enciende, disco gastado' : 'Ej. Soldadura agrietada en soporte del brazo'} />
+          </Campo_>
+          <BotonGuardar busy={crear.isPending || subiendo} error={crear.error}>{esRel ? 'Anotar relevo' : esHerr ? 'Reportar herramienta' : 'Guardar observación'}</BotonGuardar>
+        </form>
+      )}
+
+      {conTabs && tab === 'historial' && e && (
+        <HistorialObs e={e} area={MODOS[modo].area} />
+      )}
+    </div>
   )
 }
 
