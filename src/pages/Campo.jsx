@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck } from 'lucide-react'
 import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
@@ -749,7 +749,6 @@ export default function Campo() {
           <h1 className="truncate text-lg font-bold">{titulo}</h1>
           {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}</p>}
         </div>
-        {!modo && <Link to="/" className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm text-slate-300 active:bg-white/10"><Monitor size={16} /> Escritorio</Link>}
       </header>
 
       <main className="mx-auto w-full max-w-md px-4 pb-8 pt-4">
