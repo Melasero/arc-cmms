@@ -25,6 +25,7 @@ function FotoThumb({ url }) {
 
 function ObsCard({ obs }) {
   const levantar = useLevantarObservacion()
+  const eliminar = useEliminarObservacion()
   const levantada = !!obs.levantada
   const fecha = new Date(obs.fecha).toLocaleDateString('es-PE', {
     day: '2-digit', month: '2-digit', year: 'numeric',
@@ -54,6 +55,7 @@ function ObsCard({ obs }) {
           {fotos.map((url, i) => <FotoThumb key={i} url={url} />)}
         </div>
       )}
+      <div className="flex items-center justify-between gap-2">
       <button onClick={() => levantar.mutate({ id: obs.id, levantada: !levantada })}
         disabled={levantar.isPending}
         className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 cursor-pointer ${
@@ -63,6 +65,12 @@ function ObsCard({ obs }) {
         }`}>
         {levantada ? <><AlertTriangle size={12} /> Marcar pendiente</> : <><CheckCheck size={12} /> Marcar levantada</>}
       </button>
+      <button onClick={() => confirm('¿Borrar esta observación? Úsalo solo si fue un error.') && eliminar.mutate(obs.id)}
+        disabled={eliminar.isPending} title="Borrar observación errada" aria-label="Borrar observación"
+        className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors disabled:opacity-40 cursor-pointer">
+        <Trash2 size={15} />
+      </button>
+      </div>
     </div>
   )
 }
