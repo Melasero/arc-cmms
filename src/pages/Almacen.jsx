@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -7,7 +7,7 @@ import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { CargaUbicaciones } from '../components/almacen/CargaUbicaciones'
-import { NuevoCritico } from '../components/almacen/NuevoCritico'
+import { NuevoRepuesto } from '../components/almacen/NuevoRepuesto'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
@@ -16,6 +16,17 @@ const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const PAGINA = 60
 const TH = 'px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500'
 const TD = 'px-3 py-2 text-sm text-slate-700'
+// Valor por el que ordena cada columna; los textos vacíos van al final
+const ORDEN = {
+  codigo: f => f.codigo, descripcion: f => f.descripcion, ubicacion: f => f.ubicacion,
+  stock: f => f.stock, estado: f => (f.stock > 0 ? 1 : 0),
+}
+const comparar = (col, dir) => (a, b) => {
+  const x = ORDEN[col](a), y = ORDEN[col](b)
+  if (typeof x === 'number') return (x - y) * dir
+  if (!x || !y) return !x - !y
+  return String(x).localeCompare(String(y), 'es', { numeric: true }) * dir
+}
 
 export default function Almacen() {
   const crit = useCriticos()
@@ -31,6 +42,20 @@ export default function Almacen() {
   const [ampliada, setAmpliada] = useState(null)
   const [carga, setCarga] = useState(null)
   const [nuevo, setNuevo] = useState(false)
+  const [orden, setOrden] = useState(null) // { col, dir: 1 | -1 }
+  const ordenarPor = (col) => { setOrden(o => o?.col === col ? (o.dir === 1 ? { col, dir: -1 } : null) : { col, dir: 1 }); setVer(PAGINA) }
+  const Th = ({ col, children, className = '' }) => {
+    const activo = orden?.col === col
+    const Icono = !activo ? ArrowUpDown : orden.dir === 1 ? ArrowUp : ArrowDown
+    return (
+      <th className={`${TH} ${className}`} aria-sort={activo ? (orden.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+        <button type="button" onClick={() => ordenarPor(col)}
+          className={`inline-flex items-center gap-1 uppercase tracking-wide cursor-pointer hover:text-slate-900 ${activo ? 'text-slate-900' : ''}`}>
+          {children}<Icono size={13} className={activo ? '' : 'text-slate-300'} aria-hidden />
+        </button>
+      </th>
+    )
+  }
 
   // Todo lo del almacén + los críticos que aún no tienen stock (para ver qué falta)
   const items = useMemo(() => {
@@ -54,6 +79,7 @@ export default function Almacen() {
   const vista = items
     .filter(f => filtro === 'faltan' ? f.stock <= 0 : filtro === 'cubiertos' ? f.stock > 0 : filtro === 'criticos' ? f.critico : true)
     .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t) || f.ubicacion?.toLowerCase().includes(t))
+  if (orden) vista.sort(comparar(orden.col, orden.dir))
   const visibles = vista.slice(0, ver)
   const urls = useImagenesRepuestos(visibles.map(f => f.imagen).filter(Boolean)).data ?? {}
 
@@ -103,13 +129,13 @@ export default function Almacen() {
                   </button>
                 ))}
               </div>
-              <Button onClick={() => setNuevo(true)}><Plus size={14} /> Agregar crítico</Button>
+              <Button onClick={() => setNuevo(true)}><Plus size={14} /> Agregar repuesto</Button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px]">
                 <thead className="bg-slate-50"><tr>
-                  <th className={TH}>Código</th><th className={TH}>Descripción</th><th className={TH}>Imagen</th>
-                  <th className={TH}>Ubicación</th><th className={`${TH} text-right`}>Stock</th><th className={TH}>Estado</th>
+                  <Th col="codigo">Código</Th><Th col="descripcion">Descripción</Th><th className={TH}>Imagen</th>
+                  <Th col="ubicacion">Ubicación</Th><Th col="stock" className="text-right">Stock</Th><Th col="estado">Estado</Th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibles.map(f => (
@@ -154,8 +180,8 @@ export default function Almacen() {
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>
-      <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto crítico" size="md">
-        {nuevo && <NuevoCritico onClose={() => setNuevo(false)} />}
+      <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto" size="md">
+        {nuevo && <NuevoRepuesto onClose={() => setNuevo(false)} />}
       </Modal>
     </div>
   )

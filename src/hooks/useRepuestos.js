@@ -56,17 +56,32 @@ export function useBuscarRepuesto(q) {
   })
 }
 
-export function useAgregarCritico() {
+// Alta manual de un repuesto en almacén, con su stock y ubicación.
+// Si el código ya existe en el catálogo se marca como de almacén; si no, se crea como hacen los ingresos (franquicia '').
+export function useAgregarRepuesto() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ part_number, descripcion }) => {
-      const pn = normCodigo(part_number)
-      if (!pn) throw new Error('Falta el part number')
-      const { error } = await supabase.from('repuestos_criticos').insert({ part_number: pn, descripcion: descripcion.trim() })
-      if (error?.code === '23505') throw new Error(`${pn} ya está en la lista de críticos`)
-      if (error) throw error
+    mutationFn: async ({ codigo, descripcion, ubicacion, stock, critico }) => {
+      const pn = normCodigo(codigo)
+      if (!pn) throw new Error('Falta el código')
+      const ubic = ubicacion.trim().toUpperCase() || null
+      const cant = Math.max(0, Number(stock) || 0)
+      const { data: hay, error: e1 } = await supabase.from('repuestos_gds').select('en_almacen').eq('codigo_norm', pn)
+      if (e1) throw e1
+      if (hay.some(r => r.en_almacen)) throw new Error(`${pn} ya está en el almacén; su stock se cambia con guías o con el archivo de stock`)
+      if (hay.length) {
+        const { error } = await supabase.from('repuestos_gds').update({ en_almacen: true, stock_gds: cant, ubicacion: ubic }).eq('codigo_norm', pn)
+        if (error) throw error
+      } else {
+        const { error } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: codigo.trim(), codigo_norm: pn, descripcion: descripcion.trim(), stock_gds: cant, ubicacion: ubic, en_almacen: true })
+        if (error) throw error
+      }
+      if (critico) {
+        const { error } = await supabase.from('repuestos_criticos').insert({ part_number: pn, descripcion: descripcion.trim() })
+        if (error && error.code !== '23505') throw error
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'criticos'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
 }
 
