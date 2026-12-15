@@ -116,6 +116,47 @@ export function useRegistrarPM() {
   })
 }
 
+// Corrige horómetro/fecha de un PM ya registrado
+export function useEditarPM() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, equipoId, horometro, fecha }) => {
+      const h = Number(horometro)
+      const ts = new Date(fecha + 'T12:00:00').toISOString()
+      const { data: ot, error: e0 } = await supabase.from('ordenes_trabajo')
+        .select('descripcion, trabajos_realizados').eq('id', id).single()
+      if (e0) throw e0
+      const fix = s => s?.replace(/a las [\d.,]+ h/, `a las ${h} h`)
+      const { data, error } = await supabase.from('ordenes_trabajo')
+        .update({ horometro_cierre: h, fecha_apertura: ts, fecha_inicio: ts, fecha_cierre: ts,
+          descripcion: fix(ot.descripcion), trabajos_realizados: fix(ot.trabajos_realizados) })
+        .eq('id', id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('No se pudo guardar (sin permiso de edición)')
+      // El plan calcula el próximo PM desde el último registrado: lo resincroniza
+      const { data: ult, error: e1 } = await supabase.from('ordenes_trabajo')
+        .select('horometro_cierre, fecha_cierre')
+        .eq('equipo_id', equipoId).eq('tipo', 'preventivo').eq('estado', 'cerrada')
+        .not('horometro_cierre', 'is', null)
+        .order('horometro_cierre', { ascending: false }).limit(1)
+      if (e1) throw e1
+      if (ult?.[0]) {
+        const { error: e2 } = await supabase.from('equipos')
+          .update({ ultima_hora_pm: ult[0].horometro_cierre, fecha_ultima_pm: ult[0].fecha_cierre.slice(0, 10) })
+          .eq('id', equipoId)
+        if (e2) throw e2
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['equipos_pm'] })
+      qc.invalidateQueries({ queryKey: ['preventivos_cerrados'] })
+      qc.invalidateQueries({ queryKey: ['historial_pm'] })
+      qc.invalidateQueries({ queryKey: ['ordenes'] })
+      qc.invalidateQueries({ queryKey: ['kpis'] })
+    },
+  })
+}
+
 // Corrige la posición en el ciclo cuando el equipo quedó desfasado:
 // renumera todos sus PM registrados con el mismo salto para que el historial siga la secuencia
 export function useCorregirCicloPM() {

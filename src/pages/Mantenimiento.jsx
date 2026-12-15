@@ -4,7 +4,7 @@ import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
 import {
-  usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM,
+  usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM, useEditarPM,
   pmTipo, calcNextPM,
 } from '../hooks/useMantenimiento'
 
@@ -252,6 +252,13 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onCl
 // Modal historial de PMs por equipo
 function ModalHistorial({ equipo, pmDone, onClose }) {
   const { data: historial = [], isLoading } = useHistorialPM(equipo.id)
+  const editar = useEditarPM()
+  const [edit, setEdit] = useState(null) // { id, horometro, fecha }
+  const guardar = () => {
+    if (!edit || edit.horometro === '' || !edit.fecha) return
+    editar.mutate({ ...edit, equipoId: equipo.id }, { onSuccess: () => setEdit(null), onError: e => alert(e.message) })
+  }
+  const inputCls = 'rounded border border-sky-300 px-1.5 py-1 text-sm tabular-nums'
 
   return (
     <Modal open onClose={onClose} title={`Historial PM — ${equipo.codigo}`}>
@@ -273,6 +280,7 @@ function ModalHistorial({ equipo, pmDone, onClose }) {
                   <th className="text-left px-3 py-2 font-medium">Tipo</th>
                   <th className="text-center px-3 py-2 font-medium">Horómetro</th>
                   <th className="text-left px-3 py-2 font-medium">Fecha</th>
+                  <th className="px-2 py-2"><span className="sr-only">Editar</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -283,16 +291,46 @@ function ModalHistorial({ equipo, pmDone, onClose }) {
                   const fecha = h.fecha_cierre
                     ? new Date(h.fecha_cierre).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
                     : '—'
+                  const enEdicion = edit?.id === h.id
                   return (
                     <tr key={h.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
                       <td className="px-3 py-2.5 text-center font-mono text-xs text-slate-500">#{pmN}</td>
                       <td className="px-3 py-2.5">
                         <PmBadge tipo={tipo} />
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono tabular-nums font-semibold text-slate-900">
-                        {h.horometro_cierre != null ? `${h.horometro_cierre.toLocaleString()} h` : '—'}
-                      </td>
-                      <td className="px-3 py-2.5 text-slate-600 tabular-nums">{fecha}</td>
+                      {enEdicion ? (
+                        <>
+                          <td className="px-2 py-1.5 text-center">
+                            <input type="number" autoFocus aria-label="Horómetro del PM" value={edit.horometro}
+                              onChange={e => setEdit({ ...edit, horometro: e.target.value })}
+                              onKeyDown={e => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') setEdit(null) }}
+                              className={`${inputCls} w-24 text-right`} />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input type="date" aria-label="Fecha del PM" value={edit.fecha}
+                              onChange={e => setEdit({ ...edit, fecha: e.target.value })}
+                              className={inputCls} />
+                          </td>
+                          <td className="px-2 py-1.5 whitespace-nowrap">
+                            <button type="button" onClick={guardar} disabled={editar.isPending} aria-label="Guardar cambios del PM"
+                              className="rounded p-1.5 text-emerald-600 hover:bg-emerald-50 cursor-pointer disabled:opacity-50"><Check size={15} /></button>
+                            <button type="button" onClick={() => setEdit(null)} aria-label="Cancelar edición"
+                              className="rounded p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer"><X size={15} /></button>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3 py-2.5 text-center font-mono tabular-nums font-semibold text-slate-900">
+                            {h.horometro_cierre != null ? `${h.horometro_cierre.toLocaleString()} h` : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-600 tabular-nums">{fecha}</td>
+                          <td className="px-2 py-2.5 text-center">
+                            <button type="button" aria-label={`Editar PM#${pmN}`}
+                              onClick={() => setEdit({ id: h.id, horometro: h.horometro_cierre ?? '', fecha: h.fecha_cierre?.slice(0, 10) ?? '' })}
+                              className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-sky-600 cursor-pointer"><Pencil size={14} /></button>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   )
                 })}
