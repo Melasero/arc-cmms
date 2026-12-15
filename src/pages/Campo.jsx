@@ -462,14 +462,30 @@ const ESTADO_OT = {
 
 function Historico({ e }) {
   const { data = [], isLoading, error } = useOTsEquipo(e.id)
+  const [q, setQ] = useState('')
   if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando historial…</p>
   if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se pudo cargar: {error.message}</p>
   if (!data.length) return <p className="py-10 text-center text-slate-500">Este equipo no tiene OT registradas.</p>
+  const filtradas = q.trim()
+    ? data.filter(o => {
+        const txt = [o.titulo, o.trabajos_realizados, o.descripcion, o.sistema, o.tipo, o.creado_por].join(' ').toLowerCase()
+        return q.toLowerCase().split(/\s+/).every(p => txt.includes(p))
+      })
+    : data
   return (
     <div>
-      <p className="mb-2 text-sm text-slate-500">{data.length} OT · la más reciente primero</p>
+      <div className="relative mb-3">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar repuesto, trabajo, sistema…"
+          className="w-full min-h-12 rounded-xl border border-slate-300 bg-white pl-9 pr-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+        {q && <button onClick={() => setQ('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={16} /></button>}
+      </div>
+      <p className="mb-2 text-sm text-slate-500">
+        {q ? `${filtradas.length} de ${data.length} OT` : `${data.length} OT`} · la más reciente primero
+      </p>
+      {filtradas.length === 0 && <p className="py-6 text-center text-slate-500">Sin resultados para "{q}"</p>}
       <ul className="flex flex-col gap-2">
-        {data.map(o => {
+        {filtradas.map(o => {
           const est = ESTADO_OT[o.estado] ?? ESTADO_OT.abierta
           return (
             <li key={o.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
