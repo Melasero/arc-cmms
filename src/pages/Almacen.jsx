@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -9,7 +9,7 @@ import { CargaStock } from '../components/almacen/CargaStock'
 import { CargaUbicaciones } from '../components/almacen/CargaUbicaciones'
 import { NuevoRepuesto } from '../components/almacen/NuevoRepuesto'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
-import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
+import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
@@ -62,7 +62,7 @@ export default function Almacen() {
     const porNorm = new Map()
     for (const g of alm.data ?? []) {
       const prev = porNorm.get(g.codigo_norm)
-      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
+      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, fila: { franquicia: g.franquicia, codigo: g.codigo }, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
     }
     for (const c of cruzarCriticos(criticos, gds.data ?? [])) {
       const it = porNorm.get(c.part_number)
@@ -140,10 +140,10 @@ export default function Almacen() {
                 <tbody className="divide-y divide-slate-100">
                   {visibles.map(f => (
                     <tr key={f.key} className="hover:bg-slate-50">
-                      <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}>{f.codigo}</td>
+                      <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}><Editable item={f} campo="codigo" valor={f.codigo} /></td>
                       <td className={TD}>
-                        {f.descripcion}
-                        {f.critico && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5 align-middle"><ShieldAlert size={12} aria-hidden />Crítico</span>}
+                        <Editable item={f} campo="descripcion" valor={f.descripcion} />
+                        {f.critico &&<span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5 align-middle"><ShieldAlert size={12} aria-hidden />Crítico</span>}
                       </td>
                       <td className="px-3 py-1.5">
                         <div className="flex items-center gap-2">
@@ -161,7 +161,7 @@ export default function Almacen() {
                         </div>
                       </td>
                       <td className={TD}><Ubicacion item={f} /></td>
-                      <td className={`${TD} text-right tabular-nums`}>{nf(f.stock)}</td>
+                      <td className={`${TD} text-right tabular-nums`}><Editable item={f} campo="stock" valor={f.stock} texto={nf(f.stock)} /></td>
                       <td className={TD}>{f.stock > 0 ? <StatusDot tone="emerald">Con stock</StatusDot> : <StatusDot tone="red">Sin stock</StatusDot>}</td>
                     </tr>
                   ))}
@@ -184,6 +184,37 @@ export default function Almacen() {
         {nuevo && <NuevoRepuesto onClose={() => setNuevo(false)} />}
       </Modal>
     </div>
+  )
+}
+
+// Valor con lápiz: al tocarlo se vuelve un cuadrito editable (Enter guarda, Esc cancela)
+function Editable({ item, campo, valor, texto = valor }) {
+  const editar = useEditarRepuesto()
+  const [editando, setEditando] = useState(false)
+  const numero = campo === 'stock'
+  if (editar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
+  if (editando) {
+    const confirmar = (v) => {
+      setEditando(false)
+      if (String(v).trim() === String(valor ?? '').trim()) return
+      editar.mutate({ item, campo, valor: v }, { onError: (err) => alert('No se pudo guardar: ' + err.message) })
+    }
+    return (
+      <input autoFocus defaultValue={valor ?? ''} aria-label={`Editar ${campo} de ${item.codigo}`}
+        type={numero ? 'number' : 'text'} min={numero ? 0 : undefined} step={numero ? 'any' : undefined}
+        onBlur={e => confirmar(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditando(false) }}
+        className={`border border-slate-300 rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 ${numero ? 'w-24 text-right' : campo === 'codigo' ? 'w-36 font-mono' : 'w-full min-w-48'}`} />
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      {texto}
+      <button type="button" onClick={() => setEditando(true)} title="Editar" aria-label={`Editar ${campo} de ${item.codigo}`}
+        className="p-1 rounded text-slate-300 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer">
+        <Pencil size={13} aria-hidden />
+      </button>
+    </span>
   )
 }
 

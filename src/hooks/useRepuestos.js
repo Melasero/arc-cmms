@@ -56,6 +56,44 @@ export function useBuscarRepuesto(q) {
   })
 }
 
+// Edición manual desde la tabla de Almacén: campo = 'codigo' | 'descripcion' | 'stock'.
+// item.fila = { franquicia, codigo } si ya está en almacén; los críticos sin fila solo existen en repuestos_criticos.
+export function useEditarRepuesto() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ item, campo, valor }) => {
+      const v = campo === 'stock' ? Math.max(0, Number(valor) || 0) : String(valor).trim()
+      if (v === '') throw new Error('No puede quedar vacío')
+      const pn = campo === 'codigo' ? normCodigo(v) : null
+      let fila = item.fila
+      if (!fila && campo === 'stock') {
+        // crítico que aún no estaba en almacén: entra con este stock
+        const { data: hay, error } = await supabase.from('repuestos_gds').select('franquicia,codigo').eq('codigo_norm', item.codigo_norm).limit(1)
+        if (error) throw error
+        if (!hay.length) {
+          const { error: e2 } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: item.codigo, codigo_norm: item.codigo_norm, descripcion: item.descripcion, stock_gds: v, en_almacen: true })
+          if (e2) throw e2
+          return
+        }
+        fila = hay[0]
+      }
+      if (fila) {
+        const cambio = campo === 'stock' ? { stock_gds: v, en_almacen: true } : campo === 'codigo' ? { codigo: v, codigo_norm: pn } : { descripcion: v }
+        const { error } = await supabase.from('repuestos_gds').update(cambio).eq('franquicia', fila.franquicia).eq('codigo', fila.codigo)
+        if (error?.code === '23505') throw new Error(`Ya existe otro repuesto con el código ${v}`)
+        if (error) throw error
+      }
+      // el crítico se enlaza por código: si cambia el código (o no hay fila de almacén) se actualiza también
+      if (item.critico && campo !== 'stock' && (campo === 'codigo' || !item.fila)) {
+        const { error } = await supabase.from('repuestos_criticos').update(campo === 'codigo' ? { part_number: pn } : { descripcion: v }).eq('part_number', item.critico)
+        if (error?.code === '23505') throw new Error(`${pn} ya está en la lista de críticos`)
+        if (error) throw error
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
 // Alta manual de un repuesto en almacén, con su stock y ubicación.
 // Si el código ya existe en el catálogo se marca como de almacén; si no, se crea como hacen los ingresos (franquicia '').
 export function useAgregarRepuesto() {
