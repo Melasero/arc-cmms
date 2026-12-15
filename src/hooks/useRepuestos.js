@@ -63,29 +63,32 @@ export function useEditarRepuesto() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ item, campo, valor }) => {
-      const v = campo === 'stock' ? Math.max(0, Number(valor) || 0) : String(valor).trim()
+      const num = campo === 'stock' || campo === 'stock_minimo'
+      const txt = String(valor ?? '').trim()
+      // el mínimo se puede borrar (queda sin mínimo); el resto no puede quedar vacío
+      const v = campo === 'stock_minimo' && txt === '' ? null : num ? Math.max(0, Number(txt) || 0) : txt
       if (v === '') throw new Error('No puede quedar vacío')
       const pn = campo === 'codigo' ? normCodigo(v) : null
       let fila = item.fila
-      if (!fila && campo === 'stock') {
-        // crítico que aún no estaba en almacén: entra con este stock
+      if (!fila && num) {
+        // crítico que aún no estaba en almacén: entra con este stock / mínimo
         const { data: hay, error } = await supabase.from('repuestos_gds').select('franquicia,codigo').eq('codigo_norm', item.codigo_norm).limit(1)
         if (error) throw error
         if (!hay.length) {
-          const { error: e2 } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: item.codigo, codigo_norm: item.codigo_norm, descripcion: item.descripcion, stock_gds: v, en_almacen: true })
+          const { error: e2 } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: item.codigo, codigo_norm: item.codigo_norm, descripcion: item.descripcion, stock_gds: campo === 'stock' ? v : 0, stock_minimo: campo === 'stock_minimo' ? v : null, en_almacen: true })
           if (e2) throw e2
           return
         }
         fila = hay[0]
       }
       if (fila) {
-        const cambio = campo === 'stock' ? { stock_gds: v, en_almacen: true } : campo === 'codigo' ? { codigo: v, codigo_norm: pn } : { descripcion: v }
+        const cambio = campo === 'stock' ? { stock_gds: v, en_almacen: true } : campo === 'stock_minimo' ? { stock_minimo: v, en_almacen: true } : campo === 'codigo' ? { codigo: v, codigo_norm: pn } : { descripcion: v }
         const { error } = await supabase.from('repuestos_gds').update(cambio).eq('franquicia', fila.franquicia).eq('codigo', fila.codigo)
         if (error?.code === '23505') throw new Error(`Ya existe otro repuesto con el código ${v}`)
         if (error) throw error
       }
       // el crítico se enlaza por código: si cambia el código (o no hay fila de almacén) se actualiza también
-      if (item.critico && campo !== 'stock' && (campo === 'codigo' || !item.fila)) {
+      if (item.critico && !num && (campo === 'codigo' || !item.fila)) {
         const { error } = await supabase.from('repuestos_criticos').update(campo === 'codigo' ? { part_number: pn } : { descripcion: v }).eq('part_number', item.critico)
         if (error?.code === '23505') throw new Error(`${pn} ya está en la lista de críticos`)
         if (error) throw error
@@ -217,7 +220,7 @@ export function useAlmacen() {
   return useQuery({
     queryKey: ['repuestos', 'almacen'],
     queryFn: () => fetchAll(() => supabase.from('repuestos_gds')
-      .select('franquicia,codigo,codigo_norm,descripcion,stock_gds,ubicacion,imagen').eq('en_almacen', true).order('codigo')),
+      .select('franquicia,codigo,codigo_norm,descripcion,stock_gds,stock_minimo,ubicacion,imagen').eq('en_almacen', true).order('codigo')),
   })
 }
 

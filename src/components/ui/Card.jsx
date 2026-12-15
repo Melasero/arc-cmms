@@ -31,18 +31,18 @@ export const TONOS = {
 }
 
 // Tarjeta KPI: icono en contenedor suave, número grande tabular, sub-etiqueta.
-// Con onClick se vuelve filtro (active = anillo de color).
-export function KpiCard({ icon: Icon, label, value, sub, tone = 'slate', onClick, active }) {
+// Con onClick se vuelve filtro (active = anillo de color). alert = fondo y borde del tono para destacarla.
+export function KpiCard({ icon: Icon, label, value, sub, tone = 'slate', onClick, active, alert }) {
   const t = TONOS[tone] ?? TONOS.slate
   const Tag = onClick ? 'button' : 'div'
   return (
     <Tag
       onClick={onClick}
       {...(onClick && { 'aria-pressed': !!active, type: 'button' })}
-      className={`${SURFACE} p-4 flex items-center gap-4 text-left transition-all duration-150 ${onClick ? 'cursor-pointer hover:border-slate-300 hover:shadow-sm' : ''} ${active ? `ring-2 ${t.ring} ring-offset-1` : ''}`}
+      className={`${alert ? `rounded-xl border ${t.border} ${t.bg}` : SURFACE} p-4 flex items-center gap-4 text-left transition-all duration-150 ${onClick ? 'cursor-pointer hover:border-slate-300 hover:shadow-sm' : ''} ${active ? `ring-2 ${t.ring} ring-offset-1` : ''}`}
     >
       {Icon && (
-        <span className={`w-11 h-11 shrink-0 rounded-lg flex items-center justify-center ${t.bg}`}>
+        <span className={`w-11 h-11 shrink-0 rounded-lg flex items-center justify-center ${alert ? 'bg-white' : t.bg}`}>
           <Icon size={20} className={t.txt} />
         </span>
       )}

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -12,6 +12,7 @@ import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
 import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
 import { Solped } from '../components/almacen/Solped'
+import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
@@ -22,7 +23,7 @@ const TD = 'px-3 py-2 text-sm text-slate-700'
 // Valor por el que ordena cada columna; los textos vacíos van al final
 const ORDEN = {
   codigo: f => f.codigo, descripcion: f => f.descripcion, ubicacion: f => f.ubicacion,
-  stock: f => f.stock, estado: f => (f.stock > 0 ? 1 : 0),
+  stock: f => f.stock, minimo: f => f.minimo ?? -1, estado: f => (f.stock > 0 ? 1 : 0),
 }
 const comparar = (col, dir) => (a, b) => {
   const x = ORDEN[col](a), y = ORDEN[col](b)
@@ -65,7 +66,7 @@ export default function Almacen() {
     const porNorm = new Map()
     for (const g of alm.data ?? []) {
       const prev = porNorm.get(g.codigo_norm)
-      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, fila: { franquicia: g.franquicia, codigo: g.codigo }, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
+      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, fila: { franquicia: g.franquicia, codigo: g.codigo }, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, minimo: g.stock_minimo, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
     }
     for (const c of cruzarCriticos(criticos, gds.data ?? [])) {
       const it = porNorm.get(c.part_number)
@@ -77,10 +78,12 @@ export default function Almacen() {
 
   const conStock = items.filter(f => f.stock > 0).length
   const nCrit = items.filter(f => f.critico).length
+  const bajo = (f) => f.minimo > 0 && f.stock <= f.minimo
+  const nBajo = items.filter(bajo).length
   const t = q.trim().toLowerCase()
   const cod = normCodigo(t).toLowerCase()
   const vista = items
-    .filter(f => filtro === 'faltan' ? f.stock <= 0 : filtro === 'cubiertos' ? f.stock > 0 : filtro === 'criticos' ? f.critico : true)
+    .filter(f => filtro === 'bajo' ? bajo(f) : filtro === 'faltan' ? f.stock <= 0 : filtro === 'cubiertos' ? f.stock > 0 : filtro === 'criticos' ? f.critico : true)
     .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t) || f.ubicacion?.toLowerCase().includes(t))
   if (orden) vista.sort(comparar(orden.col, orden.dir))
   const visibles = vista.slice(0, ver)
@@ -108,17 +111,21 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
       </div>
-      <HistorialIngresos />
-      <HistorialSalidas />
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
       {cargando ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
         : error ? <p className="text-sm text-red-600 py-10 text-center">Error: {error.message}</p>
         : (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <KpiCard icon={Boxes} label="Repuestos" value={nf(items.length)} sub={`${nf(nCrit)} críticos`} onClick={() => setFiltro('todos')} active={filtro === 'todos'} />
             <KpiCard icon={CheckCircle2} label="Con stock" value={nf(conStock)} tone="emerald" sub={`${nf(items.filter(f => f.critico && f.stock > 0).length)} críticos`} onClick={() => setFiltro('cubiertos')} active={filtro === 'cubiertos'} />
             <KpiCard icon={XCircle} label="Sin stock" value={nf(items.length - conStock)} tone="red" sub={`${nf(items.filter(f => f.critico && f.stock <= 0).length)} críticos`} onClick={() => setFiltro('faltan')} active={filtro === 'faltan'} />
+            <KpiCard icon={AlertTriangle} label="Bajo mínimo" value={nf(nBajo)} tone="amber" alert={nBajo > 0} sub={nBajo ? 'Reponer pronto' : 'Todo sobre el mínimo'} onClick={() => setFiltro('bajo')} active={filtro === 'bajo'} />
+          </div>
+          <PanelAlmacen items={items} onVerBajos={() => { setFiltro('bajo'); setVer(PAGINA) }} />
+          <div>
+            <HistorialIngresos />
+            <HistorialSalidas />
           </div>
           <div className={SURFACE}>
             <div className="flex flex-wrap items-center gap-3 p-3 border-b border-slate-200/80">
@@ -127,7 +134,7 @@ export default function Almacen() {
                 <Input aria-label="Buscar en almacén" value={q} onChange={e => { setQ(e.target.value); setVer(PAGINA) }} placeholder="Código, descripción o ubicación" className="pl-9 w-full" />
               </div>
               <div className="flex flex-wrap gap-1">
-                {[['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
+                {[['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['bajo', 'Bajo mínimo', nBajo], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
                   <button key={k} type="button" aria-pressed={filtro === k} onClick={() => { setFiltro(k); setVer(PAGINA) }}
                     className={`px-3 py-1.5 rounded-lg text-sm font-medium tabular-nums cursor-pointer transition-colors ${filtro === k ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
                     {txt} · {nf(n)}
@@ -137,10 +144,10 @@ export default function Almacen() {
               <Button onClick={() => setNuevo(true)}><Plus size={14} /> Agregar repuesto</Button>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px]">
+              <table className="w-full min-w-[940px]">
                 <thead className="bg-slate-50"><tr>
                   <Th col="codigo">Código</Th><Th col="descripcion">Descripción</Th><th className={TH}>Imagen</th>
-                  <Th col="ubicacion">Ubicación</Th><Th col="stock" className="text-right">Stock</Th><Th col="estado">Estado</Th>
+                  <Th col="ubicacion">Ubicación</Th><Th col="stock" className="text-right">Stock</Th><Th col="minimo" className="text-right">Mínimo</Th><Th col="estado">Estado</Th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibles.map(f => (
@@ -167,7 +174,8 @@ export default function Almacen() {
                       </td>
                       <td className={TD}><Ubicacion item={f} /></td>
                       <td className={`${TD} text-right tabular-nums`}><Editable item={f} campo="stock" valor={f.stock} texto={nf(f.stock)} /></td>
-                      <td className={TD}>{f.stock > 0 ? <StatusDot tone="emerald">Con stock</StatusDot> : <StatusDot tone="red">Sin stock</StatusDot>}</td>
+                      <td className={`${TD} text-right tabular-nums`}><Editable item={f} campo="stock_minimo" valor={f.minimo} texto={f.minimo > 0 ? nf(f.minimo) : <span className="text-slate-400">—</span>} /></td>
+                      <td className={TD}>{f.stock <= 0 ? <StatusDot tone="red">Sin stock</StatusDot> : bajo(f) ? <StatusDot tone="amber">Bajo mínimo</StatusDot> : <StatusDot tone="emerald">Con stock</StatusDot>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -198,7 +206,7 @@ export default function Almacen() {
 function Editable({ item, campo, valor, texto = valor }) {
   const editar = useEditarRepuesto()
   const [editando, setEditando] = useState(false)
-  const numero = campo === 'stock'
+  const numero = campo === 'stock' || campo === 'stock_minimo'
   if (editar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
   if (editando) {
     const confirmar = (v) => {
