@@ -536,19 +536,10 @@ function DesgasteNeu({ equipoId }) {
   const { data: filas = [], isLoading } = useNeuHistorial(equipoId)
   const [desdeId, setDesdeId] = useState('')
   const [hastaId, setHastaId] = useState('')
-  const [verRend, setVerRend] = useState(false)
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
 
   if (isLoading) return <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
   if (filas.length < 2) return <EmptyState icon={Gauge} title="Sin datos para comparar" text="Se necesitan al menos 2 mediciones registradas de este equipo" />
-
-  const botonRend = (
-    <button type="button" onClick={() => setVerRend(v => !v)}
-      className={`h-9 rounded-lg border px-3 text-sm font-medium cursor-pointer transition-colors ${verRend ? 'border-slate-200 text-slate-600 hover:bg-slate-50' : 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700'}`}>
-      {verRend ? '← Comparar fechas' : '⏱ Rendimiento'}
-    </button>
-  )
-  if (verRend) return <div className="space-y-3"><div className="flex">{botonRend}</div><RendimientoNeu filas={filas} fmt={fmt} /></div>
 
   const porId = (id) => filas.find(r => String(r.id) === String(id))
   let a = porId(desdeId) ?? filas[1]
@@ -576,7 +567,6 @@ function DesgasteNeu({ equipoId }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-48"><Select label="Desde" value={a.id} onChange={e => setDesdeId(e.target.value)}>{opciones}</Select></div>
         <div className="w-48"><Select label="Hasta" value={b.id} onChange={e => setHastaId(e.target.value)}>{opciones}</Select></div>
-        {botonRend}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
         {[['Días', dias], ['Horas trabajadas', horas ?? 'falta horómetro'], ['Desgaste máx.', max != null ? `${max} mm` : '—'], ['Desgaste prom.', prom != null ? `${prom} mm` : '—']].map(([t, v]) => (
@@ -613,6 +603,26 @@ function DesgasteNeu({ equipoId }) {
   )
 }
 
+// Pestaña Rendimiento: elegir equipo y ver cuánto dura cada neumático
+function RendimientoTab({ mediciones }) {
+  const [equipoId, setEquipoId] = useState('')
+  const id = equipoId || mediciones[0]?.equipo_id
+  const { data: filas = [], isLoading } = useNeuHistorial(id)
+  const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+  return (
+    <div className="space-y-4">
+      <div className="max-w-xs">
+        <Select label="Equipo" value={id ?? ''} onChange={e => setEquipoId(e.target.value)}>
+          {mediciones.map(m => <option key={m.equipo_id} value={m.equipo_id}>{m.equipo?.codigo} – {m.equipo?.nombre}</option>)}
+        </Select>
+      </div>
+      {isLoading ? <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
+        : filas.length === 0 ? <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
+        : <RendimientoNeu filas={filas} fmt={fmt} />}
+    </div>
+  )
+}
+
 // Cuánto dura cada neumático desde que se puso nuevo (proyección hasta la cocada de retiro)
 function RendimientoNeu({ filas, fmt }) {
   const n = v => v == null ? '—' : v.toLocaleString('es-PE')
@@ -626,13 +636,13 @@ function RendimientoNeu({ filas, fmt }) {
             <th className="px-2 py-2 text-center font-semibold">Cocada (mm)</th>
             <th className="px-2 py-2 text-right font-semibold">Trabajado</th>
             <th className="px-2 py-2 text-right font-semibold" title="Horas (o días) por cada mm de cocada">Rendimiento</th>
-            <th className="px-2 py-2 text-right font-semibold" title={`De ${NEU_PARAMS.nuevo} mm a ${NEU_PARAMS.retiro} mm`}>Vida estimada</th>
+            <th className="px-2 py-2 text-right font-semibold" title={`De nuevo (del. ${NEU_PARAMS.nuevo} / post. ${NEU_PARAMS.nuevoPost} mm) a ${NEU_PARAMS.retiro} mm`}>Vida estimada</th>
             <th className="px-3 py-2 text-right font-semibold" title={`Hasta llegar a ${NEU_PARAMS.retiro} mm`}>Le queda</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {POSICIONES.map(p => {
-            const r = rendimientoPos(filas, p.keyE, p.keyI)
+            const r = rendimientoPos(filas, p.keyE, p.keyI, p.num <= 2 ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost)
             if (!r) return <tr key={p.num}><td className="px-3 py-1.5 font-medium text-slate-800">{p.label}</td><td colSpan={6} className="px-2 py-1.5 text-slate-400">Sin mediciones</td></tr>
             const u = r.unidad
             return (
@@ -658,7 +668,7 @@ function RendimientoNeu({ filas, fmt }) {
       </table>
       <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
         Por neumático (lado más gastado). "Desde" es el último cambio detectado (la cocada subió ≥5 mm) o la primera medición.
-        Se usan horas si ambas mediciones tienen horómetro; si no, días. Vida estimada = de {NEU_PARAMS.nuevo} a {NEU_PARAMS.retiro} mm al ritmo actual.
+        Se usan horas si ambas mediciones tienen horómetro; si no, días. Vida estimada = de nuevo (delanteros {NEU_PARAMS.nuevo} mm, posteriores {NEU_PARAMS.nuevoPost} mm) a {NEU_PARAMS.retiro} mm al ritmo actual.
       </p>
     </div>
   )
@@ -716,6 +726,7 @@ export default function Neumaticos() {
           { val: 'alerta', label: 'En Alerta', count: alertaCnt },
           { val: 'pedidos', label: 'Pedidos', count: null },
           { val: 'historial', label: 'Historial', count: null },
+          { val: 'rendimiento', label: 'Rendimiento', count: null },
         ].map(t => (
           <button key={t.val} onClick={() => setFiltro(t.val)}
             className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px cursor-pointer ${
@@ -736,8 +747,9 @@ export default function Neumaticos() {
 
       {filtro === 'pedidos' && !isLoading && <PedidosNeu mediciones={mediciones} />}
       {filtro === 'historial' && !isLoading && <HistorialNeu mediciones={mediciones} />}
+      {filtro === 'rendimiento' && !isLoading && <RendimientoTab mediciones={mediciones} />}
 
-      {!['pedidos', 'historial'].includes(filtro) && !isLoading && lista.length === 0 && (
+      {!['pedidos', 'historial', 'rendimiento'].includes(filtro) && !isLoading && lista.length === 0 && (
         <div className={SURFACE}>
           <EmptyState icon={Gauge} title="No hay mediciones registradas"
             text="Ejecuta el SQL de seed en Supabase o agrega la primera medición"

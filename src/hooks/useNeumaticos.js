@@ -5,7 +5,8 @@ import { supabase } from '../lib/supabase'
 export const NEU_PARAMS = {
   retiro: 8,    // mm — retirar neumático
   alerta: 14,   // mm — alerta, próximo a vencer
-  nuevo: 33,    // mm — neumático nuevo
+  nuevo: 33,    // mm — neumático nuevo delantero (pendiente confirmar)
+  nuevoPost: 36, // mm — neumático nuevo posterior
 }
 
 // Clasifica una medida en mm
@@ -25,7 +26,7 @@ export function minCocada(externo, interno) {
 
 // Rendimiento de un neumático desde su último cambio.
 // shortcut: el cambio se detecta cuando la cocada sube ≥5 mm entre mediciones; si un día se registran cambios explícitos, usar esos.
-export function rendimientoPos(filas, keyE, keyI) {
+export function rendimientoPos(filas, keyE, keyI, nuevo = NEU_PARAMS.nuevo) {
   const serie = [...filas].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
     .map(r => ({ fecha: r.fecha, horometro: r.horometro, mm: minCocada(r[keyE], r[keyI]) }))
     .filter(x => x.mm != null)
@@ -40,7 +41,7 @@ export function rendimientoPos(filas, keyE, keyI) {
   const porMm = usado > 0 && uso > 0 ? uso / usado : null
   return {
     desde: a.fecha, cambio: ini > 0, mmRetiro: ini > 0 ? serie[ini - 1].mm : null, unaSola: ini === serie.length - 1, mmIni: a.mm, mmAct: b.mm, usado, dias, horas, unidad, porMm,
-    vida: porMm ? Math.round(porMm * (NEU_PARAMS.nuevo - NEU_PARAMS.retiro)) : null,
+    vida: porMm ? Math.round(porMm * (nuevo - NEU_PARAMS.retiro)) : null,
     queda: porMm ? Math.max(0, Math.round(porMm * (b.mm - NEU_PARAMS.retiro))) : null,
   }
 }
