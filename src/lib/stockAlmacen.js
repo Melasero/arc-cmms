@@ -93,12 +93,13 @@ export async function leerArchivo(file) {
       const { items } = await (await pdf.getPage(p)).getTextContent()
       paginas.push(items.filter(i => i.str.trim()).map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5] })))
     }
-    return filasDePaginas(paginas)
+    return { filas: filasDePaginas(paginas), texto: paginas.flat().map(i => i.str).join(' ') }
   }
   if (ext === 'xlsx') {
     const { default: readXlsx } = await import('read-excel-file/browser')
     const hojas = await readXlsx(file)
-    return filasDeTabla(Array.isArray(hojas[0]?.data) ? hojas[0].data : hojas)
+    const matriz = Array.isArray(hojas[0]?.data) ? hojas[0].data : hojas
+    return { filas: filasDeTabla(matriz), texto: matriz.flat().filter(v => v != null).join(' ') }
   }
   throw new Error('Formato no soportado: sube un PDF o un Excel (.xlsx)')
 }
@@ -138,4 +139,16 @@ export function planificar(filas, existentes, modo) {
     ? existentes.filter(e => !usados.has(e) && e.stock_gds !== 0).map(e => ({ ...e, stock_gds: 0, antes: e.stock_gds }))
     : []
   return { actualizar, nuevos, aCero }
+}
+
+// N° de guía (T001-7287) y fecha de emisión que traen las guías de remisión electrónicas
+export function datosGuia(texto) {
+  const guia = texto.match(/\b([A-Z]{1,2}\d{3})\s*-\s*(\d{1,8})\b/)
+  // el texto del PDF no siempre deja la fecha pegada a su etiqueta: si no, la primera fecha del documento (la de emisión)
+  const fecha = texto.match(/Fecha de Emisi[oó]n:?\s*(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})/i) ?? texto.match(/\b(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\b/)
+  const f = fecha?.[1]
+  return {
+    guia: guia ? `${guia[1]}-${guia[2]}` : '',
+    fecha: f?.includes('/') ? f.split('/').reverse().join('-') : (f ?? ''),
+  }
 }

@@ -6,6 +6,7 @@ import { Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { CargaStock } from '../components/almacen/CargaStock'
+import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
 import { useCriticos, useGdsDe, useImagenesRepuestos } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
@@ -37,6 +38,7 @@ export default function Almacen() {
         <Button variant="outline" disabled title="Pendiente de definir"><PackageMinus size={16} />Salidas</Button>
         <Button variant="outline" disabled title="Pendiente de definir"><ClipboardList size={16} />Por definir</Button>
       </div>
+      <HistorialIngresos />
       {crit.isLoading || gds.isLoading ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
         : crit.error || gds.error ? <p className="text-sm text-red-600 py-10 text-center">Error: {(crit.error || gds.error).message}</p>
         : (

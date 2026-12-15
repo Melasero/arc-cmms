@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
 import { normCodigo } from '../lib/repuestos'
-import { leerArchivo, planificar, claveAlterna } from '../lib/stockAlmacen'
+import { leerArchivo, planificar, claveAlterna, datosGuia } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
 
 const BUCKET = 'repuestos'
@@ -108,7 +108,7 @@ const COLS_GDS = 'franquicia,codigo,codigo_norm,descripcion,stock_gds'
 
 // Lee el archivo, busca en repuestos_gds los códigos que trae y arma el plan (sin escribir nada)
 export async function prepararCarga(file, modo) {
-  const filas = await leerArchivo(file)
+  const { filas, texto } = await leerArchivo(file)
   if (!filas.length) throw new Error('El archivo no tiene filas con código y cantidad')
   const claves = [...new Set(filas.flatMap(f => [normCodigo(f.codigo), claveAlterna(f)]).filter(Boolean))]
   const existentes = []
@@ -122,22 +122,57 @@ export async function prepararCarga(file, modo) {
     if (error) throw error
     for (const e of data) if (!existentes.some(x => x.franquicia === e.franquicia && x.codigo === e.codigo)) existentes.push(e)
   }
-  return { filas: filas.length, ...planificar(filas, existentes, modo) }
+  return { modo, archivo: file.name, filas: filas.length, ...(modo === 'ingreso' ? datosGuia(texto) : {}), ...planificar(filas, existentes, modo) }
+}
+
+// ¿La guía ya se cargó antes?
+export async function guiaCargada(guia) {
+  const { data, error } = await supabase.from('ingresos_almacen').select('created_at').eq('guia', guia.trim().toUpperCase()).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export function useIngresos() {
+  return useQuery({
+    queryKey: ['repuestos', 'ingresos'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('ingresos_almacen').select('*').order('created_at', { ascending: false }).limit(50)
+      if (error) throw error
+      return data
+    },
+  })
 }
 
 export function useAplicarCarga() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ actualizar, nuevos, aCero }) => {
-      const lim = ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ubicacion }) =>
-        ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ...(ubicacion ? { ubicacion } : {}) })
-      for (const grupo of [[...actualizar, ...aCero].map(lim), nuevos.map(lim)]) {
-        for (let i = 0; i < grupo.length; i += 500) {
-          const { error } = await supabase.from('repuestos_gds').upsert(grupo.slice(i, i + 500), { onConflict: 'franquicia,codigo' })
-          if (error) throw error
-        }
+    mutationFn: async ({ modo, guia, fecha, archivo, actualizar, nuevos, aCero }) => {
+      let ingresoId = null
+      if (modo === 'ingreso') {
+        // primero la guía: el unique de la tabla bloquea cargarla dos veces
+        const items = [...actualizar, ...nuevos].map(f => ({ codigo_norm: f.codigo_norm, codigo: f.codigo, descripcion: f.descripcion, cantidad: f.cantidad, antes: f.antes ?? 0, despues: f.stock_gds, nuevo: !('antes' in f) }))
+        const { data, error } = await supabase.from('ingresos_almacen')
+          .insert({ guia: guia.trim().toUpperCase(), fecha: fecha || null, archivo, items }).select('id').single()
+        if (error?.code === '23505') throw new Error(`La guía ${guia} ya fue cargada`)
+        if (error) throw error
+        ingresoId = data.id
+      }
+      try { await subirStock(actualizar, nuevos, aCero) } catch (e) {
+        if (ingresoId) await supabase.from('ingresos_almacen').delete().eq('id', ingresoId)
+        throw e
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
+}
+
+async function subirStock(actualizar, nuevos, aCero) {
+  const lim = ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ubicacion }) =>
+    ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ...(ubicacion ? { ubicacion } : {}) })
+  for (const grupo of [[...actualizar, ...aCero].map(lim), nuevos.map(lim)]) {
+    for (let i = 0; i < grupo.length; i += 500) {
+      const { error } = await supabase.from('repuestos_gds').upsert(grupo.slice(i, i + 500), { onConflict: 'franquicia,codigo' })
+      if (error) throw error
+    }
+  }
 }

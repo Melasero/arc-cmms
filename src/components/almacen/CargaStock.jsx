@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Upload } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { prepararCarga, useAplicarCarga } from '../../hooks/useRepuestos'
+import { prepararCarga, guiaCargada, useAplicarCarga } from '../../hooks/useRepuestos'
+import { Input } from '../ui/Input'
 
 export const MODOS = {
   reemplazo: { titulo: 'Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
@@ -14,6 +15,7 @@ export function CargaStock({ modo, onClose }) {
   const [plan, setPlan] = useState(null)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState('')
+  const [repetida, setRepetida] = useState(null)
   const aplicar = useAplicarCarga()
   const cfg = MODOS[modo]
 
@@ -22,8 +24,17 @@ export function CargaStock({ modo, onClose }) {
     e.target.value = ''
     if (!file) return
     setError(''); setPlan(null); setCargando(true)
-    try { setPlan(await prepararCarga(file, modo)) } catch (err) { setError(err.message) } finally { setCargando(false) }
+    try {
+      const p = await prepararCarga(file, modo)
+      setPlan(p)
+      setRepetida(p.guia ? await guiaCargada(p.guia) : null)
+    } catch (err) { setError(err.message) } finally { setCargando(false) }
   }
+  const cambiarGuia = async (guia) => {
+    setPlan(p => ({ ...p, guia }))
+    setRepetida(guia.trim() ? await guiaCargada(guia).catch(() => null) : null)
+  }
+  const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida)
   const confirmar = () => aplicar.mutate(plan, { onSuccess: onClose, onError: (err) => setError(err.message) })
   const filas = plan ? [...plan.actualizar, ...plan.nuevos] : []
 
@@ -38,6 +49,18 @@ export function CargaStock({ modo, onClose }) {
         {error && <p className="text-sm text-red-600">{error}</p>}
         {plan && (
           <>
+            {modo === 'ingreso' && (
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-xs text-slate-500 flex flex-col gap-1">N° de guía
+                  <Input value={plan.guia} onChange={e => cambiarGuia(e.target.value)} placeholder="T001-7287" className="font-mono w-40" />
+                </label>
+                <label className="text-xs text-slate-500 flex flex-col gap-1">Fecha
+                  <Input type="date" value={plan.fecha} onChange={e => setPlan(p => ({ ...p, fecha: e.target.value }))} className="w-40" />
+                </label>
+                {repetida && <p className="text-sm text-red-600 pb-2">Esta guía ya se cargó el {new Date(repetida.created_at).toLocaleDateString('es-PE')}. No se suma de nuevo.</p>}
+                {!plan.guia?.trim() && <p className="text-sm text-amber-600 pb-2">Escribe el N° de guía para poder aplicar.</p>}
+              </div>
+            )}
             <p className="text-sm text-slate-700 tabular-nums">
               {nf(plan.filas)} filas leídas · <b>{nf(plan.actualizar.length)}</b> existentes · <b>{nf(plan.nuevos.length)}</b> nuevos
               {plan.aCero.length > 0 && <> · <b className="text-red-600">{nf(plan.aCero.length)}</b> pasan a 0</>}
@@ -64,7 +87,7 @@ export function CargaStock({ modo, onClose }) {
             {filas.length > 200 && <p className="text-xs text-slate-500">Mostrando 200 de {nf(filas.length)} filas; se aplican todas.</p>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={onClose}>Cancelar</Button>
-              <Button onClick={confirmar} disabled={aplicar.isPending}>{aplicar.isPending ? 'Aplicando…' : 'Aplicar'}</Button>
+              <Button onClick={confirmar} disabled={aplicar.isPending || falta}>{aplicar.isPending ? 'Aplicando…' : 'Aplicar'}</Button>
             </div>
           </>
         )}
