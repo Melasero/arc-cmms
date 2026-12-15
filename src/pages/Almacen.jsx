@@ -8,6 +8,8 @@ import { Button } from '../components/ui/Button'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { NuevoRepuesto } from '../components/almacen/NuevoRepuesto'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
+import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
+import { ValeSalida } from '../components/almacen/ValeSalida'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
@@ -100,8 +102,10 @@ export default function Almacen() {
       <div className="flex flex-wrap gap-2 mb-4">
         <Button variant="outline" onClick={() => setCarga('reemplazo')}><Upload size={16} />Stock de Almacén</Button>
         <Button variant="outline" onClick={() => setCarga('ingreso')}><PackagePlus size={16} />Ingresos</Button>
-        <Button variant="outline" disabled title="Pendiente de definir"><PackageMinus size={16} />Salidas</Button>      </div>
+        <Button variant="outline" onClick={() => setCarga('salida')} disabled={cargando}><PackageMinus size={16} />Salidas</Button>
+      </div>
       <HistorialIngresos />
+      <HistorialSalidas />
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
       {cargando ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
         : error ? <p className="text-sm text-red-600 py-10 text-center">Error: {error.message}</p>
@@ -172,7 +176,9 @@ export default function Almacen() {
           )}
         </div>
       )}
-      {(carga === 'reemplazo' || carga === 'ingreso') && <CargaStock modo={carga} onClose={() => setCarga(null)} />}      <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
+      {(carga === 'reemplazo' || carga === 'ingreso') && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
+      <ValeSalida open={carga === 'salida'} onClose={() => setCarga(null)} items={items} />
+      <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>
       <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto" size="md">

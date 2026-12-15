@@ -4,6 +4,7 @@ import { fetchAll } from './useKpis'
 import { normCodigo } from '../lib/repuestos'
 import { leerArchivo, juntar, planificar, claveAlterna, claveCodigo, datosGuia } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
+import { textoAlias } from '../lib/salidas'
 
 const BUCKET = 'repuestos'
 const MAX_IMG = 500 * 1024
@@ -272,6 +273,94 @@ async function subirStock(actualizar, nuevos, aCero) {
       if (error) throw error
     }
   }
+}
+
+// ── Salidas (vales) ──────────────────────────────────────────────────
+export function useSalidas() {
+  return useQuery({
+    queryKey: ['repuestos', 'salidas'],
+    queryFn: () => fetchAll(() => supabase.from('salidas_almacen').select('*').order('created_at', { ascending: false })),
+  })
+}
+
+export function useAliasRepuestos() {
+  return useQuery({
+    queryKey: ['repuestos', 'alias'],
+    queryFn: async () => Object.fromEntries((await fetchAll(() => supabase.from('alias_repuestos').select('*'))).map(a => [a.texto, a.codigo_norm])),
+    staleTime: 30 * 60 * 1000,
+  })
+}
+
+// Fila de almacén con más stock por código (la misma que muestra la tabla)
+async function filasAlmacen(normas) {
+  const mejor = new Map()
+  for (let i = 0; i < normas.length; i += LOTE) {
+    const { data, error } = await supabase.from('repuestos_gds').select('franquicia,codigo,codigo_norm,stock_gds')
+      .eq('en_almacen', true).in('codigo_norm', normas.slice(i, i + LOTE))
+    if (error) throw error
+    for (const r of data) if (!mejor.has(r.codigo_norm) || r.stock_gds > mejor.get(r.codigo_norm).stock_gds) mejor.set(r.codigo_norm, r)
+  }
+  return mejor
+}
+
+const ponerStock = async (r, stock) => {
+  const { error } = await supabase.from('repuestos_gds').update({ stock_gds: stock }).eq('franquicia', r.franquicia).eq('codigo', r.codigo)
+  if (error) throw error
+}
+
+// Resta (despachado − devuelto) del stock; si no alcanza queda en 0 (solo se avisa en pantalla).
+// filas: [{ codigo, descripcion, solicitado, despachado, devuelto, um, equipo, mecanico, texto }]
+export function useGuardarSalida() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ vale, fecha, unidad, requerimiento, filas }) => {
+      const normas = [...new Set(filas.map(f => normCodigo(f.codigo)).filter(Boolean))]
+      const alm = await filasAlmacen(normas)
+      const stock = new Map([...alm].map(([k, r]) => [k, r.stock_gds ?? 0]))
+      const n = (v) => Number(v) || 0
+      const items = filas.map(f => {
+        const pn = normCodigo(f.codigo)
+        const antes = alm.has(pn) ? stock.get(pn) : null
+        const despues = antes == null ? null : Math.max(0, antes - (n(f.despachado) - n(f.devuelto)))
+        if (antes != null) stock.set(pn, despues)
+        return { codigo_norm: pn || null, codigo: f.codigo || null, descripcion: f.descripcion, solicitado: n(f.solicitado), despachado: n(f.despachado), devuelto: n(f.devuelto), um: f.um, equipo: f.equipo || null, mecanico: f.mecanico || null, antes, despues }
+      })
+      const { data, error } = await supabase.from('salidas_almacen')
+        .insert({ vale: vale.trim().toUpperCase(), fecha: fecha || null, unidad: unidad || null, requerimiento: requerimiento || null, items }).select('id').single()
+      if (error?.code === '23505') throw new Error(`El vale ${vale} ya fue registrado`)
+      if (error) throw error
+      const hechos = []
+      try {
+        for (const [pn, r] of alm) if (stock.get(pn) !== r.stock_gds) { await ponerStock(r, stock.get(pn)); hechos.push(r) }
+      } catch (e) {
+        for (const r of hechos) await ponerStock(r, r.stock_gds).catch(() => {})
+        await supabase.from('salidas_almacen').delete().eq('id', data.id)
+        throw e
+      }
+      // guardar el vale = el usuario confirmó qué código es cada texto leído de la foto
+      const alias = filas.filter(f => f.texto && normCodigo(f.codigo)).map(f => ({ texto: textoAlias(f.texto), codigo_norm: normCodigo(f.codigo) }))
+      const unicos = [...new Map(alias.filter(a => a.texto).map(a => [a.texto, a])).values()]
+      if (unicos.length) await supabase.from('alias_repuestos').upsert(unicos)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
+// Devuelve al stock lo que restó el vale y lo deja tachado en el histórico
+export function useAnularSalida() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (salida) => {
+      const delta = new Map()
+      for (const i of salida.items) if (i.codigo_norm && i.antes != null) delta.set(i.codigo_norm, (delta.get(i.codigo_norm) ?? 0) + (i.antes - i.despues))
+      const { data: marcado, error } = await supabase.from('salidas_almacen').update({ anulado: true }).eq('id', salida.id).eq('anulado', false).select('id')
+      if (error) throw error
+      if (!marcado.length) throw new Error('El vale ya estaba anulado')
+      const alm = await filasAlmacen([...delta.keys()])
+      for (const [pn, r] of alm) if (delta.get(pn)) await ponerStock(r, Math.max(0, (r.stock_gds ?? 0) + delta.get(pn)))
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
 }
 
 // cambios: [{ codigo_norm, ubicacion }] — sirve para el archivo y para la edición manual de una fila
