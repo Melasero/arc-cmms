@@ -126,16 +126,18 @@ export function claveAlterna(f) { const t = normCodigo(String(f.descripcion ?? '
 // modo 'reemplazo': stock = cantidad del archivo y lo que no está en el archivo pasa a 0
 // modo 'ingreso': stock actual + cantidad
 // existentes: filas de repuestos_gds { franquicia, codigo, codigo_norm, descripcion, stock_gds }
-export function planificar(filas, existentes, modo) {
+// alias: codigo_norm de un duplicado ya unido → codigo_norm del repuesto correcto
+export function planificar(filas, existentes, modo, alias = new Map()) {
   const porNorm = new Map()
   for (const e of existentes) {
     const prev = porNorm.get(e.codigo_norm)
     if (!prev || e.stock_gds > prev.stock_gds) porNorm.set(e.codigo_norm, e)
   }
+  const buscar = (k) => k ? porNorm.get(alias.get(k) ?? k) : undefined
   const porFila = new Map(), nuevosPorNorm = new Map()
   for (const f of filas) {
     // sin código: la descripción normalizada (así la cinta aislante de la 2ª guía suma a la de la 1ª, no la pisa)
-    const e = porNorm.get(normCodigo(f.codigo) || '\0') ?? porNorm.get(claveAlterna(f) || '\0') ?? porNorm.get(claveCodigo(f))
+    const e = buscar(normCodigo(f.codigo)) ?? buscar(claveAlterna(f)) ?? buscar(claveCodigo(f))
     if (e) {
       // dos filas del archivo pueden caer en el mismo repuesto: se juntan (un upsert no admite la misma clave dos veces)
       const prev = porFila.get(e)

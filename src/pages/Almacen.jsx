@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -13,6 +13,7 @@ import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
 import { Solped } from '../components/almacen/Solped'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
+import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
@@ -46,6 +47,7 @@ export default function Almacen() {
   const [ampliada, setAmpliada] = useState(null)
   const [carga, setCarga] = useState(null)
   const [nuevo, setNuevo] = useState(false)
+  const [unirDe, setUnirDe] = useState(null)
   const [orden, setOrden] = useState(null) // { col, dir: 1 | -1 }
   const ordenarPor = (col) => { setOrden(o => o?.col === col ? (o.dir === 1 ? { col, dir: -1 } : null) : { col, dir: 1 }); setVer(PAGINA) }
   const Th = ({ col, children, className = '' }) => {
@@ -152,7 +154,16 @@ export default function Almacen() {
                 <tbody className="divide-y divide-slate-100">
                   {visibles.map(f => (
                     <tr key={f.key} className="hover:bg-slate-50">
-                      <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}><Editable item={f} campo="codigo" valor={f.codigo} /></td>
+                      <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}>
+                        <Editable item={f} campo="codigo" valor={f.codigo} />
+                        {/* los críticos no se unen: su lista se enlaza por este código */}
+                        {f.fila && !f.critico && (
+                          <button type="button" onClick={() => setUnirDe(f)} title="Unir con otro repuesto (duplicado)" aria-label={`Unir ${f.codigo} con otro repuesto`}
+                            className="p-1 rounded text-slate-300 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer">
+                            <Merge size={13} aria-hidden />
+                          </button>
+                        )}
+                      </td>
                       <td className={TD}>
                         <Editable item={f} campo="descripcion" valor={f.descripcion} />
                         <MarcaCritico item={f} />
@@ -197,6 +208,9 @@ export default function Almacen() {
       </Modal>
       <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto" size="md">
         {nuevo && <NuevoRepuesto onClose={() => setNuevo(false)} />}
+      </Modal>
+      <Modal open={!!unirDe} onClose={() => setUnirDe(null)} title={unirDe ? `Unir ${unirDe.codigo} con…` : ''} size="md">
+        {unirDe && <UnirRepuesto dup={unirDe} items={items} onClose={() => setUnirDe(null)} />}
       </Modal>
     </div>
   )

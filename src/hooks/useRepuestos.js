@@ -98,6 +98,40 @@ export function useEditarRepuesto() {
   })
 }
 
+// "Unir con…": el duplicado (ej. CINTAAISLANTENEGRO que creó una guía sin código) pasa su stock, imagen,
+// ubicación y mínimo al repuesto correcto, sale del almacén y deja alias_de para que las próximas guías sumen al correcto.
+export function useUnirRepuesto() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ dup, destino }) => {
+      const leer = async ({ franquicia, codigo }) => {
+        const { data, error } = await supabase.from('repuestos_gds').select('franquicia,codigo,codigo_norm,stock_gds,stock_minimo,ubicacion,imagen')
+          .eq('franquicia', franquicia).eq('codigo', codigo).single()
+        if (error) throw error
+        return data
+      }
+      const [d, t] = await Promise.all([leer(dup.fila), leer(destino.fila)])
+      if (d.codigo_norm === t.codigo_norm) throw new Error('Es el mismo repuesto')
+      const enT = (cambio) => supabase.from('repuestos_gds').update(cambio).eq('franquicia', t.franquicia).eq('codigo', t.codigo)
+      const { error } = await enT({
+        stock_gds: (t.stock_gds ?? 0) + (d.stock_gds ?? 0),
+        imagen: t.imagen ?? d.imagen, ubicacion: t.ubicacion ?? d.ubicacion, stock_minimo: t.stock_minimo ?? d.stock_minimo,
+      })
+      if (error) throw error
+      const { error: e2 } = await supabase.from('repuestos_gds').update({ stock_gds: 0, en_almacen: false, alias_de: t.codigo_norm }).eq('codigo_norm', d.codigo_norm)
+      if (e2) {
+        // sin esto el stock del duplicado quedaría contado dos veces
+        await enT({ stock_gds: t.stock_gds, imagen: t.imagen, ubicacion: t.ubicacion, stock_minimo: t.stock_minimo })
+        throw e2
+      }
+      // los que ya apuntaban al duplicado pasan a apuntar al correcto (sin cadenas de alias)
+      const { error: e3 } = await supabase.from('repuestos_gds').update({ alias_de: t.codigo_norm }).eq('alias_de', d.codigo_norm)
+      if (e3) throw e3
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
 // Marcar / quitar crítico desde la tabla. Al quitarlo, su foto pasa al repuesto del almacén para no perderla.
 export function useMarcarCritico() {
   const qc = useQueryClient()
@@ -186,7 +220,7 @@ export function useImagenesRepuestos(rutas) {
 }
 
 const LOTE = 100
-const COLS_GDS = 'franquicia,codigo,codigo_norm,descripcion,stock_gds'
+const COLS_GDS = 'franquicia,codigo,codigo_norm,descripcion,stock_gds,alias_de'
 
 // Lee el archivo, busca en repuestos_gds los códigos que trae y arma el plan (sin escribir nada)
 export async function prepararCarga(file, modo) {
@@ -205,7 +239,15 @@ export async function prepararCarga(file, modo) {
     if (error) throw error
     for (const e of data) if (!existentes.some(x => x.franquicia === e.franquicia && x.codigo === e.codigo)) existentes.push(e)
   }
-  return { modo, archivo: file.name, filas: filas.length, ...(modo === 'ingreso' ? datosGuia(texto) : {}), ...planificar(filas, existentes, modo) }
+  // duplicados ya unidos ("Unir con…"): sus claves cuentan como el repuesto correcto
+  const alias = new Map(existentes.filter(e => e.alias_de).map(e => [e.codigo_norm, e.alias_de]))
+  const faltan = [...new Set(alias.values())].filter(n => !existentes.some(e => e.codigo_norm === n))
+  if (faltan.length) {
+    const { data, error } = await supabase.from('repuestos_gds').select(COLS_GDS).in('codigo_norm', faltan)
+    if (error) throw error
+    existentes.push(...data)
+  }
+  return { modo, archivo: file.name, filas: filas.length, ...(modo === 'ingreso' ? datosGuia(texto) : {}), ...planificar(filas, existentes.filter(e => !e.alias_de), modo, alias) }
 }
 
 // ¿La guía ya se cargó antes?
