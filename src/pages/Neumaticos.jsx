@@ -150,6 +150,11 @@ function EquipoNeu({ row, onSelect }) {
   const finiteVals = mins.filter(v => v != null)
   const minVal = finiteVals.length > 0 ? Math.min(...finiteVals) : null
   const fechaStr = row.fecha ? new Date(row.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—'
+  // Solo cálculo en pantalla: no guarda medición
+  const [calcFecha, setCalcFecha] = useState(row.equipo?.fecha_horometro?.slice(0, 10) || new Date().toISOString().slice(0, 10))
+  const [calcHoro, setCalcHoro] = useState(row.equipo?.horas_uso ?? '')
+  const dias = row.fecha && calcFecha ? Math.round((new Date(calcFecha) - new Date(row.fecha)) / 864e5) : null
+  const horas = row.horometro != null && calcHoro !== '' ? Number(calcHoro) - Number(row.horometro) : null
 
   const borderCol = retiro > 0 ? 'border-l-red-500' : alerta > 0 ? 'border-l-amber-500' : 'border-l-emerald-400'
 
@@ -166,7 +171,19 @@ function EquipoNeu({ row, onSelect }) {
             <span className="font-bold font-mono text-slate-900">{row.equipo?.codigo}</span>
             <span className="text-xs text-slate-500 truncate">{row.equipo?.nombre}</span>
           </div>
-          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">Medición: {fechaStr}</div>
+          <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            Medición: {fechaStr} · {row.horometro != null ? `${row.horometro} h` : 'sin horómetro'}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs" onClick={e => e.stopPropagation()}>
+            <span className="text-slate-500">Al:</span>
+            <input type="date" aria-label="Fecha de cálculo" value={calcFecha} onChange={e => setCalcFecha(e.target.value)}
+              className="rounded border border-slate-200 px-1.5 py-0.5 tabular-nums" />
+            <input type="number" aria-label="Horómetro de cálculo" placeholder="Horómetro" value={calcHoro} onChange={e => setCalcHoro(e.target.value)}
+              className="w-24 rounded border border-slate-200 px-1.5 py-0.5 tabular-nums" />
+            <span className="font-semibold text-slate-700 tabular-nums">
+              {dias != null ? `${dias} días` : '—'} · {horas != null ? `${horas.toLocaleString('es-PE')} h trabajadas` : 'h: falta horómetro de medición'}
+            </span>
+          </div>
         </div>
         <div className="flex gap-1.5">
           {retiro > 0 && (
@@ -472,7 +489,7 @@ export default function Neumaticos() {
   const [showForm, setShowForm] = useState(false)
   const [filtro, setFiltro] = useState('todos')
   const [detalle, setDetalle] = useState(null)
-  const [modo3D,  setModo3D]  = useState(true)
+  const [modo3D,  setModo3D]  = useState(false)
 
   const posMin = (m) => POSICIONES.map(p => minCocada(m[p.keyE], m[p.keyI]))
 
