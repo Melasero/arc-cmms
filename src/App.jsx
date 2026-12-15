@@ -13,6 +13,7 @@ import Monoxido from './pages/Monoxido'
 import Frenos from './pages/Frenos'
 import RevisionesTecnicas from './pages/RevisionesTecnicas'
 import Campo from './pages/Campo'
+import Observaciones from './pages/Observaciones'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 1000 * 60 * 2, retry: 1 } },
@@ -35,7 +36,7 @@ export default function App() {
             <Route path="monoxido" element={<Monoxido />} />
             <Route path="frenos" element={<Frenos />} />
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
-            <Route path="observaciones" element={<Navigate to="/backlogs" replace />} />
+            <Route path="observaciones" element={<Observaciones />} />
             <Route path="reportes" element={<Reportes />} />
             <Route path="disponibilidad" element={<Navigate to="/" replace />} />
             <Route path="repuestos" element={<Navigate to="/backlogs" replace />} />
