@@ -38,7 +38,7 @@ export function useEquiposSelect() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('equipos')
-        .select('id, nombre, codigo')
+        .select('id, nombre, codigo, tipo')
         .order('codigo')
       if (error) throw error
       return data

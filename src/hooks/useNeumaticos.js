@@ -53,7 +53,7 @@ export function useNeuCocada() {
       // Última medición por equipo
       const { data, error } = await supabase
         .from('neu_cocada')
-        .select(`*, equipo:equipos(id,codigo,nombre,placa,linea,horas_uso,fecha_horometro)`)
+        .select(`*, equipo:equipos(id,codigo,nombre,tipo,placa,linea,horas_uso,fecha_horometro)`)
         .order('fecha', { ascending: false })
       if (error) throw error
       // Keep only the latest entry per equipo

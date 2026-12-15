@@ -23,6 +23,14 @@ const POSICIONES = [
   { num: 10, keyE: 'p10e', keyI: 'p10i', label: 'P10', desc: 'E3 Copiloto Ext' },
 ]
 
+// Equipos de llanta simple: usan P1..Pn de a dos por eje (izq, der)
+const N_NEU = { motoniveladora: 6, minicargador: 4 }
+const posDe = (tipo) => {
+  const n = N_NEU[tipo?.toLowerCase().replace(/\s/g, '')]
+  if (!n) return POSICIONES
+  return POSICIONES.slice(0, n).map((p, k) => ({ ...p, desc: `${k < 2 ? 'Del.' : n === 4 ? 'Post.' : `E${Math.floor(k / 2) + 1}`} ${k % 2 ? 'Der' : 'Izq'}` }))
+}
+
 function statusCls(mm) {
   const s = cocadaStatus(mm)
   if (s === 'retiro') return { bg: 'bg-red-100 border-red-300 text-red-700', icon: <XCircle size={10} /> }
@@ -98,6 +106,46 @@ function TruckLayout({ row }) {
     </div>
   )
 
+  const leyenda = (
+    <div className="flex gap-3 pt-1 border-t border-slate-200 justify-center">
+      <span className="text-[11px] text-slate-500">I = Interior · E = Exterior</span>
+      <span className="text-[11px] text-red-500">■ Retiro &lt;{NEU_PARAMS.retiro}mm</span>
+      <span className="text-[11px] text-amber-500">■ Alerta &lt;{NEU_PARAMS.alerta}mm</span>
+      <span className="text-[11px] text-emerald-600">■ OK</span>
+    </div>
+  )
+
+  // Motoniveladora / minicargador: una llanta por lado en cada eje
+  const pos = posDe(row.equipo?.tipo)
+  if (pos.length < 10) {
+    const ejes = []
+    for (let k = 0; k < pos.length; k += 2) ejes.push([pos[k].num, pos[k + 1].num])
+    return (
+      <div className="bg-slate-50 rounded-xl p-4 space-y-2">
+        {ejes.map(([izq, der], idx) => (
+          <div key={izq} className="space-y-2">
+            {idx === 1 && (
+              <div className="bg-slate-200 rounded-lg h-8 flex items-center justify-center">
+                <span className="text-xs text-slate-500 font-semibold tracking-wider uppercase">{row.equipo?.tipo}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between">
+              <FrontTire num={izq} />
+              <div className="flex-1 flex flex-col items-center mx-3">
+                <span className="text-[11px] text-slate-500 font-medium tracking-wide uppercase">
+                  {idx === 0 ? 'Eje delantero' : ejes.length === 2 ? 'Eje posterior' : `Eje ${idx + 1}`}
+                </span>
+                <div className="w-full h-px bg-slate-300 mt-1" />
+              </div>
+              <FrontTire num={der} />
+            </div>
+          </div>
+        ))}
+        {leyenda}
+      </div>
+    )
+  }
+
   // Tándem 6×4: por eje [chofer ext, chofer int, copiloto int, copiloto ext]
   const rearAxles = [[3,4,5,6],[7,8,9,10]]
 
@@ -131,20 +179,15 @@ function TruckLayout({ row }) {
         </div>
       ))}
 
-      {/* Leyenda */}
-      <div className="flex gap-3 pt-1 border-t border-slate-200 justify-center">
-        <span className="text-[11px] text-slate-500">I = Interior · E = Exterior</span>
-        <span className="text-[11px] text-red-500">■ Retiro &lt;{NEU_PARAMS.retiro}mm</span>
-        <span className="text-[11px] text-amber-500">■ Alerta &lt;{NEU_PARAMS.alerta}mm</span>
-        <span className="text-[11px] text-emerald-600">■ OK</span>
-      </div>
+      {leyenda}
     </div>
   )
 }
 
 // Resumen por equipo
 function EquipoNeu({ row, onSelect }) {
-  const mins = POSICIONES.map(p => minCocada(row[p.keyE], row[p.keyI]))
+  const pos = posDe(row.equipo?.tipo)
+  const mins = pos.map(p => minCocada(row[p.keyE], row[p.keyI]))
   const retiro = mins.filter(v => v != null && v <= NEU_PARAMS.retiro).length
   const alerta = mins.filter(v => v != null && v > NEU_PARAMS.retiro && v <= NEU_PARAMS.alerta).length
   const finiteVals = mins.filter(v => v != null)
@@ -204,9 +247,9 @@ function EquipoNeu({ row, onSelect }) {
         </div>
       </div>
 
-      {/* 10 ruedas — valor mínimo por posición */}
+      {/* Ruedas del equipo — valor mínimo por posición */}
       <div className="flex flex-wrap gap-1.5">
-        {POSICIONES.map(p => <Rueda key={p.keyE} pos={p} row={row} />)}
+        {pos.map(p => <Rueda key={p.keyE} pos={p} row={row} />)}
       </div>
 
       <div className="mt-2 text-[12px] text-slate-500">
@@ -270,7 +313,7 @@ function MedicionForm({ onClose, equipoId = '', medicion = null }) {
       <div>
         <div className="text-xs font-semibold text-slate-700 mb-2 uppercase tracking-wide">Cocada por posición (mm)</div>
         <div className="grid grid-cols-5 gap-2">
-          {POSICIONES.map(p => (
+          {posDe(equipos.find(eq => String(eq.id) === String(form.equipo_id))?.tipo).map(p => (
             <div key={p.keyE} className="space-y-1">
               <label className="text-[12px] text-slate-500 block">
                 {p.label} <span className="text-slate-500">({p.desc})</span>
@@ -431,6 +474,7 @@ function PedidosNeu({ mediciones }) {
 function HistorialNeu({ mediciones, fijo }) {
   const [equipoId, setEquipoId] = useState('')
   const id = fijo || equipoId || mediciones[0]?.equipo_id
+  const pos = posDe(mediciones.find(m => String(m.equipo_id) === String(id))?.equipo?.tipo)
   const { data: filas = [], isLoading } = useNeuHistorial(id)
   const editar = useEditarMedicionNeu()
   const [edit, setEdit] = useState(null) // { id, valor }
@@ -442,7 +486,7 @@ function HistorialNeu({ mediciones, fijo }) {
   }
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
   const minFila = (r) => {
-    const v = POSICIONES.map(p => minCocada(r[p.keyE], r[p.keyI])).filter(x => x != null)
+    const v = pos.map(p => minCocada(r[p.keyE], r[p.keyI])).filter(x => x != null)
     return v.length ? Math.min(...v) : null
   }
 
@@ -466,7 +510,7 @@ function HistorialNeu({ mediciones, fijo }) {
               <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-3 py-2 text-left font-semibold">Fecha</th>
                 <th className="px-3 py-2 text-right font-semibold">Horómetro</th>
-                {POSICIONES.map(p => <th key={p.num} className="px-1 py-2 text-center font-semibold" title={p.desc}>{p.label}</th>)}
+                {pos.map(p => <th key={p.num} className="px-1 py-2 text-center font-semibold" title={p.desc}>{p.label}</th>)}
                 <th className="px-3 py-2 text-right font-semibold">Mín</th>
                 <th className="px-3 py-2 text-right font-semibold" title="Cambio del mínimo respecto a la medición anterior">Cambio</th>
                 <th className="px-2 py-2"><span className="sr-only">Editar</span></th>
@@ -499,7 +543,7 @@ function HistorialNeu({ mediciones, fijo }) {
                         </span>
                       )}
                     </td>
-                    {POSICIONES.map(p => {
+                    {pos.map(p => {
                       const v = minCocada(r[p.keyE], r[p.keyI])
                       return (
                         <td key={p.num} className="px-1 py-1.5 text-center">
@@ -535,7 +579,8 @@ function HistorialNeu({ mediciones, fijo }) {
 }
 
 // ── Desgaste entre dos mediciones registradas ──────────────────────────────
-function DesgasteNeu({ equipoId }) {
+function DesgasteNeu({ equipoId, tipo }) {
+  const pos = posDe(tipo)
   const { data: filas = [], isLoading } = useNeuHistorial(equipoId)
   const [desdeId, setDesdeId] = useState('')
   const [hastaId, setHastaId] = useState('')
@@ -551,7 +596,7 @@ function DesgasteNeu({ equipoId }) {
   const dias = Math.round((new Date(b.fecha) - new Date(a.fecha)) / 864e5)
   const horas = a.horometro != null && b.horometro != null ? b.horometro - a.horometro : null
   const delta = (k) => a[k] != null && b[k] != null ? Math.round((a[k] - b[k]) * 10) / 10 : null
-  const deltas = POSICIONES.flatMap(p => [delta(p.keyE), delta(p.keyI)]).filter(v => v != null)
+  const deltas = pos.flatMap(p => [delta(p.keyE), delta(p.keyI)]).filter(v => v != null)
   const max = deltas.length ? Math.max(...deltas) : null
   const prom = deltas.length ? Math.round(deltas.reduce((s, v) => s + v, 0) / deltas.length * 10) / 10 : null
   const opciones = filas.map(r => <option key={r.id} value={r.id}>{fmt(r.fecha)}{r.horometro != null ? ` · ${r.horometro} h` : ''}</option>)
@@ -589,7 +634,7 @@ function DesgasteNeu({ equipoId }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {POSICIONES.map(p => (
+            {pos.map(p => (
               <tr key={p.num}>
                 <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
                 {celda(p.keyE)}
@@ -621,14 +666,14 @@ function RendimientoTab({ mediciones }) {
       </div>
       {isLoading ? <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
         : filas.length === 0 ? <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
-        : <RendimientoNeu filas={filas} fmt={fmt} />}
+        : <RendimientoNeu filas={filas} fmt={fmt} pos={posDe(mediciones.find(m => String(m.equipo_id) === String(id))?.equipo?.tipo)} />}
       {id && <HistorialNeu mediciones={mediciones} fijo={id} />}
     </div>
   )
 }
 
 // Cuánto dura cada neumático desde que se puso nuevo (proyección hasta la cocada de retiro)
-function RendimientoNeu({ filas, fmt }) {
+function RendimientoNeu({ filas, fmt, pos }) {
   const n = v => v == null ? '—' : v.toLocaleString('es-PE')
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -645,7 +690,7 @@ function RendimientoNeu({ filas, fmt }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {POSICIONES.map(p => {
+          {pos.map(p => {
             const r = rendimientoPos(filas, p.keyE, p.keyI, p.num <= 2 ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost)
             if (!r) return <tr key={p.num}><td className="px-3 py-1.5 font-medium text-slate-800">{p.label}</td><td colSpan={6} className="px-2 py-1.5 text-slate-400">Sin mediciones</td></tr>
             const u = r.unidad
@@ -778,7 +823,7 @@ export default function Neumaticos() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
               <div className="flex rounded-lg border border-slate-200 bg-white overflow-hidden">
-                {[['3d', '🧊 Vista 3D'], ['2d', '📋 Vista 2D'], ['desgaste', '📉 Desgaste']].map(([v, t], i) => (
+                {[['3d', '🧊 Vista 3D'], ['2d', '📋 Vista 2D'], ['desgaste', '📉 Desgaste']].filter(([v]) => v !== '3d' || posDe(detalle.equipo?.tipo).length === 10).map(([v, t], i) => (
                   <button key={v} onClick={() => setVista(v)}
                     className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${i ? 'border-l border-slate-200' : ''} ${vista === v ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
                     {t}
@@ -786,12 +831,12 @@ export default function Neumaticos() {
                 ))}
               </div>
             </div>
-            {vista === '3d'
+            {vista === '3d' && posDe(detalle.equipo?.tipo).length === 10
               ? <Suspense fallback={<div className="flex h-[480px] items-center justify-center text-slate-400 text-sm">Cargando visor 3D…</div>}>
                   <Visor3D row={detalle} onRegistrar={() => { setShowForm(detalle.equipo_id ?? detalle.equipo?.id ?? true); setDetalle(null) }} />
                 </Suspense>
               : vista === 'desgaste'
-                ? <DesgasteNeu equipoId={detalle.equipo_id ?? detalle.equipo?.id} />
+                ? <DesgasteNeu equipoId={detalle.equipo_id ?? detalle.equipo?.id} tipo={detalle.equipo?.tipo} />
                 : <TruckLayout row={detalle} />
             }
           </div>
