@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Plus, Trash2, Printer, Search, PencilLine } from 'lucide-react'
+import { Plus, Trash2, Printer, Search, PencilLine, Save, FileDown } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { Input, Select } from '../ui/Input'
@@ -25,7 +25,7 @@ const LOGO = `<svg viewBox="0 0 560 130" style="width:100%;max-height:78px" xmln
   <text x="196" y="122" font-family="Arial,Helvetica,sans-serif" font-size="50" fill="#1f5fa8">Rent a Car</text></svg>`
 
 // Hoja impresa: réplica del Excel "SOLICITUD DE PEDIDO" de logística (con letras de columna y números de fila)
-export function htmlSolped(h, filas) {
+export function htmlSolped(h, filas, imprimir = true) {
   const C = (txt, cls = '', span = '') => `<td class="${cls}" ${span}>${txt}</td>`
   const n = () => '<td class="rn"></td>' // celda invisible: mantiene el alto de filas vacías (firma)
   const items = [...filas, filaVacia()] // siempre queda una fila numerada en blanco, como el formato
@@ -35,7 +35,7 @@ export function htmlSolped(h, filas) {
   @page{size:A4 landscape;margin:10mm}
   body{font-family:Calibri,Arial,sans-serif;margin:0;color:#000}
   table{border-collapse:collapse;table-layout:fixed;width:100%}
-  td{border:1px solid #000;font-size:10px;padding:1px 4px;height:15px;overflow:hidden;white-space:nowrap}
+  td{border:1px solid #000;font-size:10px;padding:1px 4px;height:15px;overflow:hidden;white-space:nowrap;line-height:1.2;vertical-align:middle}
   .rn{border:none;padding:0}
   .c{text-align:center}.b{font-weight:bold}.g{background:#d9d9d9;font-weight:bold;text-align:center}
   .az{background:#9bc2e6;font-weight:bold;text-align:center}
@@ -65,7 +65,26 @@ export function htmlSolped(h, filas) {
   <tr>${n(pie + 3)}${C('', '', 'colspan="4" rowspan="4"')}${C('', '', 'colspan="3" rowspan="4"')}${C('', '', 'rowspan="4"')}</tr>
   <tr>${n(pie + 4)}</tr><tr>${n(pie + 5)}</tr><tr>${n(pie + 6)}</tr>
   <tr>${n(pie + 7)}${C('Firma y Sello', 'c b', 'colspan="4"')}${C('Firma y Sello', 'c b', 'colspan="3"')}${C('')}</tr>
-  </table><script>window.onload = () => window.print()</script></body></html>`
+  </table>${imprimir ? '<script>window.onload = () => window.print()</script>' : ''}</body></html>`
+}
+
+// Descarga la SOLPED como archivo PDF (A4 horizontal), dibujando la misma hoja en un iframe oculto
+async function descargarPdf(h, filas) {
+  const [{ jsPDF }, { toJpeg }] = await Promise.all([import('jspdf'), import('html-to-image')])
+  const fr = document.createElement('iframe')
+  fr.style.cssText = 'position:fixed;left:-10000px;top:0;width:1123px;height:794px;border:0'
+  document.body.appendChild(fr)
+  try {
+    fr.contentDocument.open(); fr.contentDocument.write(htmlSolped(h, filas, false)); fr.contentDocument.close()
+    await new Promise((r) => setTimeout(r, 300))
+    const body = fr.contentDocument.body
+    const w = body.scrollWidth, alto = body.scrollHeight
+    const img = await toJpeg(body, { quality: 0.9, pixelRatio: 2, backgroundColor: '#fff', width: w, height: alto })
+    const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+    const W = 297 - 20, H = Math.min(210 - 20, (alto * W) / w)
+    pdf.addImage(img, 'JPEG', 10, 10, (w * H) / alto, H)
+    pdf.save(`SOLPED ${h.numero}.pdf`)
+  } finally { fr.remove() }
 }
 
 // Abre el formato en una ventana nueva y lanza la impresión. false = el navegador bloqueó la ventana.
@@ -96,12 +115,29 @@ export function Solped({ onClose, items }) {
   }
   const validas = filas.filter((f) => f.descripcion.trim())
 
-  const imprimir = () => {
-    if (!h.numero.trim()) return alert('Pon el N° de la solicitud de pedido.')
-    if (!validas.length) return alert('Agrega al menos un repuesto con descripción.')
-    if (!abrirImpresion(h, validas)) return
-    guardar.mutate({ cabecera: h, filas: validas }, { onError: (e) => alert('Se imprimió, pero no se pudo guardar en el histórico: ' + e.message) })
+  const [aviso, setAviso] = useState('')
+  const valido = () => {
+    if (!h.numero.trim()) { alert('Pon el N° de la solicitud de pedido.'); return false }
+    if (!validas.length) { alert('Agrega al menos un repuesto con descripción.'); return false }
+    return true
+  }
+  // Imprimir y PDF también guardan: lo que se emite queda siempre en el histórico
+  const alHistorico = (msgOk) => {
+    guardar.mutate({ cabecera: h, filas: validas }, {
+      onSuccess: () => msgOk && setAviso(msgOk),
+      onError: (e) => alert('No se pudo guardar en el histórico: ' + e.message),
+    })
     try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
+  }
+  const guardarSolo = () => { if (valido()) alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`) }
+  const imprimir = () => { if (valido() && abrirImpresion(h, validas)) alHistorico() }
+  const [haciendoPdf, setHaciendoPdf] = useState(false)
+  const pdf = async () => {
+    if (!valido()) return
+    setHaciendoPdf(true)
+    try { await descargarPdf(h, validas); alHistorico(`PDF descargado y SOLPED N° ${h.numero} guardada en el histórico.`) }
+    catch (e) { alert('No se pudo generar el PDF: ' + e.message) }
+    finally { setHaciendoPdf(false) }
   }
 
   return (
@@ -147,9 +183,14 @@ export function Solped({ onClose, items }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-3">
         <Button variant="outline" size="sm" onClick={() => setFilas((xs) => [...xs, filaVacia()])}><Plus size={14} />Agregar fila</Button>
-        <span className="text-xs text-slate-500">Se guarda en el histórico al imprimir; no cambia el stock.</span>
-        <Button className="ml-auto" onClick={imprimir}><Printer size={16} />Imprimir SOLPED</Button>
+        <span className="text-xs text-slate-500">No cambia el stock.</span>
+        <span className="ml-auto flex flex-wrap gap-2">
+          <Button variant="outline" onClick={guardarSolo} disabled={guardar.isPending}><Save size={16} />Guardar</Button>
+          <Button variant="outline" onClick={pdf} disabled={haciendoPdf}><FileDown size={16} />{haciendoPdf ? 'Generando PDF…' : 'Guardar PDF'}</Button>
+          <Button onClick={imprimir}><Printer size={16} />Imprimir</Button>
+        </span>
       </div>
+      {aviso && <p role="status" className="mt-2 text-sm text-emerald-700">{aviso}</p>}
       <HistorialSolped onCargar={(x) => { setH(x.cabecera); setFilas(x.filas.map((f) => ({ ...filaVacia(), ...f }))) }} />
     </Modal>
   )
