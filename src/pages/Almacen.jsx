@@ -16,6 +16,7 @@ import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
+import { similares } from '../lib/stockAlmacen'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const PAGINA = 60
@@ -82,9 +83,10 @@ export default function Almacen() {
   const nCrit = items.filter(f => f.critico).length
   const bajo = (f) => f.minimo > 0 && f.stock <= f.minimo
   const nBajo = items.filter(bajo).length
+  const sim = useMemo(() => similares(items), [items])
   const t = q.trim().toLowerCase()
   const cod = normCodigo(t).toLowerCase()
-  const vista = items
+  const vista = (filtro === 'similares' ? sim : items)
     .filter(f => filtro === 'bajo' ? bajo(f) : filtro === 'faltan' ? f.stock <= 0 : filtro === 'cubiertos' ? f.stock > 0 : filtro === 'criticos' ? f.critico : true)
     .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t) || f.ubicacion?.toLowerCase().includes(t))
   if (orden) vista.sort(comparar(orden.col, orden.dir))
@@ -136,9 +138,10 @@ export default function Almacen() {
                 <Input aria-label="Buscar en almacén" value={q} onChange={e => { setQ(e.target.value); setVer(PAGINA) }} placeholder="Código, descripción o ubicación" className="pl-9 w-full" />
               </div>
               <div className="flex flex-wrap gap-1">
-                {[['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['bajo', 'Bajo mínimo', nBajo], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
+                {[['similares', 'Similares', sim.length], ['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['bajo', 'Bajo mínimo', nBajo], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
                   <button key={k} type="button" aria-pressed={filtro === k} onClick={() => { setFiltro(k); setVer(PAGINA) }}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-medium tabular-nums cursor-pointer transition-colors ${filtro === k ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    title={k === 'similares' ? 'Posibles duplicados para unir: creados desde una guía sin código + los que se parecen' : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-medium tabular-nums cursor-pointer transition-colors ${filtro === k ? 'bg-slate-900 text-white' : k === 'similares' ? 'bg-amber-100 text-amber-800 hover:bg-amber-200' : 'text-slate-600 hover:bg-slate-100'}`}>
                     {txt} · {nf(n)}
                   </button>
                 ))}

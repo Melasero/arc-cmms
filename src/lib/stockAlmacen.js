@@ -168,3 +168,23 @@ export function datosGuia(texto) {
     fecha: f?.includes('/') ? f.split('/').reverse().join('-') : (f ?? ''),
   }
 }
+
+// "Similares": repuestos con código inventado desde la descripción (creados por una guía sin código),
+// seguidos de los que comparten ≥2 palabras (≥60% de la descripción más corta) → candidatos a "Unir con…".
+// shortcut: comparación por palabras, no detecta sinónimos ni abreviaturas; mejorar si quedan duplicados sin listar.
+const palabras = (s) => new Set(String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3))
+export function similares(items) {
+  const conFila = items.filter(f => f.fila).map(f => ({ f, w: palabras(f.descripcion) }))
+  const out = new Map()
+  for (const s of conFila) {
+    if (normCodigo(s.f.codigo).toUpperCase() !== normCodigo(s.f.descripcion).toUpperCase()) continue
+    const pares = conFila.filter(o => o.f.key !== s.f.key && (() => {
+      const comun = [...s.w].filter(w => o.w.has(w)).length
+      return comun >= 2 && comun >= 0.6 * Math.min(s.w.size, o.w.size)
+    })())
+    if (!pares.length) continue
+    out.set(s.f.key, s.f)
+    for (const o of pares) out.set(o.f.key, o.f)
+  }
+  return [...out.values()]
+}
