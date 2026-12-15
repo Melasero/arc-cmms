@@ -1,0 +1,147 @@
+import { useMemo, useState } from 'react'
+import { Plus, Trash2, Printer } from 'lucide-react'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { Input, Select } from '../ui/Input'
+import { useEquiposSelect } from '../../hooks/useOrdenes'
+import { normCodigo } from '../../lib/repuestos'
+
+const hoy = () => new Date().toLocaleDateString('sv-SE')
+const fmt = (d) => d.split('-').reverse().join('/')
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const IN = 'w-full border border-slate-200/80 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 tabular-nums'
+const TH = 'px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500'
+const filaVacia = () => ({ categoria: '', parte: '', descripcion: '', cantidad: '', um: 'UND', marca: '', atencion: 'URGENTE' })
+const KEY = 'arc-solped'
+const leerPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {} } catch { return {} } }
+
+// Logo American Rent a Car redibujado en vector para que imprima nítido
+const LOGO = `<svg viewBox="0 0 560 130" style="width:100%;max-height:78px" xmlns="http://www.w3.org/2000/svg">
+  <rect x="5" y="5" width="40" height="40" fill="#fff" stroke="#c9c9c9"/><polygon points="5,5 45,5 5,45" fill="#e3242b"/>
+  <rect x="85" y="5" width="40" height="40" fill="#2f6db5"/><rect x="45" y="45" width="40" height="40" fill="#1d4f94"/>
+  <rect x="5" y="85" width="40" height="40" fill="#2f6db5"/><rect x="85" y="85" width="40" height="40" fill="#2f6db5"/>
+  <text x="150" y="68" font-family="Arial,Helvetica,sans-serif" font-size="74" fill="#e3242b">American</text>
+  <text x="196" y="122" font-family="Arial,Helvetica,sans-serif" font-size="50" fill="#1f5fa8">Rent a Car</text></svg>`
+
+// Hoja impresa: réplica del Excel "SOLICITUD DE PEDIDO" de logística (con letras de columna y números de fila)
+export function htmlSolped(h, filas) {
+  const C = (txt, cls = '', span = '') => `<td class="${cls}" ${span}>${txt}</td>`
+  const n = (k) => `<td class="rn">${k}</td>`
+  const items = [...filas, filaVacia()] // siempre queda una fila numerada en blanco, como el formato
+  const pie = 12 + items.length
+  const filasItems = items.map((f, i) => `<tr class="it">${n(12 + i)}${C(i + 1, 'c')}${C(esc(f.categoria), 'c')}${C(esc(f.parte), 'c')}${C(esc(f.descripcion))}${C(esc(f.cantidad), 'c')}${C(f.descripcion ? esc(f.um) : '', 'c')}${C(esc(f.marca), 'c')}${f.descripcion ? C(esc(f.atencion), f.atencion === 'URGENTE' ? 'urg' : 'c b') : C('')}</tr>`).join('')
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>SOLPED ${esc(h.numero)}</title><style>
+  @page{size:A4 landscape;margin:10mm}
+  body{font-family:Calibri,Arial,sans-serif;margin:0;color:#000}
+  table{border-collapse:collapse;table-layout:fixed;width:100%}
+  td{border:1px solid #000;font-size:10px;padding:1px 4px;height:15px;overflow:hidden;white-space:nowrap}
+  .rn,.cl{background:#f2f2f2;color:#444;text-align:center;border-color:#9e9e9e}
+  .c{text-align:center}.b{font-weight:bold}.g{background:#d9d9d9;font-weight:bold;text-align:center}
+  .az{background:#9bc2e6;font-weight:bold;text-align:center}
+  .urg{background:#ff0000;color:#fff;font-weight:bold;text-align:center}
+  .logo{text-align:center;vertical-align:middle;padding:4px 10px}
+  .tit{font-size:21px;font-weight:bold;text-align:center}
+  .hd td{height:44px;font-weight:bold;text-align:center;white-space:normal}
+  .grande{font-size:18px;font-weight:bold;text-align:center}
+  @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+  </style></head><body><table>
+  <colgroup>${[40, 47, 330, 106, 647, 120, 158, 362, 195].map((w) => `<col style="width:${(w / 20.05).toFixed(2)}%">`).join('')}</colgroup>
+  <tr><td class="cl"></td>${['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((l) => `<td class="cl">${l}</td>`).join('')}</tr>
+  <tr>${n(1)}<td class="logo" colspan="3" rowspan="5">${LOGO}</td>${C('', '', 'colspan="5"')}</tr>
+  <tr>${n(2)}${C('REGISTRO LOGISTICA - ARC - 2025', 'c', 'colspan="5" style="background:#d9d9d9"')}</tr>
+  <tr>${n(3)}${C(`SOLICITUD DE PEDIDO ${esc(h.numero)} REG-LOGC-${h.fecha.slice(0, 4)}`, 'tit', 'colspan="4" rowspan="3"')}${C('<b>Versión:</b> 003', 'c')}</tr>
+  <tr>${n(4)}${C('<b>Pág.</b> 1 de 1', 'c')}</tr>
+  <tr>${n(5)}${C('REV-DIC25-OP', 'c b')}</tr>
+  <tr>${n(6)}${C('SOLICITANTE', 'g', 'colspan="2" rowspan="2"')}${C(esc(h.solicitante), 'c b', 'colspan="3" rowspan="2"')}${C('FECHA', 'g', 'rowspan="2"')}${C('UNIDAD OPERATIVA', 'g', 'rowspan="2"')}${C('REGISTRO', 'g', 'rowspan="2"')}</tr>
+  <tr>${n(7)}</tr>
+  <tr>${n(8)}${C('AREA', 'g', 'colspan="2" rowspan="2"')}${C(esc(h.area), 'c b', 'colspan="3" rowspan="2"')}${C(fmt(h.fecha), 'c b', 'rowspan="2" style="font-size:13px"')}${C(esc(h.unidad), 'grande', 'rowspan="2"')}${C(esc(h.registro), 'c b', 'rowspan="2"')}</tr>
+  <tr>${n(9)}</tr>
+  <tr>${n(10)}${C(fmt(h.fecha), 'az', 'colspan="8"')}</tr>
+  <tr class="hd">${n(11)}${C('N°')}${C('CATEGORIA DE PEDIDO')}${C('N.PARTE')}${C('DESCRIPCION')}${C('CANTD. SOLIC.')}${C('UNIDAD MEDIDA')}${C('MARCA')}${C('TIPO DE ATENCION')}</tr>
+  ${filasItems}
+  <tr>${n(pie)}${C('', '', 'colspan="6"')}${C('', '', 'colspan="2"')}</tr>
+  <tr>${n(pie + 1)}${C('SOLICITANTE', 'az', 'colspan="4"')}${C('', 'az', 'colspan="3"')}${C('', 'az')}</tr>
+  <tr>${n(pie + 2)}${C('V°B° LOGISTICA - UNIDAD OPERATIVA', 'c b', 'colspan="4"')}${C('V°B° JEFE DE AREA', 'c b', 'colspan="3"')}${C('')}</tr>
+  <tr>${n(pie + 3)}${C('', '', 'colspan="4" rowspan="4"')}${C('', '', 'colspan="3" rowspan="4"')}${C('', '', 'rowspan="4"')}</tr>
+  <tr>${n(pie + 4)}</tr><tr>${n(pie + 5)}</tr><tr>${n(pie + 6)}</tr>
+  <tr>${n(pie + 7)}${C('Firma y Sello', 'c b', 'colspan="4"')}${C('Firma y Sello', 'c b', 'colspan="3"')}${C('')}</tr>
+  </table><script>window.onload = () => window.print()</script></body></html>`
+}
+
+// SOLPED: solo genera el formato oficial para imprimir; no toca stock ni guarda nada en la base
+export function Solped({ onClose, items }) {
+  const prefs = leerPrefs()
+  const [h, setH] = useState({
+    numero: prefs.numero ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
+    area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG',
+  })
+  const [filas, setFilas] = useState([filaVacia()])
+  const equipos = useEquiposSelect().data ?? []
+  const porNorm = useMemo(() => new Map(items.map((i) => [i.codigo_norm, i])), [items])
+  const setHdr = (k) => (e) => setH((x) => ({ ...x, [k]: e.target.value }))
+  const setF = (i, patch) => setFilas((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  const alParte = (i, v) => {
+    const it = porNorm.get(normCodigo(v))
+    setF(i, it ? { parte: it.codigo_norm, descripcion: `${it.codigo_norm} - ${it.descripcion}` } : { parte: v })
+  }
+  const validas = filas.filter((f) => f.descripcion.trim())
+
+  const imprimir = () => {
+    if (!h.numero.trim()) return alert('Pon el N° de la solicitud de pedido.')
+    if (!validas.length) return alert('Agrega al menos un repuesto con descripción.')
+    const w = window.open('', '_blank', 'width=1200,height=800')
+    if (!w) return alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.')
+    w.document.write(htmlSolped(h, validas))
+    w.document.close()
+    try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Solicitud de pedido (SOLPED)" size="xl">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
+        <Input label="N° de solicitud *" value={h.numero} onChange={setHdr('numero')} placeholder="368" />
+        <div className="md:col-span-2"><Input label="Solicitante" value={h.solicitante} onChange={setHdr('solicitante')} placeholder="ABEL ROQUE" /></div>
+        <Input label="Área" value={h.area} onChange={setHdr('area')} />
+        <Input label="Fecha" type="date" value={h.fecha} onChange={(e) => e.target.value && setHdr('fecha')(e)} />
+        <Input label="Unidad operativa" value={h.unidad} onChange={setHdr('unidad')} />
+      </div>
+      <datalist id="solped-partes">{items.map((i) => <option key={i.key} value={i.codigo_norm}>{i.descripcion}</option>)}</datalist>
+      <datalist id="solped-equipos">{equipos.map((e) => <option key={e.id} value={e.codigo}>{e.nombre}</option>)}</datalist>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[1000px] text-sm">
+          <thead className="bg-slate-50"><tr>
+            <th className={TH}>N°</th><th className={TH}>Categoría (equipo)</th><th className={TH}>N. Parte</th><th className={TH}>Descripción</th>
+            <th className={TH}>Cant.</th><th className={TH}>U.M.</th><th className={TH}>Marca</th><th className={TH}>Atención</th><th />
+          </tr></thead>
+          <tbody>
+            {filas.map((f, i) => (
+              <tr key={i}>
+                <td className="px-2 text-slate-400">{i + 1}</td>
+                <td className="px-1 py-1.5 w-32"><input list="solped-equipos" value={f.categoria} onChange={(e) => setF(i, { categoria: e.target.value.toUpperCase() })} placeholder="ARC-6" aria-label={`Categoría fila ${i + 1}`} className={IN} /></td>
+                <td className="px-1 py-1.5 w-32"><input list="solped-partes" value={f.parte} onChange={(e) => alParte(i, e.target.value)} placeholder="Buscar…" aria-label={`N. parte fila ${i + 1}`} className={`${IN} font-mono`} /></td>
+                <td className="px-1 py-1.5"><input value={f.descripcion} onChange={(e) => setF(i, { descripcion: e.target.value.toUpperCase() })} aria-label={`Descripción fila ${i + 1}`} className={IN} /></td>
+                <td className="px-1 py-1.5 w-20"><input type="number" min="0" value={f.cantidad} onChange={(e) => setF(i, { cantidad: e.target.value })} aria-label={`Cantidad fila ${i + 1}`} className={IN} /></td>
+                <td className="px-1 py-1.5 w-20"><input value={f.um} onChange={(e) => setF(i, { um: e.target.value.toUpperCase() })} aria-label={`Unidad fila ${i + 1}`} className={IN} /></td>
+                <td className="px-1 py-1.5 w-28"><input value={f.marca} onChange={(e) => setF(i, { marca: e.target.value.toUpperCase() })} aria-label={`Marca fila ${i + 1}`} className={IN} /></td>
+                <td className="px-1 py-1.5 w-32">
+                  <Select value={f.atencion} onChange={(e) => setF(i, { atencion: e.target.value })} aria-label={`Tipo de atención fila ${i + 1}`}>
+                    <option>URGENTE</option><option>NORMAL</option>
+                  </Select>
+                </td>
+                <td className="px-1">
+                  <button type="button" onClick={() => setFilas((xs) => (xs.length > 1 ? xs.filter((_, j) => j !== i) : [filaVacia()]))} title="Quitar fila"
+                    className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 size={15} aria-label="Quitar fila" /></button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mt-3">
+        <Button variant="outline" size="sm" onClick={() => setFilas((xs) => [...xs, filaVacia()])}><Plus size={14} />Agregar fila</Button>
+        <span className="text-xs text-slate-500">Solo genera el formato para imprimir; no cambia el stock.</span>
+        <Button className="ml-auto" onClick={imprimir}><Printer size={16} />Imprimir SOLPED</Button>
+      </div>
+    </Modal>
+  )
+}
