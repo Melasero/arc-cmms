@@ -5,7 +5,7 @@ import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
 import {
   usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM, useEditarPM,
-  pmTipo, calcNextPM,
+  pmTipo, calcNextPM, pmVis,
 } from '../hooks/useMantenimiento'
 
 const PM_STYLE = {
@@ -52,7 +52,7 @@ function HorasStatus({ horasRest, horas }) {
 }
 
 // Stepper: nodos unidos por una línea; el paso actual lleva anillo del color de urgencia
-function CicloPM({ pmDone, nextNum, nivel }) {
+function CicloPM({ pmDone, nextNum, nivel, base }) {
   const start = Math.max(1, nextNum - 2)
   const items = Array.from({ length: 5 }, (_, i) => start + i)
   const ring = NIVELES[nivel ?? 'ok'].ring
@@ -70,9 +70,9 @@ function CicloPM({ pmDone, nextNum, nivel }) {
           : 'bg-white text-slate-500 border-slate-300'
         return (
           <span key={n}
-            title={`PM#${n} — ${tipo}${done ? ' ✓' : isNext ? ' ← próximo' : ''}`}
+            title={`PM#${pmVis(n, base)} — ${tipo}${done ? ' ✓' : isNext ? ' ← próximo' : ''}`}
             className={`relative z-10 inline-flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full border text-[11px] leading-none font-bold ${cls}`}>
-            <span className="text-[10px] font-medium opacity-80">#{n}</span>
+            <span className="text-[10px] font-medium opacity-80">#{pmVis(n, base)}</span>
             <span>{done ? '✓' : tipo}</span>
           </span>
         )
@@ -182,7 +182,7 @@ function fechaEstimada(horasRest, base) {
   return { prom: f(HORAS_DIA.prom), desde: f(HORAS_DIA.max), hasta: f(HORAS_DIA.min) }
 }
 
-function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onClose }) {
+function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, base, onClose }) {
   const [horometro, setHorometro] = useState(String(nextHoras ?? currentHoras ?? ''))
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10))
   const registrar = useRegistrarPM()
@@ -195,7 +195,7 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onCl
   }
 
   return (
-    <Modal open onClose={onClose} title={`Ejecutar PM#${nextNum} — ${tipo}`}>
+    <Modal open onClose={onClose} title={`Ejecutar PM#${pmVis(nextNum, base)} — ${tipo}`}>
       <div className="flex flex-col gap-5">
         <div className="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
           <div>
@@ -204,7 +204,7 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onCl
           </div>
           <div className="ml-auto">
             <PmBadge tipo={tipo} />
-            <p className="text-[12px] text-slate-500 text-right mt-0.5">PM #{nextNum}</p>
+            <p className="text-[12px] text-slate-500 text-right mt-0.5">PM #{pmVis(nextNum, base)}</p>
           </div>
         </div>
 
@@ -250,7 +250,7 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, onCl
 }
 
 // Modal historial de PMs por equipo
-function ModalHistorial({ equipo, pmDone, onClose }) {
+function ModalHistorial({ equipo, pmDone, base, onClose }) {
   const { data: historial = [], isLoading } = useHistorialPM(equipo.id)
   const editar = useEditarPM()
   const [edit, setEdit] = useState(null) // { id, horometro, fecha }
@@ -263,7 +263,7 @@ function ModalHistorial({ equipo, pmDone, onClose }) {
   return (
     <Modal open onClose={onClose} title={`Historial PM — ${equipo.codigo}`}>
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-slate-500">{equipo.nombre} · {pmDone} PM{pmDone !== 1 ? 's' : ''} ejecutado{pmDone !== 1 ? 's' : ''}</p>
+        <p className="text-sm text-slate-500">{equipo.nombre} · {historial.length} PM{historial.length !== 1 ? 's' : ''} ejecutado{historial.length !== 1 ? 's' : ''}</p>
 
         {isLoading && <p className="text-center py-8 text-slate-500 text-sm">Cargando…</p>}
 
@@ -294,7 +294,7 @@ function ModalHistorial({ equipo, pmDone, onClose }) {
                   const enEdicion = edit?.id === h.id
                   return (
                     <tr key={h.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                      <td className="px-3 py-2.5 text-center font-mono text-xs text-slate-500">#{pmN}</td>
+                      <td className="px-3 py-2.5 text-center font-mono text-xs text-slate-500">#{pmN === '?' ? pmN : pmVis(pmN, base)}</td>
                       <td className="px-3 py-2.5">
                         <PmBadge tipo={tipo} />
                       </td>
@@ -325,7 +325,7 @@ function ModalHistorial({ equipo, pmDone, onClose }) {
                           </td>
                           <td className="px-3 py-2.5 text-slate-600 tabular-nums">{fecha}</td>
                           <td className="px-2 py-2.5 text-center">
-                            <button type="button" aria-label={`Editar PM#${pmN}`}
+                            <button type="button" aria-label={`Editar PM#${pmN === '?' ? pmN : pmVis(pmN, base)}`}
                               onClick={() => setEdit({ id: h.id, horometro: h.horometro_cierre ?? '', fecha: h.fecha_cierre?.slice(0, 10) ?? '' })}
                               className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-sky-600 cursor-pointer"><Pencil size={14} /></button>
                           </td>
@@ -377,7 +377,7 @@ function MenuAcciones({ onHistorial }) {
 }
 
 // Corregir ciclo: mueve el "último PM" adelante/atrás para que el siguiente sea el correcto
-function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
+function ModalCorregirCiclo({ equipo, pmDone, base, onClose }) {
   const [n, setN] = useState(pmDone)
   const corregir = useCorregirCicloPM()
   const btn = 'w-10 h-10 rounded-lg border border-slate-300 text-lg font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer'
@@ -389,9 +389,9 @@ function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
           <button className={btn} disabled={n <= 0} onClick={() => setN(n - 1)} aria-label="Retroceder un PM">‹</button>
           <div className="text-center min-w-48">
             <p className="text-xs text-slate-500">Último ejecutado</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{n} <PmBadge tipo={pmTipo(n)} /></> : '—'}</p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{pmVis(n, base)} <PmBadge tipo={pmTipo(n)} /></> : '—'}</p>
             <p className="text-xs text-slate-500 mt-2">Siguiente</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{n + 1} <PmBadge tipo={pmTipo(n + 1)} /></p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{pmVis(n + 1, base)} <PmBadge tipo={pmTipo(n + 1)} /></p>
           </div>
           <button className={btn} onClick={() => setN(n + 1)} aria-label="Avanzar un PM">›</button>
         </div>
@@ -408,7 +408,7 @@ function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
   )
 }
 
-function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
+function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
   const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
@@ -429,11 +429,11 @@ function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
       </td>
       {/* Último PM ejecutado */}
       <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
-        {corrigiendo && <ModalCorregirCiclo equipo={equipo} pmDone={pmDone} onClose={() => setCorrigiendo(false)} />}
+        {corrigiendo && <ModalCorregirCiclo equipo={equipo} pmDone={pmDone} base={base} onClose={() => setCorrigiendo(false)} />}
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="font-mono font-bold text-slate-900 text-sm">PM#{pmDone}</span>
+              <span className="font-mono font-bold text-slate-900 text-sm">PM#{pmVis(pmDone, base)}</span>
               <PmBadge tipo={pmTipo(pmDone)} />
               <button onClick={() => setCorrigiendo(true)} title="Corregir ciclo si el equipo está desfasado" aria-label={`Corregir ciclo PM de ${equipo.codigo}`}
                 className="p-1 rounded text-slate-400 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"><Pencil size={13} /></button>
@@ -453,14 +453,14 @@ function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} base={base} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-center gap-1">
           <button
             onClick={() => onRegistrar(equipo, nextNum, tipo, nextHoras)}
-            title={`Registrar PM#${nextNum} como ejecutado`}
+            title={`Registrar PM#${pmVis(nextNum, base)} como ejecutado`}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${nivel === 'critico'
               ? 'bg-red-600 text-white border-red-600 hover:bg-red-700'
               : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600'}`}>
@@ -491,7 +491,7 @@ function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
   )
 }
 
-function TablaLinea({ equipos, pmCounts, linea, filtro, busqueda }) {
+function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   const [modalRegistrar, setModalRegistrar] = useState(null) // { equipo, nextNum, tipo }
   const [modalHistorial, setModalHistorial] = useState(null) // { equipo, pmDone }
 
@@ -558,6 +558,7 @@ function TablaLinea({ equipos, pmCounts, linea, filtro, busqueda }) {
                 key={e.id}
                 equipo={e}
                 pmDone={done(e)}
+                base={pmBase[e.id]}
                 onHistorial={(eq, done) => setModalHistorial({ equipo: eq, pmDone: done })}
                 onRegistrar={(eq, nextNum, tipo, nextHoras) => setModalRegistrar({ equipo: eq, nextNum, tipo, nextHoras })}
               />
@@ -589,6 +590,7 @@ function TablaLinea({ equipos, pmCounts, linea, filtro, busqueda }) {
           tipo={modalRegistrar.tipo}
           currentHoras={modalRegistrar.equipo.horas_uso}
           nextHoras={modalRegistrar.nextHoras}
+          base={pmBase[modalRegistrar.equipo.id]}
           onClose={() => setModalRegistrar(null)}
         />
       )}
@@ -596,6 +598,7 @@ function TablaLinea({ equipos, pmCounts, linea, filtro, busqueda }) {
         <ModalHistorial
           equipo={modalHistorial.equipo}
           pmDone={modalHistorial.pmDone}
+          base={pmBase[modalHistorial.equipo.id]}
           onClose={() => setModalHistorial(null)}
         />
       )}
@@ -613,7 +616,7 @@ export default function Mantenimiento() {
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
   const [busqueda, setBusqueda] = useState('')
   const [soloOp, setSoloOp] = useState(true)
-  const { equipos: todos, pmCounts, isLoading, error } = usePlanPM()
+  const { equipos: todos, pmCounts, pmBase, isLoading, error } = usePlanPM()
   const equipos = soloOp ? todos.filter(e => e.estado === 'operativo') : todos
 
   const blancaCount = equipos.filter(e => e.linea === 'blanca').length
@@ -682,7 +685,7 @@ export default function Mantenimiento() {
       {error && <p className="text-red-600 text-sm">{error.message}</p>}
 
       {!isLoading && !error && (
-        <TablaLinea equipos={equipos} pmCounts={pmCounts} linea={linea} filtro={filtro} busqueda={busqueda} />
+        <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} linea={linea} filtro={filtro} busqueda={busqueda} />
       )}
     </div>
   )

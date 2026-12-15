@@ -5,7 +5,7 @@ import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, pmVis, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
@@ -109,7 +109,7 @@ function FormHorometro({ e, onOk }) {
   )
 }
 
-function FormPM({ e, pmDone, onOk }) {
+function FormPM({ e, pmDone, base, onOk }) {
   const reg = useRegistrarPM()
   const { nextHoras, nextNum, tipo } = calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, pmDone)
   const [horas, setHoras] = useState(String(nextHoras))
@@ -119,12 +119,12 @@ function FormPM({ e, pmDone, onOk }) {
     const h = parseFloat(horas)
     if (isNaN(h) || h < 0) return
     await reg.mutateAsync({ equipoId: e.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: e.horas_uso })
-    onOk(`PM#${nextNum} (${tipo}) registrado`)
+    onOk(`PM#${pmVis(nextNum, base)} (${tipo}) registrado`)
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <div className="rounded-xl bg-emerald-50 px-4 py-3">
-        <p className="text-2xl font-bold text-emerald-800">PM#{nextNum} · {tipo}</p>
+        <p className="text-2xl font-bold text-emerald-800">PM#{pmVis(nextNum, base)} · {tipo}</p>
         <p className="text-sm text-emerald-700 tabular-nums">Programado a las {num(nextHoras)} h · actual {num(e.horas_uso)} h</p>
       </div>
       <Campo_ label="Horómetro al ejecutar (h)">
@@ -696,7 +696,7 @@ export default function Campo() {
   const [ok, setOk] = useState('')
   const [nombre, setNombre] = useState(leerNombre)
 
-  const { equipos, pmCounts, isLoading, error } = usePlanPM()
+  const { equipos, pmCounts, pmBase, isLoading, error } = usePlanPM()
   const reg = { co: useMonoxido(), rt: useRevisionesTecnicas(), frenos: useFrenosData() }
   const { data: neu = [] } = useNeuCocada()
   const INTERVALOS = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }
@@ -715,7 +715,7 @@ export default function Campo() {
     if (modo === 'pm' || modo === 'ot') {
       if (e.horas_uso == null) return { t: 'Sin horómetro', c: 'gris' }
       const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e))
-      const t = `PM#${nextNum} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
+      const t = `PM#${pmVis(nextNum, pmBase[e.id])} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
       return { t, c: horasRest < 30 ? 'rojo' : horasRest <= 150 ? 'ambar' : 'verde' }
     }
     if (modo === 'neumaticos') {
@@ -817,7 +817,7 @@ export default function Campo() {
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
           : modo === 'historico' ? <Historico e={equipo} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
-          : modo === 'pm' ? <FormPM e={equipo} pmDone={pmDone(equipo)} onOk={onOk} />
+          : modo === 'pm' ? <FormPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} onOk={onOk} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
           : <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />

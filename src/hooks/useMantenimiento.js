@@ -7,6 +7,9 @@ export function pmTipo(n) {
   return ['PM1', 'PM2', 'PM1', 'PM3'][((n - 1) % 4)]
 }
 
+// Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
+export const pmVis = (n, base) => String(n - (base ? base - 1 : 0)).padStart(2, '0')
+
 export function calcNextPM(horasActual, ultimaPmHoras, pmDone) {
   let nextHoras
   if (ultimaPmHoras != null) {
@@ -38,21 +41,24 @@ export function usePlanPM() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('ordenes_trabajo')
-        .select('equipo_id')
+        .select('equipo_id, titulo, horometro_cierre')
         .eq('tipo', 'preventivo')
         .eq('estado', 'cerrada')
       if (error) throw error
-      const counts = {}
+      const counts = {}, base = {}
       for (const ot of data ?? []) {
         counts[ot.equipo_id] = (counts[ot.equipo_id] ?? 0) + 1
+        const n = Number(ot.titulo?.match(/PM#(\d+)/)?.[1])
+        if (n && ot.horometro_cierre != null) base[ot.equipo_id] = Math.min(base[ot.equipo_id] ?? n, n)
       }
-      return counts
+      return { counts, base }
     },
   })
 
   return {
     equipos: equiposQ.data ?? [],
-    pmCounts: prevsQ.data ?? {},
+    pmCounts: prevsQ.data?.counts ?? {},
+    pmBase: prevsQ.data?.base ?? {},
     isLoading: equiposQ.isLoading || prevsQ.isLoading,
     error: equiposQ.error || prevsQ.error,
   }
