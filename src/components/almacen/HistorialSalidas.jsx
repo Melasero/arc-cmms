@@ -15,7 +15,6 @@ export function HistorialSalidas() {
   const [q, setQ] = useState('')
   const [ver, setVer] = useState(PAGINA)
   if (error) return <p className="text-xs text-red-600 mb-4">Histórico de salidas: {error.message}</p>
-  if (!data.length) return null
   const t = q.trim().toLowerCase()
   const lineas = data.flatMap(s => s.items.map((i, k) => ({ s, i, primera: k === 0 })))
     .filter(({ s, i }) => !t || [s.vale, i.codigo, i.descripcion, i.equipo, i.mecanico].some(v => v?.toLowerCase().includes(t)))
@@ -58,7 +57,7 @@ export function HistorialSalidas() {
             ))}
           </tbody>
         </table>
-        {!lineas.length && <p className="text-sm text-slate-500 py-6 text-center">Sin resultados</p>}
+        {!lineas.length && <p className="text-sm text-slate-500 py-6 text-center">{data.length ? 'Sin resultados' : 'Aún no hay salidas registradas. Usa el botón Salidas para el primer vale.'}</p>}
       </div>
       {lineas.length > ver && <button type="button" onClick={() => setVer(v => v + PAGINA)} className="mt-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer">Mostrar más ({nf(lineas.length - ver)})</button>}
     </details>
