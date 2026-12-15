@@ -29,6 +29,51 @@ Devuelve SOLO este JSON:
 "um":"texto o null","equipo":"texto o null","devolucion":number|null,"mecanico":"texto o null","candidatos":["código del catálogo"],"seguro":boolean}]}
 No inventes filas que no estén escritas.`
 
+// ── Reporte de salidas ──
+export const isoDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// Semana (lunes a domingo) o mes que contiene `dia` (YYYY-MM-DD); mover = -1/+1 para el periodo anterior/siguiente
+export function rangoPeriodo(tipo, dia, mover = 0) {
+  const d = new Date(dia + 'T00:00:00')
+  if (tipo === 'mes') {
+    const a = new Date(d.getFullYear(), d.getMonth() + mover, 1)
+    return { desde: isoDia(a), hasta: isoDia(new Date(a.getFullYear(), a.getMonth() + 1, 0)) }
+  }
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * mover)
+  const h = new Date(d)
+  h.setDate(d.getDate() + 6)
+  return { desde: isoDia(d), hasta: isoDia(h) }
+}
+
+// Vales no anulados entre desde y hasta (inclusive); ranking = repuestos de más a menos unidades netas (despachado − devuelto)
+export function resumenSalidas(salidas, desde, hasta) {
+  const lineas = []
+  for (const s of salidas) {
+    const fecha = s.fecha ?? s.created_at?.slice(0, 10)
+    if (s.anulado || !fecha || fecha < desde || fecha > hasta) continue
+    for (const i of s.items ?? []) lineas.push({ ...i, fecha, vale: s.vale, neto: (Number(i.despachado) || 0) - (Number(i.devuelto) || 0) })
+  }
+  const grupos = new Map()
+  for (const l of lineas) {
+    const k = l.codigo_norm || textoAlias(l.descripcion)
+    const g = grupos.get(k) ?? { codigo: l.codigo ?? '', descripcion: l.descripcion ?? '', um: l.um ?? '', cantidad: 0, vales: new Set(), equipos: new Set() }
+    g.cantidad += l.neto
+    g.vales.add(l.vale)
+    if (l.equipo) g.equipos.add(l.equipo)
+    grupos.set(k, g)
+  }
+  const ranking = [...grupos.values()]
+    .map((g) => ({ ...g, vales: g.vales.size, equipos: [...g.equipos].sort() }))
+    .sort((a, b) => b.cantidad - a.cantidad || a.descripcion.localeCompare(b.descripcion))
+  lineas.sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.vale).localeCompare(String(b.vale)))
+  return {
+    lineas, ranking,
+    vales: new Set(lineas.map((l) => l.vale)).size,
+    unidades: lineas.reduce((t, l) => t + l.neto, 0),
+    equipos: new Set(lineas.map((l) => l.equipo).filter(Boolean)).size,
+  }
+}
+
 // items: repuestos del almacén [{ codigo_norm, descripcion }]; alias: { texto: codigo_norm }
 export async function extraerVale(apiKey, file, items, alias) {
   const porNorm = new Map(items.map((i) => [i.codigo_norm, i]))
