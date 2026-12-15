@@ -25,7 +25,7 @@ function juntar(filas) {
     const codigo = String(f.codigo ?? '').trim()
     const descripcion = String(f.descripcion ?? '').trim()
     if (cantidad == null || (!codigo && !descripcion)) continue
-    const k = normCodigo(codigo) || normCodigo(descripcion.split(/\s+/)[0])
+    const k = claveCodigo({ codigo, descripcion })
     const prev = m.get(k)
     if (prev) prev.cantidad += cantidad
     else m.set(k, { codigo, descripcion, cantidad, ubicacion: String(f.ubicacion ?? '').trim() })
@@ -56,15 +56,23 @@ export function filasDePaginas(paginas) {
       if (l) l.items.push(it)
       else lineas.push({ y: it.y, items: [it] })
     }
+    let yEnc = null
+    const enc = (l) => l.items.map(i => ({ campo: detectar(i.str), x: i.x })).filter(e => e.campo)
     for (const l of lineas) {
       l.items.sort((a, b) => a.x - b.x)
-      const enc = l.items.map(i => ({ campo: detectar(i.str), x: i.x })).filter(e => e.campo)
-      if (enc.some(e => e.campo === 'codigo') && enc.some(e => e.campo === 'cantidad')) { cols = enc; continue }
-      if (!cols) continue
+      const e = enc(l)
+      if (e.some(c => c.campo === 'codigo') && e.some(c => c.campo === 'cantidad')) {
+        // encabezados en 2 renglones ("Unidad de / Medida"): suma los de las líneas pegadas
+        cols = lineas.filter(o => Math.abs(o.y - l.y) <= 8).flatMap(enc).sort((a, b) => a.x - b.x)
+        yEnc = l.y
+        continue
+      }
+      if (!cols || (yEnc != null && Math.abs(l.y - yEnc) <= 8)) continue
       const fila = {}
       for (const it of l.items) {
+        // última columna cuyo encabezado empieza antes (8 px de holgura: los datos no siempre alinean con el título)
         let campo = cols[0].campo
-        for (const c of cols) if (it.x >= c.x - 3) campo = c.campo
+        for (const c of cols) if (it.x >= c.x - 8) campo = c.campo
         fila[campo] = fila[campo] ? `${fila[campo]} ${it.str.trim()}` : it.str.trim()
       }
       filas.push(fila)
@@ -95,9 +103,11 @@ export async function leerArchivo(file) {
   throw new Error('Formato no soportado: sube un PDF o un Excel (.xlsx)')
 }
 
-export const claveCodigo = (f) => normCodigo(f.codigo) || normCodigo(f.descripcion.split(/\s+/)[0])
+// Sin código ni número al inicio (ej. "CINTA AISLANTE NEGRO"): la descripción completa hace de código
+export function claveCodigo(f) { return normCodigo(f.codigo) || claveAlterna(f) || normCodigo(f.descripcion).toUpperCase() }
 // Si el nparte no existe en el catálogo, muchos PDFs traen el número Volvo al inicio de la descripción
-export const claveAlterna = (f) => normCodigo(f.descripcion.split(/\s+/)[0])
+// Solo si lleva algún dígito: "CINTA" o "ROLLO" cruzarían con cualquier código parecido del catálogo
+export function claveAlterna(f) { const t = normCodigo(String(f.descripcion ?? '').split(/\s+/)[0]); return /\d/.test(t) ? t : '' }
 
 // modo 'reemplazo': stock = cantidad del archivo y lo que no está en el archivo pasa a 0
 // modo 'ingreso': stock actual + cantidad
@@ -110,7 +120,7 @@ export function planificar(filas, existentes, modo) {
   }
   const porFila = new Map(), nuevosPorNorm = new Map()
   for (const f of filas) {
-    const e = porNorm.get(normCodigo(f.codigo)) ?? porNorm.get(claveAlterna(f))
+    const e = porNorm.get(normCodigo(f.codigo) || '\0') ?? porNorm.get(claveAlterna(f) || '\0')
     if (e) {
       // dos filas del archivo pueden caer en el mismo repuesto: se juntan (un upsert no admite la misma clave dos veces)
       const prev = porFila.get(e)
