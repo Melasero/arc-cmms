@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react'
-import { Camera, Plus, Truck, Image, Trash2, ChevronRight } from 'lucide-react'
+import { Camera, Plus, Truck, Image, Trash2, ChevronRight, AlertTriangle, CheckCheck } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { useEquipos } from '../hooks/useEquipos'
-import { useObservaciones, useCrearObservacion, useEliminarObservacion, uploadFotoObs } from '../hooks/useObservaciones'
+import { useObservaciones, useCrearObservacion, useEliminarObservacion, useLevantarObservacion, uploadFotoObs } from '../hooks/useObservaciones'
 
 function FotoThumb({ url }) {
   const [open, setOpen] = useState(false)
@@ -24,39 +24,45 @@ function FotoThumb({ url }) {
 }
 
 function ObsCard({ obs }) {
-  const eliminar = useEliminarObservacion()
+  const levantar = useLevantarObservacion()
+  const levantada = !!obs.levantada
   const fecha = new Date(obs.fecha).toLocaleDateString('es-PE', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit'
   })
   const fotos = Array.isArray(obs.fotos) ? obs.fotos : []
-  const handleEliminar = () => {
-    if (window.confirm('¿Eliminar esta observación? No se puede deshacer.')) eliminar.mutate(obs.id)
-  }
   return (
-    <div className={`${SURFACE} p-4 space-y-3`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-slate-500 tabular-nums">{fecha}{obs.creado_por ? ` · ${obs.creado_por}` : ''}</span>
-        <div className="flex items-center gap-2 shrink-0">
+    <div className={`rounded-xl border p-4 space-y-3 ${levantada ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-300 bg-amber-50'}`}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          {levantada
+            ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-100 rounded-full px-2 py-0.5"><CheckCheck size={12} /> Levantada{obs.levantada_en ? ` ${new Date(obs.levantada_en).toLocaleDateString('es-PE', {day:'2-digit',month:'2-digit',year:'2-digit'})}` : ''}</span>
+            : <span className="flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-100 rounded-full px-2 py-0.5"><AlertTriangle size={12} /> Pendiente</span>}
           {obs.area && (
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'}`}>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-200 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
               {obs.area === 'soldadura' ? 'SOLDADURA' : 'MECÁNICA'}
             </span>
           )}
-          <button onClick={handleEliminar} disabled={eliminar.isPending} title="Eliminar observación"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40 cursor-pointer">
-            <Trash2 size={14} />
-          </button>
         </div>
+        <span className="text-xs text-slate-500 tabular-nums">{fecha}{obs.creado_por ? ` · ${obs.creado_por}` : ''}</span>
       </div>
       {obs.descripcion && (
-        <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{obs.descripcion}</p>
+        <p className={`text-sm leading-relaxed whitespace-pre-wrap ${levantada ? 'text-slate-500' : 'text-slate-700'}`}>{obs.descripcion}</p>
       )}
       {fotos.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {fotos.map((url, i) => <FotoThumb key={i} url={url} />)}
         </div>
       )}
+      <button onClick={() => levantar.mutate({ id: obs.id, levantada: !levantada })}
+        disabled={levantar.isPending}
+        className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 cursor-pointer ${
+          levantada
+            ? 'border-amber-300 bg-white text-amber-700 hover:bg-amber-50'
+            : 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
+        }`}>
+        {levantada ? <><AlertTriangle size={12} /> Marcar pendiente</> : <><CheckCheck size={12} /> Marcar levantada</>}
+      </button>
     </div>
   )
 }
@@ -171,7 +177,7 @@ function EquipoPanel({ equipo, onBack }) {
             </button>} />
         )}
 
-        {obs.map(o => <ObsCard key={o.id} obs={o} />)}
+        {[...obs].sort((a, b) => !!a.levantada - !!b.levantada).map(o => <ObsCard key={o.id} obs={o} />)}
       </div>
     </div>
   )

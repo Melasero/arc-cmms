@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Monitor, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck } from 'lucide-react'
 import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
-import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
+import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
@@ -227,59 +227,79 @@ function Botonesfoto({ subiendo, onFiles }) {
   )
 }
 
-// Historial de observaciones del equipo con editar/borrar
+// Historial de observaciones del equipo con check de levantamiento y editar
 function HistorialObs({ e, area }) {
   const { data = [], isLoading } = useObservaciones(e.id)
   const actualizar = useActualizarObservacion()
-  const eliminar = useEliminarObservacion()
+  const levantar = useLevantarObservacion()
   const [editId, setEditId] = useState(null)
   const [editDesc, setEditDesc] = useState('')
   const lista = area ? data.filter(o => o.area === area) : data
   if (isLoading) return <p className="py-6 text-center text-slate-500">Cargando…</p>
   if (!lista.length) return <p className="py-6 text-center text-slate-500">Sin observaciones registradas.</p>
+  // pendientes primero, luego levantadas
+  const ordenada = [...lista].sort((a, b) => (a.levantada ? 1 : 0) - (b.levantada ? 1 : 0))
   return (
     <ul className="flex flex-col gap-3">
-      {lista.map(o => (
-        <li key={o.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <p className="text-xs text-slate-500 tabular-nums mb-1">{fmtF(o.fecha)}{o.creado_por && ` · ${o.creado_por}`}</p>
-          {editId === o.id ? (
-            <form onSubmit={async ev => { ev.preventDefault(); await actualizar.mutateAsync({ id: o.id, descripcion: editDesc, fotos: o.fotos }); setEditId(null) }}
-              className="flex flex-col gap-2">
-              <textarea rows={3} value={editDesc} onChange={ev => setEditDesc(ev.target.value)}
-                className={`${inputCls} py-2 text-sm`} />
-              <div className="flex gap-2">
-                <button type="submit" disabled={actualizar.isPending}
-                  className="flex-1 min-h-10 rounded-xl bg-emerald-600 text-sm font-bold text-white disabled:opacity-60">
-                  {actualizar.isPending ? 'Guardando…' : 'Guardar'}
-                </button>
-                <button type="button" onClick={() => setEditId(null)}
-                  className="flex-1 min-h-10 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">
-                  Cancelar
-                </button>
+      {ordenada.map(o => {
+        const levantada = !!o.levantada
+        return (
+          <li key={o.id} className={`rounded-xl border px-4 py-3 ${levantada ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-300 bg-amber-50'}`}>
+            {/* Encabezado con estado */}
+            <div className="flex items-center gap-2 mb-1">
+              {levantada
+                ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCheck size={13} /> Levantada {o.levantada_en ? fmtF(o.levantada_en) : ''}</span>
+                : <span className="flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle size={13} /> Pendiente</span>}
+              <span className="ml-auto text-xs text-slate-500 tabular-nums">{fmtF(o.fecha)}{o.creado_por && ` · ${o.creado_por}`}</span>
+            </div>
+            {/* Texto / edición */}
+            {editId === o.id ? (
+              <form onSubmit={async ev => { ev.preventDefault(); await actualizar.mutateAsync({ id: o.id, descripcion: editDesc, fotos: o.fotos }); setEditId(null) }}
+                className="flex flex-col gap-2 mt-1">
+                <textarea rows={3} value={editDesc} onChange={ev => setEditDesc(ev.target.value)}
+                  className={`${inputCls} py-2 text-sm`} />
+                <div className="flex gap-2">
+                  <button type="submit" disabled={actualizar.isPending}
+                    className="flex-1 min-h-10 rounded-xl bg-emerald-600 text-sm font-bold text-white disabled:opacity-60">
+                    {actualizar.isPending ? 'Guardando…' : 'Guardar'}
+                  </button>
+                  <button type="button" onClick={() => setEditId(null)}
+                    className="flex-1 min-h-10 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700">
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className={`whitespace-pre-line text-sm ${levantada ? 'text-slate-500 line-through-none' : 'text-slate-800'}`}>{o.descripcion}</p>
+            )}
+            {o.fotos?.length > 0 && (
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {o.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-lg border border-slate-200 object-cover" />)}
               </div>
-            </form>
-          ) : (
-            <p className="whitespace-pre-line text-sm text-slate-800">{o.descripcion}</p>
-          )}
-          {o.fotos?.length > 0 && (
-            <div className="mt-2 grid grid-cols-3 gap-1.5">
-              {o.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-lg border border-slate-200 object-cover" />)}
-            </div>
-          )}
-          {editId !== o.id && (
-            <div className="mt-2 flex gap-2 justify-end">
-              <button type="button" onClick={() => { setEditId(o.id); setEditDesc(o.descripcion) }}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 active:bg-slate-100">
-                <Pencil size={13} /> Editar
-              </button>
-              <button type="button" onClick={() => { if (window.confirm('¿Eliminar esta observación?')) eliminar.mutate(o.id) }}
-                className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 active:bg-red-100">
-                <Trash2 size={13} /> Borrar
-              </button>
-            </div>
-          )}
-        </li>
-      ))}
+            )}
+            {/* Acciones */}
+            {editId !== o.id && (
+              <div className="mt-2 flex gap-2">
+                <button type="button" disabled={levantar.isPending}
+                  onClick={() => levantar.mutate({ id: o.id, levantada: !levantada })}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                    levantada
+                      ? 'border-amber-300 bg-amber-50 text-amber-700 active:bg-amber-100'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-700 active:bg-emerald-100'
+                  }`}>
+                  {levantada ? <><AlertTriangle size={13} /> Marcar pendiente</> : <><CheckCheck size={13} /> Marcar levantada</>}
+                </button>
+                {!levantada && (
+                  <button type="button" onClick={() => { setEditId(o.id); setEditDesc(o.descripcion) }}
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 active:bg-slate-100">
+                    <Pencil size={13} /> Editar
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
