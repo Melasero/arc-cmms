@@ -7,6 +7,10 @@ export function pmTipo(n) {
   return ['PM1', 'PM2', 'PM1', 'PM3'][((n - 1) % 4)]
 }
 
+// Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
+export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8 }
+const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 3600000).toISOString()
+
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
 export const pmVis = (n, base) => String(n - (base ? base - 1 : 0)).padStart(2, '0')
 
@@ -99,7 +103,8 @@ export function useRegistrarPM() {
         horometro_cierre: Number(horometro),
         fecha_apertura: ts,
         fecha_inicio: ts,
-        fecha_cierre: ts,
+        fecha_cierre: finPM(ts, tipo),
+        horas_trabajo: PM_HORAS[tipo] ?? 0,
       })
       if (e1) throw e1
       const { error: e2 } = await supabase.from('equipos')
@@ -130,11 +135,11 @@ export function useEditarPM() {
       const h = Number(horometro)
       const ts = new Date(fecha + 'T12:00:00').toISOString()
       const { data: ot, error: e0 } = await supabase.from('ordenes_trabajo')
-        .select('descripcion, trabajos_realizados').eq('id', id).single()
+        .select('titulo, descripcion, trabajos_realizados').eq('id', id).single()
       if (e0) throw e0
       const fix = s => s?.replace(/a las [\d.,]+ h/, `a las ${h} h`)
       const { data, error } = await supabase.from('ordenes_trabajo')
-        .update({ horometro_cierre: h, fecha_apertura: ts, fecha_inicio: ts, fecha_cierre: ts,
+        .update({ horometro_cierre: h, fecha_apertura: ts, fecha_inicio: ts, fecha_cierre: finPM(ts, ot.titulo?.match(/—\s*(PM\d)/)?.[1]),
           descripcion: fix(ot.descripcion), trabajos_realizados: fix(ot.trabajos_realizados) })
         .eq('id', id).select('id')
       if (error) throw error

@@ -10,6 +10,7 @@ import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
 import { useOrdenes, useDeleteOT, useUpdateOT } from '../hooks/useOrdenes'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 import { useNavigate } from 'react-router-dom'
+import { usePlanPM, pmVis } from '../hooks/useMantenimiento'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData,
   MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO, estadoIntervalo, diasDesde,
@@ -30,7 +31,9 @@ const contarAlertas = ({ equipos = [], ultimos = {} }, intervalo) => {
   return { vencidos: est.filter(s => s === 'vencido').length, proximos: est.filter(s => s === 'proximo').length }
 }
 const ESTADO_TONO = { abierta: 'sky', en_proceso: 'amber', cerrada: 'emerald', pendiente: 'amber', cancelada: 'slate' }
-const pmDe = (o) => o.titulo?.match(/\(PM([1-4])\)/)?.[1]
+const pmDe = (o) => o.titulo?.match(/^PM#\d+\s*—\s*PM(\d)/)?.[1]
+// Tipo "preventivo" = solo los PM del plan; el resto de OT marcadas preventivo se filtra por su sistema (ej. LUBRICACION)
+const tipoDe = (o) => o.tipo === 'preventivo' && !pmDe(o) ? (o.sistema || 'OTROS') : o.tipo
 
 export function OrdenesTrabajo() {
   const { data: ordenes = [], isLoading, error } = useOrdenes()
@@ -48,6 +51,8 @@ export function OrdenesTrabajo() {
   const [fLinea, setFLinea] = useState('')
 
   const navigate = useNavigate()
+  const { pmBase } = usePlanPM()
+  const tiposFiltro = useMemo(() => [...new Set([...Object.values(TIPOS_MANTENIMIENTO), ...ordenes.map(tipoDe)])], [ordenes])
   const alertas = [
     { label: 'Revisión Técnica', to: '/revisiones-tecnicas', icon: ShieldCheck, ...contarAlertas(useRevisionesTecnicas(), RT_INTERVALO) },
     { label: 'Monóxido CO', to: '/monoxido', icon: Wind, ...contarAlertas(useMonoxido(), MONOXIDO_INTERVALO) },
@@ -58,7 +63,7 @@ export function OrdenesTrabajo() {
   const filtered = useMemo(() => ordenes.filter(o => {
     if (search && !o.numero?.includes(search) && !o.titulo?.toLowerCase().includes(search.toLowerCase())) return false
     if (fSistema && sistemaDe(o) !== fSistema) return false
-    if (fTipo && o.tipo !== fTipo) return false
+    if (fTipo && tipoDe(o) !== fTipo) return false
     if (fLinea && o.equipo?.linea !== fLinea) return false
     return true
   }), [ordenes, search, fSistema, fTipo, fLinea])
@@ -114,11 +119,11 @@ export function OrdenesTrabajo() {
           <Input placeholder="Buscar equipo/título..." value={search} onChange={e => setSearch(e.target.value)} className="col-span-2 md:col-span-1" />
           <Select value={fSistema} onChange={e => setFSistema(e.target.value)}>
             <option value="">Todo sistema</option>
-            {SISTEMAS.map(v => <option key={v} value={v}>{v}</option>)}
+            {SISTEMAS.filter(v => v !== 'PREVENTIVO').map(v => <option key={v} value={v}>{v}</option>)}
           </Select>
           <Select value={fTipo} onChange={e => setFTipo(e.target.value)}>
             <option value="">Todo tipo</option>
-            {Object.values(TIPOS_MANTENIMIENTO).map(v => <option key={v} value={v}>{v}</option>)}
+            {tiposFiltro.map(v => <option key={v} value={v}>{v}</option>)}
           </Select>
           <Select value={fLinea} onChange={e => setFLinea(e.target.value)}>
             <option value="">Línea</option>
@@ -205,7 +210,7 @@ export function OrdenesTrabajo() {
               {/* Trabajos realizados */}
               <div className="flex-1 min-w-0">
                 {ot.trabajos_realizados
-                  ? <p className="text-sm font-medium text-slate-800 truncate">{ot.trabajos_realizados}</p>
+                  ? <p className="text-sm font-medium text-slate-800 truncate">{pm ? ot.trabajos_realizados.replace(/PM#(\d+)/, (_, n) => `PM#${pmVis(n, pmBase[ot.equipo_id])}`) : ot.trabajos_realizados}</p>
                   : <p className="text-sm text-slate-500 italic">Sin trabajos registrados</p>
                 }
                 {tecnico && <p className="text-xs text-slate-500 truncate">{tecnico}</p>}
