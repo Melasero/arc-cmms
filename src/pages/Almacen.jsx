@@ -1,17 +1,21 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, ClipboardList, Upload, CheckCircle2, XCircle, MapPin, ImageOff, ImagePlus, ShieldAlert } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { CargaStock } from '../components/almacen/CargaStock'
+import { CargaUbicaciones } from '../components/almacen/CargaUbicaciones'
+import { NuevoCritico } from '../components/almacen/NuevoCritico'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
-import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico } from '../hooks/useRepuestos'
+import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const PAGINA = 60
+const TH = 'px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500'
+const TD = 'px-3 py-2 text-sm text-slate-700'
 
 export default function Almacen() {
   const crit = useCriticos()
@@ -26,18 +30,19 @@ export default function Almacen() {
   const [ver, setVer] = useState(PAGINA)
   const [ampliada, setAmpliada] = useState(null)
   const [carga, setCarga] = useState(null)
+  const [nuevo, setNuevo] = useState(false)
 
   // Todo lo del almacén + los críticos que aún no tienen stock (para ver qué falta)
   const items = useMemo(() => {
     const porNorm = new Map()
     for (const g of alm.data ?? []) {
       const prev = porNorm.get(g.codigo_norm)
-      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, codigo: g.codigo, descripcion: g.descripcion, stock: g.stock_gds ?? 0, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
+      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
     }
     for (const c of cruzarCriticos(criticos, gds.data ?? [])) {
       const it = porNorm.get(c.part_number)
       if (it) Object.assign(it, { critico: c.part_number, imagen: c.imagen ?? it.imagen, gds: c.imagen ? null : it.gds })
-      else porNorm.set(c.part_number, { key: c.part_number, codigo: c.part_number, descripcion: c.descripcion, stock: c.stock, ubicacion: c.ubicacion, imagen: c.imagen, critico: c.part_number, gds: null })
+      else porNorm.set(c.part_number, { key: c.part_number, codigo: c.part_number, codigo_norm: c.part_number, descripcion: c.descripcion, stock: c.stock, ubicacion: c.ubicacion, imagen: c.imagen, critico: c.part_number, gds: null })
     }
     return [...porNorm.values()].sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.descripcion.localeCompare(b.descripcion))
   }, [alm.data, criticos, gds.data])
@@ -48,7 +53,7 @@ export default function Almacen() {
   const cod = normCodigo(t).toLowerCase()
   const vista = items
     .filter(f => filtro === 'faltan' ? f.stock <= 0 : filtro === 'cubiertos' ? f.stock > 0 : filtro === 'criticos' ? f.critico : true)
-    .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t))
+    .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t) || f.ubicacion?.toLowerCase().includes(t))
   const visibles = vista.slice(0, ver)
   const urls = useImagenesRepuestos(visibles.map(f => f.imagen).filter(Boolean)).data ?? {}
 
@@ -56,7 +61,7 @@ export default function Almacen() {
   const alElegir = async (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file || !subiendo) return
+    if (!file || !subiendo) return setSubiendo(null)
     try { await subir.mutateAsync({ part_number: subiendo.critico, gds: subiendo.critico ? null : subiendo.gds, file }) }
     catch (err) { alert('No se pudo subir la imagen: ' + err.message) }
     finally { setSubiendo(null) }
@@ -71,7 +76,7 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('reemplazo')}><Upload size={16} />Stock de Almacén</Button>
         <Button variant="outline" onClick={() => setCarga('ingreso')}><PackagePlus size={16} />Ingresos</Button>
         <Button variant="outline" disabled title="Pendiente de definir"><PackageMinus size={16} />Salidas</Button>
-        <Button variant="outline" disabled title="Pendiente de definir"><ClipboardList size={16} />Por definir</Button>
+        <Button variant="outline" onClick={() => setCarga('ubicaciones')}><MapPin size={16} />Ubicaciones</Button>
       </div>
       <HistorialIngresos />
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
@@ -80,59 +85,103 @@ export default function Almacen() {
         : (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-3">
-            <KpiCard icon={Boxes} label="Repuestos" value={nf(items.length)} sub={`${nf(nCrit)} críticos`} />
-            <KpiCard icon={CheckCircle2} label="Con stock" value={nf(conStock)} tone="emerald" sub={`${nf(items.filter(f => f.critico && f.stock > 0).length)} críticos`} />
-            <KpiCard icon={XCircle} label="Sin stock" value={nf(items.length - conStock)} tone="red" sub={`${nf(items.filter(f => f.critico && f.stock <= 0).length)} críticos`} />
+            <KpiCard icon={Boxes} label="Repuestos" value={nf(items.length)} sub={`${nf(nCrit)} críticos`} onClick={() => setFiltro('todos')} active={filtro === 'todos'} />
+            <KpiCard icon={CheckCircle2} label="Con stock" value={nf(conStock)} tone="emerald" sub={`${nf(items.filter(f => f.critico && f.stock > 0).length)} críticos`} onClick={() => setFiltro('cubiertos')} active={filtro === 'cubiertos'} />
+            <KpiCard icon={XCircle} label="Sin stock" value={nf(items.length - conStock)} tone="red" sub={`${nf(items.filter(f => f.critico && f.stock <= 0).length)} críticos`} onClick={() => setFiltro('faltan')} active={filtro === 'faltan'} />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {[['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
-              <button key={k} type="button" aria-pressed={filtro === k} onClick={() => { setFiltro(k); setVer(PAGINA) }}
-                className={`px-3 py-1.5 rounded-full text-sm border tabular-nums ${filtro === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}>
-                {txt} · {nf(n)}
-              </button>
-            ))}
-          </div>
-          <div className="relative max-w-md">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-            <Input aria-label="Buscar en almacén" value={q} onChange={e => { setQ(e.target.value); setVer(PAGINA) }} placeholder="Código o descripción" className="pl-9 w-full" />
-          </div>
-          {!vista.length && <p className="text-sm text-slate-500 py-8 text-center">Sin resultados</p>}
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
-            {visibles.map(f => (
-              <div key={f.key} className={`${SURFACE} overflow-hidden flex flex-col`}>
-                <div className="relative">
-                  <button type="button" onClick={() => urls[f.imagen] && setAmpliada(f)} disabled={!urls[f.imagen]}
-                    className="w-full aspect-[4/3] bg-white border-b border-slate-100 flex items-center justify-center cursor-zoom-in disabled:cursor-default">
-                    {urls[f.imagen]
-                      ? <img src={urls[f.imagen]} alt={f.descripcion} loading="lazy" className="w-full h-full object-contain" />
-                      : <ImageOff size={28} className="text-slate-300" aria-label="Sin imagen" />}
-                  </button>
-                  <button type="button" onClick={() => elegirFoto(f)} disabled={!!subiendo} title={f.imagen ? 'Cambiar foto' : 'Subir foto'} aria-label={`Foto de ${f.codigo}`}
-                    className="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 border border-slate-200 shadow-sm flex items-center justify-center text-slate-600 hover:text-emerald-700 disabled:opacity-50">
-                    {subiendo?.key === f.key ? <span className="text-[10px]">…</span> : <ImagePlus size={16} />}
-                  </button>
-                  {f.critico && <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5"><ShieldAlert size={12} aria-hidden />Crítico</span>}
-                </div>
-                <div className="p-3 flex flex-col gap-1.5 flex-1">
-                  <p className="font-mono text-sm font-semibold text-slate-900 break-all">{f.codigo}</p>
-                  <p className="text-xs text-slate-600 line-clamp-2 flex-1">{f.descripcion}</p>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    {f.stock > 0 ? <StatusDot tone="emerald">Stock {nf(f.stock)}</StatusDot> : <StatusDot tone="red">Sin stock</StatusDot>}
-                    {f.ubicacion && <span className="flex items-center gap-1 text-xs text-slate-500"><MapPin size={12} />{f.ubicacion}</span>}
-                  </div>
-                </div>
+          <div className={SURFACE}>
+            <div className="flex flex-wrap items-center gap-3 p-3 border-b border-slate-200/80">
+              <div className="relative flex-1 min-w-56">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+                <Input aria-label="Buscar en almacén" value={q} onChange={e => { setQ(e.target.value); setVer(PAGINA) }} placeholder="Código, descripción o ubicación" className="pl-9 w-full" />
               </div>
-            ))}
+              <div className="flex flex-wrap gap-1">
+                {[['todos', 'Todos', items.length], ['cubiertos', 'Con stock', conStock], ['faltan', 'Sin stock', items.length - conStock], ['criticos', 'Críticos', nCrit]].map(([k, txt, n]) => (
+                  <button key={k} type="button" aria-pressed={filtro === k} onClick={() => { setFiltro(k); setVer(PAGINA) }}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-medium tabular-nums cursor-pointer transition-colors ${filtro === k ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    {txt} · {nf(n)}
+                  </button>
+                ))}
+              </div>
+              <Button onClick={() => setNuevo(true)}><Plus size={14} /> Agregar crítico</Button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px]">
+                <thead className="bg-slate-50"><tr>
+                  <th className={TH}>Código</th><th className={TH}>Descripción</th><th className={TH}>Imagen</th>
+                  <th className={TH}>Ubicación</th><th className={`${TH} text-right`}>Stock</th><th className={TH}>Estado</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visibles.map(f => (
+                    <tr key={f.key} className="hover:bg-slate-50">
+                      <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}>{f.codigo}</td>
+                      <td className={TD}>
+                        {f.descripcion}
+                        {f.critico && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5 align-middle"><ShieldAlert size={12} aria-hidden />Crítico</span>}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <div className="flex items-center gap-2">
+                          {urls[f.imagen]
+                            ? <button type="button" title="Ampliar imagen" onClick={() => setAmpliada(f)}
+                                className="block w-28 h-20 rounded-md border border-slate-200/80 bg-white overflow-hidden cursor-zoom-in hover:ring-2 hover:ring-emerald-500">
+                                <img src={urls[f.imagen]} alt={f.descripcion} loading="lazy" className="w-full h-full object-contain" />
+                              </button>
+                            : <span className="text-xs text-slate-400 w-28">{f.imagen ? 'Cargando…' : 'Sin imagen'}</span>}
+                          <button type="button" onClick={() => elegirFoto(f)} disabled={!!subiendo}
+                            title={f.imagen ? 'Cambiar imagen' : 'Subir imagen'} aria-label={`${f.imagen ? 'Cambiar' : 'Subir'} imagen de ${f.codigo}`}
+                            className="p-2 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer disabled:opacity-40 disabled:cursor-wait">
+                            {subiendo?.key === f.key ? <span className="text-xs">Subiendo…</span> : <ImagePlus size={16} />}
+                          </button>
+                        </div>
+                      </td>
+                      <td className={TD}><Ubicacion item={f} /></td>
+                      <td className={`${TD} text-right tabular-nums`}>{nf(f.stock)}</td>
+                      <td className={TD}>{f.stock > 0 ? <StatusDot tone="emerald">Con stock</StatusDot> : <StatusDot tone="red">Sin stock</StatusDot>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!vista.length && <p className="text-sm text-slate-500 py-8 text-center">Sin resultados</p>}
+            </div>
           </div>
           {vista.length > ver && (
             <Button variant="outline" className="self-center" onClick={() => setVer(v => v + PAGINA)}>Mostrar más ({nf(vista.length - ver)} restantes)</Button>
           )}
         </div>
       )}
-      {carga && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
+      {(carga === 'reemplazo' || carga === 'ingreso') && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
+      {carga === 'ubicaciones' && <CargaUbicaciones onClose={() => setCarga(null)} />}
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>
+      <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto crítico" size="md">
+        {nuevo && <NuevoCritico onClose={() => setNuevo(false)} />}
+      </Modal>
     </div>
+  )
+}
+
+// Sin ubicación: botón "Agregar ubicación" que se vuelve un cuadrito para escribirla (Enter guarda, Esc cancela)
+function Ubicacion({ item }) {
+  const guardar = useGuardarUbicaciones()
+  const [editando, setEditando] = useState(false)
+  if (item.ubicacion) return <span className="inline-flex items-center gap-1 font-medium text-slate-800 whitespace-nowrap"><MapPin size={13} className="text-slate-400" aria-hidden />{item.ubicacion}</span>
+  if (guardar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
+  if (!editando) return (
+    <button type="button" onClick={() => setEditando(true)}
+      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer whitespace-nowrap">
+      <Plus size={12} aria-hidden />Agregar ubicación
+    </button>
+  )
+  const confirmar = (v) => {
+    setEditando(false)
+    const ubicacion = v.trim().toUpperCase()
+    if (ubicacion) guardar.mutate([{ codigo_norm: item.codigo_norm, ubicacion }], { onError: (err) => alert('No se pudo guardar la ubicación: ' + err.message) })
+  }
+  return (
+    <input autoFocus aria-label={`Ubicación de ${item.codigo}`} placeholder="Ej. B04"
+      onBlur={e => confirmar(e.target.value)}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditando(false) }}
+      className="w-24 border border-slate-300 rounded-lg px-2 py-1 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500" />
   )
 }

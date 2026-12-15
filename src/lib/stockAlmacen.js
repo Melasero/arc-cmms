@@ -5,10 +5,13 @@ import { normCodigo } from './repuestos.js'
 const COLUMNAS = {
   codigo: /nparte|n_parte|c[oó]digo|referencia|part ?n|^p\/?n$|^parte$/i,
   descripcion: /descri/i,
-  cantidad: /saldo|cantidad|^cant\.?$|ingreso|stock/i,
+  cantidad: /saldo|cantid|^cant\.?$|ingreso|stock/i,
   ubicacion: /ubica/i,
   unidad: /unidad/i,
+  fecha: /^(sto_)?fecha$/i, // columna propia: si no, la fecha a la izquierda del código se pegaría al código
 }
+const NOMBRE = { codigo: 'código', cantidad: 'cantidad', ubicacion: 'ubicación' }
+const faltan = (req) => `No encontré las columnas de ${req.map(c => NOMBRE[c]).join(' y ')}`
 export const GAL_CILINDRO = 55
 // Aceites y grasas vienen por cilindro en la guía; el stock se lleva en galones.
 // Por la unidad, o si la descripción EMPIEZA con un lubricante y dice cilindro
@@ -24,7 +27,7 @@ const num = (v) => {
 }
 
 // Une las filas repetidas (mismo código) sumando la cantidad; descarta las sin código o sin cantidad numérica
-function juntar(filas) {
+export function juntar(filas) {
   const m = new Map()
   for (const f of filas) {
     let cantidad = num(f.cantidad)
@@ -41,20 +44,20 @@ function juntar(filas) {
   return [...m.values()]
 }
 
-// Excel / matriz de celdas: busca el encabezado en las primeras 15 filas
-export function filasDeTabla(matriz) {
+// Excel / matriz de celdas: busca el encabezado en las primeras 15 filas. req: columnas obligatorias
+export function filasDeTabla(matriz, req = ['codigo', 'cantidad']) {
   const h = matriz.slice(0, 15).findIndex(r => {
     const cols = r.map(detectar)
-    return cols.includes('codigo') && cols.includes('cantidad')
+    return req.every(c => cols.includes(c))
   })
-  if (h < 0) throw new Error('No encontré las columnas de código y cantidad en el Excel')
+  if (h < 0) throw new Error(faltan(req) + ' en el Excel')
   const cols = matriz[h].map(detectar)
-  return juntar(matriz.slice(h + 1).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]]).filter(([c]) => c))))
+  return matriz.slice(h + 1).map(r => Object.fromEntries(cols.map((c, i) => [c, r[i]]).filter(([c]) => c)))
 }
 
 // PDF: paginas = [[{ str, x, y }]] (texto con su posición). Sin líneas de tabla: las columnas
 // salen de la posición x de cada encabezado y se repiten por página si la página no lo trae.
-export function filasDePaginas(paginas) {
+export function filasDePaginas(paginas, req = ['codigo', 'cantidad']) {
   let cols = null
   const filas = []
   for (const items of paginas) {
@@ -69,13 +72,14 @@ export function filasDePaginas(paginas) {
     for (const l of lineas) {
       l.items.sort((a, b) => a.x - b.x)
       const e = enc(l)
-      if (e.some(c => c.campo === 'codigo') && e.some(c => c.campo === 'cantidad')) {
+      if (req.every(r => e.some(c => c.campo === r))) {
         // encabezados en 2 renglones ("Unidad de / Medida"): suma los de las líneas pegadas
-        cols = lineas.filter(o => Math.abs(o.y - l.y) <= 8).flatMap(enc).sort((a, b) => a.x - b.x)
+        cols = lineas.filter(o => Math.abs(o.y - l.y) <= 8 && !o.items.some(i => /\d/.test(i.str))).flatMap(enc).sort((a, b) => a.x - b.x)
         yEnc = l.y
         continue
       }
-      if (!cols || (yEnc != null && Math.abs(l.y - yEnc) <= 8)) continue
+      // 2º renglón del encabezado: pegado a él y sin números (en PDFs de letra chica la 1ª fila de datos está a 6 px)
+      if (!cols || (yEnc != null && Math.abs(l.y - yEnc) <= 8 && !l.items.some(i => /\d/.test(i.str)))) continue
       const fila = {}
       for (const it of l.items) {
         // última columna cuyo encabezado empieza antes (8 px de holgura: los datos no siempre alinean con el título)
@@ -86,11 +90,12 @@ export function filasDePaginas(paginas) {
       filas.push(fila)
     }
   }
-  if (!cols) throw new Error('No encontré las columnas de código y cantidad en el PDF')
-  return juntar(filas)
+  if (!cols) throw new Error(faltan(req) + ' en el PDF')
+  return filas
 }
 
-export async function leerArchivo(file) {
+// Filas tal cual vienen en el archivo (sin juntar)
+export async function leerArchivo(file, req) {
   const ext = file.name.split('.').pop().toLowerCase()
   if (ext === 'pdf') {
     const pdfjs = await import('pdfjs-dist')
@@ -101,13 +106,13 @@ export async function leerArchivo(file) {
       const { items } = await (await pdf.getPage(p)).getTextContent()
       paginas.push(items.filter(i => i.str.trim()).map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5] })))
     }
-    return { filas: filasDePaginas(paginas), texto: paginas.flat().map(i => i.str).join(' ') }
+    return { filas: filasDePaginas(paginas, req), texto: paginas.flat().map(i => i.str).join(' ') }
   }
   if (ext === 'xlsx') {
     const { default: readXlsx } = await import('read-excel-file/browser')
     const hojas = await readXlsx(file)
     const matriz = Array.isArray(hojas[0]?.data) ? hojas[0].data : hojas
-    return { filas: filasDeTabla(matriz), texto: matriz.flat().filter(v => v != null).join(' ') }
+    return { filas: filasDeTabla(matriz, req), texto: matriz.flat().filter(v => v != null).join(' ') }
   }
   throw new Error('Formato no soportado: sube un PDF o un Excel (.xlsx)')
 }
@@ -160,4 +165,21 @@ export function datosGuia(texto) {
     guia: guia ? `${guia[1]}-${guia[2]}` : '',
     fecha: f?.includes('/') ? f.split('/').reverse().join('-') : (f ?? ''),
   }
+}
+
+// Archivo de ubicaciones (ej. salidas de almacén): solo cambia la ubicación, nunca el stock.
+// La última fila de cada repuesto manda. existentes: { codigo_norm, codigo, descripcion, ubicacion, en_almacen }
+export function planUbicaciones(filas, existentes) {
+  const porNorm = new Map()
+  for (const e of existentes) if (!porNorm.has(e.codigo_norm) || e.en_almacen) porNorm.set(e.codigo_norm, e)
+  const cambios = new Map(), sinCruce = new Map()
+  for (const f of filas) {
+    const ubicacion = String(f.ubicacion ?? '').trim()
+    if (!ubicacion || !(f.codigo || f.descripcion)) continue
+    const e = porNorm.get(normCodigo(f.codigo) || '\0') ?? porNorm.get(claveAlterna(f) || '\0') ?? porNorm.get(claveCodigo(f))
+    if (e) cambios.set(e.codigo_norm, { codigo_norm: e.codigo_norm, codigo: e.codigo, descripcion: e.descripcion, antes: e.ubicacion ?? '', ubicacion })
+    else sinCruce.set(claveCodigo(f), { codigo: f.codigo, descripcion: f.descripcion, ubicacion })
+  }
+  const todos = [...cambios.values()]
+  return { cambios: todos.filter(c => c.antes !== c.ubicacion), iguales: todos.length - todos.filter(c => c.antes !== c.ubicacion).length, sinCruce: [...sinCruce.values()] }
 }
