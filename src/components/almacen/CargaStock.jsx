@@ -17,14 +17,25 @@ export function CargaStock({ modo, onClose }) {
   const [error, setError] = useState('')
   const [repetida, setRepetida] = useState(null)
   const [editando, setEditando] = useState(null)
+  const [cola, setCola] = useState([])
+  const [total, setTotal] = useState(0)
   const aplicar = useAplicarCarga()
   const cfg = MODOS[modo]
 
-  const elegir = async (e) => {
-    const file = e.target.files?.[0]
+  // Varias guías: se leen de una en una; la siguiente se lee tras aplicar la anterior, con el stock ya sumado
+  const elegir = (e) => {
+    const files = [...(e.target.files ?? [])]
     e.target.value = ''
-    if (!file) return
-    setError(''); setPlan(null); setCargando(true)
+    if (!files.length) return
+    setTotal(files.length); setCola(files.slice(1)); leer(files[0])
+  }
+  const siguiente = () => {
+    if (!cola.length) return onClose()
+    const [f, ...resto] = cola
+    setCola(resto); leer(f)
+  }
+  const leer = async (file) => {
+    setError(''); setPlan(null); setEditando(null); setCargando(true)
     try {
       const p = await prepararCarga(file, modo)
       // víveres y similares vienen en la misma guía pero no son stock de almacén: se proponen excluidos
@@ -38,7 +49,7 @@ export function CargaStock({ modo, onClose }) {
     setRepetida(guia.trim() ? await guiaCargada(guia).catch(() => null) : null)
   }
   const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida)
-  const confirmar = () => aplicar.mutate({ ...plan, actualizar: plan.actualizar.filter(f => !f.excluir), nuevos: plan.nuevos.filter(f => !f.excluir) }, { onSuccess: onClose, onError: (err) => setError(err.message) })
+  const confirmar = () => aplicar.mutate({ ...plan, actualizar: plan.actualizar.filter(f => !f.excluir), nuevos: plan.nuevos.filter(f => !f.excluir) }, { onSuccess: siguiente, onError: (err) => setError(err.message) })
   const filas = plan ? [...plan.actualizar, ...plan.nuevos] : []
   const excluidos = filas.filter(f => f.excluir).length
   // Solo filas por cilindro (ya convertidas a galones): se corrige la cantidad y se recalcula el nuevo stock
@@ -53,10 +64,12 @@ export function CargaStock({ modo, onClose }) {
       <div className="flex flex-col gap-4">
         <p className="text-sm text-slate-600">{cfg?.ayuda}</p>
         <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 rounded-xl p-6 text-sm text-slate-600 cursor-pointer hover:border-emerald-500 hover:text-emerald-700">
-          <Upload size={18} aria-hidden />{cargando ? 'Leyendo archivo…' : 'Elegir PDF o Excel (.xlsx)'}
-          <input type="file" accept=".pdf,.xlsx" className="sr-only" onChange={elegir} disabled={cargando} />
+          <Upload size={18} aria-hidden />{cargando ? 'Leyendo archivo…' : modo === 'ingreso' ? 'Elegir una o varias guías (PDF o Excel)' : 'Elegir PDF o Excel (.xlsx)'}
+          <input type="file" accept=".pdf,.xlsx" multiple={modo === 'ingreso'} className="sr-only" onChange={elegir} disabled={cargando || aplicar.isPending} />
         </label>
+        {total > 1 && <p className="text-sm font-medium text-slate-700 tabular-nums">Guía {total - cola.length} de {total}{plan?.archivo && <span className="font-normal text-slate-500"> · {plan.archivo}</span>}</p>}
         {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && cola.length > 0 && !plan && <Button variant="outline" className="self-start" onClick={siguiente}>Saltar a la siguiente guía</Button>}
         {plan && (
           <>
             {modo === 'ingreso' && (
@@ -108,7 +121,8 @@ export function CargaStock({ modo, onClose }) {
             {filas.length > 200 && <p className="text-xs text-slate-500">Mostrando 200 de {nf(filas.length)} filas; se aplican todas.</p>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={onClose}>Cancelar</Button>
-              <Button onClick={confirmar} disabled={aplicar.isPending || falta}>{aplicar.isPending ? 'Aplicando…' : 'Aplicar'}</Button>
+              {cola.length > 0 && <Button variant="outline" onClick={siguiente} disabled={aplicar.isPending}>Saltar esta guía</Button>}
+              <Button onClick={confirmar} disabled={aplicar.isPending || falta}>{aplicar.isPending ? 'Aplicando…' : cola.length ? 'Aplicar y siguiente' : 'Aplicar'}</Button>
             </div>
           </>
         )}
