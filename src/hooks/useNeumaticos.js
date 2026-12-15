@@ -61,6 +61,18 @@ export function useNeuHistorial(equipoId) {
   })
 }
 
+export function useEditarHorometroNeu() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, horometro }) => {
+      const { data, error } = await supabase.from('neu_cocada').update({ horometro }).eq('id', id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('No se pudo guardar (sin permiso de edición)')
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['neu_cocada'] }); qc.invalidateQueries({ queryKey: ['neu_historial'] }) },
+  })
+}
+
 export function useRegistrarCocada() {
   const qc = useQueryClient()
   return useMutation({

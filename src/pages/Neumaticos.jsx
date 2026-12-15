@@ -1,14 +1,14 @@
 import { useState, lazy, Suspense } from 'react'
 
 const Visor3D = lazy(() => import('../components/neumaticos/Visor3D'))
-import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge, Pencil } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarHorometroNeu, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -419,6 +419,13 @@ function HistorialNeu({ mediciones }) {
   const [equipoId, setEquipoId] = useState('')
   const id = equipoId || mediciones[0]?.equipo_id
   const { data: filas = [], isLoading } = useNeuHistorial(id)
+  const editar = useEditarHorometroNeu()
+  const [edit, setEdit] = useState(null) // { id, valor }
+  const guardarHoro = () => {
+    if (!edit) return
+    const horometro = edit.valor === '' ? null : Number(edit.valor)
+    editar.mutate({ id: edit.id, horometro }, { onSuccess: () => setEdit(null), onError: e => alert(e.message) })
+  }
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
   const minFila = (r) => {
     const v = POSICIONES.map(p => minCocada(r[p.keyE], r[p.keyI])).filter(x => x != null)
@@ -456,7 +463,25 @@ function HistorialNeu({ mediciones }) {
                 return (
                   <tr key={r.id} className="hover:bg-slate-50/80">
                     <td className="px-3 py-2 font-medium tabular-nums text-slate-800 whitespace-nowrap">{fmt(r.fecha)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{r.horometro ?? '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                      {edit?.id === r.id ? (
+                        <input type="number" autoFocus aria-label="Horómetro de la medición" value={edit.valor}
+                          disabled={editar.isPending}
+                          onChange={e => setEdit({ id: r.id, valor: e.target.value })}
+                          onKeyDown={e => { if (e.key === 'Enter') guardarHoro(); if (e.key === 'Escape') setEdit(null) }}
+                          onBlur={guardarHoro}
+                          className="w-24 rounded border border-sky-300 px-1.5 py-0.5 text-right tabular-nums" />
+                      ) : (
+                        <span className="inline-flex items-center gap-1">
+                          {r.horometro ?? '—'}
+                          <button type="button" onClick={() => setEdit({ id: r.id, valor: r.horometro ?? '' })}
+                            aria-label={`Editar horómetro del ${fmt(r.fecha)}`}
+                            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-sky-600 cursor-pointer">
+                            <Pencil size={12} />
+                          </button>
+                        </span>
+                      )}
+                    </td>
                     {POSICIONES.map(p => {
                       const v = minCocada(r[p.keyE], r[p.keyI])
                       return (
