@@ -508,13 +508,85 @@ function HistorialNeu({ mediciones }) {
   )
 }
 
+// ── Desgaste entre dos mediciones registradas ──────────────────────────────
+function DesgasteNeu({ equipoId }) {
+  const { data: filas = [], isLoading } = useNeuHistorial(equipoId)
+  const [desdeId, setDesdeId] = useState('')
+  const [hastaId, setHastaId] = useState('')
+  const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
+
+  if (isLoading) return <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
+  if (filas.length < 2) return <EmptyState icon={Gauge} title="Sin datos para comparar" text="Se necesitan al menos 2 mediciones registradas de este equipo" />
+
+  const porId = (id) => filas.find(r => String(r.id) === String(id))
+  let a = porId(desdeId) ?? filas[1]
+  let b = porId(hastaId) ?? filas[0]
+  if (a.fecha > b.fecha) [a, b] = [b, a]
+  const dias = Math.round((new Date(b.fecha) - new Date(a.fecha)) / 864e5)
+  const horas = a.horometro != null && b.horometro != null ? b.horometro - a.horometro : null
+  const delta = (k) => a[k] != null && b[k] != null ? Math.round((a[k] - b[k]) * 10) / 10 : null
+  const deltas = POSICIONES.flatMap(p => [delta(p.keyE), delta(p.keyI)]).filter(v => v != null)
+  const max = deltas.length ? Math.max(...deltas) : null
+  const prom = deltas.length ? Math.round(deltas.reduce((s, v) => s + v, 0) / deltas.length * 10) / 10 : null
+  const opciones = filas.map(r => <option key={r.id} value={r.id}>{fmt(r.fecha)}{r.horometro != null ? ` · ${r.horometro} h` : ''}</option>)
+  const celda = (k) => {
+    const d = delta(k)
+    return (
+      <td className="px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
+        <span className="text-slate-500">{a[k] ?? '—'} → {b[k] ?? '—'}</span>
+        <span className={`ml-2 font-bold ${d == null ? 'text-slate-400' : d > 0 ? 'text-red-600' : 'text-slate-500'}`}>{d == null ? '—' : d > 0 ? `−${d}` : d < 0 ? `+${-d}` : '0'}</span>
+      </td>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-48"><Select label="Desde" value={a.id} onChange={e => setDesdeId(e.target.value)}>{opciones}</Select></div>
+        <div className="w-48"><Select label="Hasta" value={b.id} onChange={e => setHastaId(e.target.value)}>{opciones}</Select></div>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+        {[['Días', dias], ['Horas trabajadas', horas ?? 'falta horómetro'], ['Desgaste máx.', max != null ? `${max} mm` : '—'], ['Desgaste prom.', prom != null ? `${prom} mm` : '—']].map(([t, v]) => (
+          <div key={t} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <p className="text-xs text-slate-500">{t}</p>
+            <p className="font-bold tabular-nums text-slate-900">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2 text-left font-semibold">Pos.</th>
+              <th className="px-2 py-2 text-center font-semibold">Exterior (mm)</th>
+              <th className="px-2 py-2 text-center font-semibold">Interior (mm)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {POSICIONES.map(p => (
+              <tr key={p.num}>
+                <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
+                {celda(p.keyE)}
+                {celda(p.keyI)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
+          Valor anterior → actual. En rojo los mm de cocada perdidos entre {fmt(a.fecha)} y {fmt(b.fecha)}.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 // ── Página principal ───────────────────────────────────────────────────────
 export default function Neumaticos() {
   const { data: mediciones = [], isLoading } = useNeuCocada()
   const [showForm, setShowForm] = useState(false)
   const [filtro, setFiltro] = useState('todos')
   const [detalle, setDetalle] = useState(null)
-  const [modo3D,  setModo3D]  = useState(false)
+  const [vista, setVista] = useState('2d') // '3d' | '2d' | 'desgaste'
 
   const posMin = (m) => POSICIONES.map(p => minCocada(m[p.keyE], m[p.keyI]))
 
@@ -606,21 +678,21 @@ export default function Neumaticos() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
               <div className="flex rounded-lg border border-slate-200 bg-white overflow-hidden">
-                <button onClick={() => setModo3D(true)}
-                  className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${modo3D ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-                  🧊 Vista 3D
-                </button>
-                <button onClick={() => setModo3D(false)}
-                  className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border-l border-slate-200 ${!modo3D ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
-                  📋 Vista 2D
-                </button>
+                {[['3d', '🧊 Vista 3D'], ['2d', '📋 Vista 2D'], ['desgaste', '📉 Desgaste']].map(([v, t], i) => (
+                  <button key={v} onClick={() => setVista(v)}
+                    className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${i ? 'border-l border-slate-200' : ''} ${vista === v ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
-            {modo3D
+            {vista === '3d'
               ? <Suspense fallback={<div className="flex h-[480px] items-center justify-center text-slate-400 text-sm">Cargando visor 3D…</div>}>
                   <Visor3D row={detalle} onRegistrar={() => { setShowForm(detalle.equipo_id ?? detalle.equipo?.id ?? true); setDetalle(null) }} />
                 </Suspense>
-              : <TruckLayout row={detalle} />
+              : vista === 'desgaste'
+                ? <DesgasteNeu equipoId={detalle.equipo_id ?? detalle.equipo?.id} />
+                : <TruckLayout row={detalle} />
             }
           </div>
         )}
