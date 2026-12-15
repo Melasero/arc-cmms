@@ -4,7 +4,7 @@ import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
 import {
-  usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro,
+  usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM,
   pmTipo, calcNextPM,
 } from '../hooks/useMantenimiento'
 
@@ -338,7 +338,40 @@ function MenuAcciones({ onHistorial }) {
   )
 }
 
+// Corregir ciclo: mueve el "último PM" adelante/atrás para que el siguiente sea el correcto
+function ModalCorregirCiclo({ equipo, pmDone, onClose }) {
+  const [n, setN] = useState(pmDone)
+  const corregir = useCorregirCicloPM()
+  const btn = 'w-10 h-10 rounded-lg border border-slate-300 text-lg font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer'
+  return (
+    <Modal open onClose={onClose} title={`Corregir ciclo PM — ${equipo.codigo}`}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-slate-600">Usa las flechas hasta que el <b>siguiente PM</b> sea el que realmente le toca. El historial no se modifica.</p>
+        <div className="flex items-center justify-center gap-4">
+          <button className={btn} disabled={n <= 0} onClick={() => setN(n - 1)} aria-label="Retroceder un PM">‹</button>
+          <div className="text-center min-w-48">
+            <p className="text-xs text-slate-500">Último ejecutado</p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{n} <PmBadge tipo={pmTipo(n)} /></> : '—'}</p>
+            <p className="text-xs text-slate-500 mt-2">Siguiente</p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{n + 1} <PmBadge tipo={pmTipo(n + 1)} /></p>
+          </div>
+          <button className={btn} onClick={() => setN(n + 1)} aria-label="Avanzar un PM">›</button>
+        </div>
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button onClick={onClose} className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Cancelar</button>
+          <button disabled={n === pmDone || corregir.isPending}
+            onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
+            className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer flex items-center gap-2">
+            <Check size={14} />{corregir.isPending ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
+  const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
     ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone)
@@ -357,19 +390,24 @@ function EquipoRow({ equipo, pmDone, onHistorial, onRegistrar }) {
         <div className="text-xs text-slate-500 truncate max-w-[180px] capitalize">{equipo.tipo ?? equipo.nombre}</div>
       </td>
       {/* Último PM ejecutado */}
-      <td className="px-4 py-3">
+      <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+        {corrigiendo && <ModalCorregirCiclo equipo={equipo} pmDone={pmDone} onClose={() => setCorrigiendo(false)} />}
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
               <span className="font-mono font-bold text-slate-900 text-sm">PM#{pmDone}</span>
               <PmBadge tipo={pmTipo(pmDone)} />
+              <button onClick={() => setCorrigiendo(true)} title="Corregir ciclo si el equipo está desfasado" aria-label={`Corregir ciclo PM de ${equipo.codigo}`}
+                className="p-1 rounded text-slate-400 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"><Pencil size={13} /></button>
             </div>
             <span className="text-xs text-slate-500 tabular-nums">
               {equipo.fecha_ultima_pm ? new Date(String(equipo.fecha_ultima_pm).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
               {equipo.ultima_hora_pm != null && <> · {Number(equipo.ultima_hora_pm).toLocaleString()} h</>}
             </span>
           </div>
-        ) : <span className="text-slate-500 text-xs">—</span>}
+        ) : (
+          <button onClick={() => setCorrigiendo(true)} className="text-slate-500 text-xs hover:text-sky-600 cursor-pointer inline-flex items-center gap-1">— <Pencil size={12} /></button>
+        )}
       </td>
       {/* Horómetro actual — editable */}
       <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>

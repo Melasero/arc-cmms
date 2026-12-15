@@ -116,6 +116,18 @@ export function useRegistrarPM() {
   })
 }
 
+// Corrige la posición en el ciclo cuando el equipo quedó desfasado (no toca el historial)
+export function useCorregirCicloPM() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, pmNum }) => {
+      const { error } = await supabase.from('equipos').update({ ultimo_pm_num: pmNum }).eq('id', equipoId)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
+  })
+}
+
 export function useUpdateHorometro() {
   const qc = useQueryClient()
   return useMutation({
