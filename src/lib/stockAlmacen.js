@@ -166,20 +166,3 @@ export function datosGuia(texto) {
     fecha: f?.includes('/') ? f.split('/').reverse().join('-') : (f ?? ''),
   }
 }
-
-// Archivo de ubicaciones (ej. salidas de almacén): solo cambia la ubicación, nunca el stock.
-// La última fila de cada repuesto manda. existentes: { codigo_norm, codigo, descripcion, ubicacion, en_almacen }
-export function planUbicaciones(filas, existentes) {
-  const porNorm = new Map()
-  for (const e of existentes) if (!porNorm.has(e.codigo_norm) || e.en_almacen) porNorm.set(e.codigo_norm, e)
-  const cambios = new Map(), sinCruce = new Map()
-  for (const f of filas) {
-    const ubicacion = String(f.ubicacion ?? '').trim()
-    if (!ubicacion || !(f.codigo || f.descripcion)) continue
-    const e = porNorm.get(normCodigo(f.codigo) || '\0') ?? porNorm.get(claveAlterna(f) || '\0') ?? porNorm.get(claveCodigo(f))
-    if (e) cambios.set(e.codigo_norm, { codigo_norm: e.codigo_norm, codigo: e.codigo, descripcion: e.descripcion, antes: e.ubicacion ?? '', ubicacion })
-    else sinCruce.set(claveCodigo(f), { codigo: f.codigo, descripcion: f.descripcion, ubicacion })
-  }
-  const todos = [...cambios.values()]
-  return { cambios: todos.filter(c => c.antes !== c.ubicacion), iguales: todos.length - todos.filter(c => c.antes !== c.ubicacion).length, sinCruce: [...sinCruce.values()] }
-}

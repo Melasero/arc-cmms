@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
 import { normCodigo } from '../lib/repuestos'
-import { leerArchivo, juntar, planificar, planUbicaciones, claveAlterna, claveCodigo, datosGuia } from '../lib/stockAlmacen'
+import { leerArchivo, juntar, planificar, claveAlterna, claveCodigo, datosGuia } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
 
 const BUCKET = 'repuestos'
@@ -272,19 +272,6 @@ async function subirStock(actualizar, nuevos, aCero) {
       if (error) throw error
     }
   }
-}
-
-// Archivo de ubicaciones (PDF/Excel con código y ubicación): arma los cambios sin escribir nada
-export async function prepararUbicaciones(file) {
-  const { filas } = await leerArchivo(file, ['codigo', 'ubicacion'])
-  const claves = [...new Set(filas.flatMap(f => [normCodigo(f.codigo), claveAlterna(f), claveCodigo(f)]).filter(Boolean))]
-  const existentes = []
-  for (let i = 0; i < claves.length; i += LOTE) {
-    const { data, error } = await supabase.from('repuestos_gds').select('codigo_norm,codigo,descripcion,ubicacion,en_almacen').in('codigo_norm', claves.slice(i, i + LOTE))
-    if (error) throw error
-    existentes.push(...data)
-  }
-  return { archivo: file.name, filas: filas.filter(f => String(f.ubicacion ?? '').trim()).length, ...planUbicaciones(filas, existentes) }
 }
 
 // cambios: [{ codigo_norm, ubicacion }] — sirve para el archivo y para la edición manual de una fila
