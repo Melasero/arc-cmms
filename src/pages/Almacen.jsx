@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -11,7 +11,7 @@ import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
 import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
 import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
-import { Solped } from '../components/almacen/Solped'
+import { Solped, HistorialSolped } from '../components/almacen/Solped'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
@@ -47,6 +47,7 @@ export default function Almacen() {
   const [ver, setVer] = useState(PAGINA)
   const [ampliada, setAmpliada] = useState(null)
   const [carga, setCarga] = useState(null)
+  const [solpedEdit, setSolpedEdit] = useState(null)
   const [nuevo, setNuevo] = useState(false)
   const [unirDe, setUnirDe] = useState(null)
   const [orden, setOrden] = useState(null) // { col, dir: 1 | -1 }
@@ -114,6 +115,7 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('salida')} disabled={cargando}><PackageMinus size={16} />Salidas</Button>
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
+        <Button variant="outline" onClick={() => setCarga('solpedHist')}><History size={16} />Historial de SOLPED</Button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
       {cargando ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
@@ -205,7 +207,8 @@ export default function Almacen() {
       {(carga === 'reemplazo' || carga === 'ingreso') && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
       <ValeSalida open={carga === 'salida'} onClose={() => setCarga(null)} items={items} />
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
-      {carga === 'solped' && <Solped onClose={() => setCarga(null)} items={items} />}
+      {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
+      {carga === 'solpedHist' && <HistorialSolped onClose={() => setCarga(null)} onEditar={(x) => { setSolpedEdit(x); setCarga('solped') }} />}
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>

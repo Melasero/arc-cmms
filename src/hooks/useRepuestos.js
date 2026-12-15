@@ -441,8 +441,23 @@ export function useSolpeds() {
 export function useGuardarSolped() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ cabecera, filas }) => {
-      const { error } = await supabase.from('solpeds').upsert({ numero: cabecera.numero.trim(), fecha: cabecera.fecha, cabecera, filas }, { onConflict: 'numero' })
+    // con id = edición de una SOLPED del histórico (permite cambiarle el N°); sin id = nueva o mismo N°
+    mutationFn: async ({ id, cabecera, filas }) => {
+      const row = { numero: cabecera.numero.trim(), fecha: cabecera.fecha, cabecera, filas }
+      const q = id ? supabase.from('solpeds').update(row).eq('id', id) : supabase.from('solpeds').upsert(row, { onConflict: 'numero' })
+      const { data, error } = await q.select('id').single()
+      if (error) throw error
+      return data.id
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'solpeds'] }),
+  })
+}
+
+export function useBorrarSolped() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from('solpeds').delete().eq('id', id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'solpeds'] }),

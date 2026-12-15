@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { Input, Select } from '../ui/Input'
 import { useEquiposSelect } from '../../hooks/useOrdenes'
 import { normCodigo } from '../../lib/repuestos'
-import { useSolpeds, useGuardarSolped } from '../../hooks/useRepuestos'
+import { useSolpeds, useGuardarSolped, useBorrarSolped } from '../../hooks/useRepuestos'
 
 const hoy = () => new Date().toLocaleDateString('sv-SE')
 const fmt = (d) => d.split('-').reverse().join('/')
@@ -96,14 +96,16 @@ const abrirImpresion = (h, filas) => {
   return true
 }
 
-// SOLPED: genera el formato oficial para imprimir y lo guarda en el histórico; no toca el stock
-export function Solped({ onClose, items }) {
+// SOLPED: genera el formato oficial para imprimir y lo guarda en el histórico; no toca el stock.
+// inicial = fila del histórico a editar (borrador o emitida)
+export function Solped({ onClose, items, inicial }) {
   const prefs = leerPrefs()
-  const [h, setH] = useState({
+  const [id, setId] = useState(inicial?.id ?? null)
+  const [h, setH] = useState(() => inicial ? { ...inicial.cabecera, numero: inicial.numero } : {
     numero: prefs.numero ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
     area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG',
   })
-  const [filas, setFilas] = useState([filaVacia()])
+  const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : [filaVacia()])
   const equipos = useEquiposSelect().data ?? []
   const guardar = useGuardarSolped()
   const porNorm = useMemo(() => new Map(items.map((i) => [i.codigo_norm, i])), [items])
@@ -121,27 +123,31 @@ export function Solped({ onClose, items }) {
     if (!validas.length) { alert('Agrega al menos un repuesto con descripción.'); return false }
     return true
   }
-  // Imprimir y PDF también guardan: lo que se emite queda siempre en el histórico
-  const alHistorico = (msgOk) => {
-    guardar.mutate({ cabecera: h, filas: validas }, {
-      onSuccess: () => msgOk && setAviso(msgOk),
+  // Guardar solo = borrador; imprimir o PDF la marcan como emitida. Todo queda en el histórico.
+  const alHistorico = (msgOk, emitida = false) => {
+    const cab = { ...h, emitida: emitida || !!h.emitida }
+    setH(cab)
+    guardar.mutate({ id, cabecera: cab, filas: validas }, {
+      onSuccess: (nid) => { setId(nid); if (msgOk) setAviso(msgOk) },
       onError: (e) => alert('No se pudo guardar en el histórico: ' + e.message),
     })
-    try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
+    if (!inicial) try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
   }
-  const guardarSolo = () => { if (valido()) alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`) }
-  const imprimir = () => { if (valido() && abrirImpresion(h, validas)) alHistorico() }
+  const guardarSolo = () => { if (valido()) alHistorico(`SOLPED N° ${h.numero} guardada${h.emitida ? '' : ' como borrador'}.`) }
+  // Se guarda primero: aunque falle la ventana o el PDF, la SOLPED queda en el histórico
+  const imprimir = () => { if (!valido()) return; alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`, true); abrirImpresion(h, validas) }
   const [haciendoPdf, setHaciendoPdf] = useState(false)
   const pdf = async () => {
     if (!valido()) return
+    alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`, true)
     setHaciendoPdf(true)
-    try { await descargarPdf(h, validas); alHistorico(`PDF descargado y SOLPED N° ${h.numero} guardada en el histórico.`) }
-    catch (e) { alert('No se pudo generar el PDF: ' + e.message) }
+    try { await descargarPdf(h, validas); setAviso(`PDF descargado y SOLPED N° ${h.numero} guardada en el histórico.`) }
+    catch (e) { alert('No se pudo generar el PDF (la SOLPED sí quedó guardada): ' + (e?.message ?? e)) }
     finally { setHaciendoPdf(false) }
   }
 
   return (
-    <Modal open onClose={onClose} title="Solicitud de pedido (SOLPED)" size="xl">
+    <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl">
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
         <Input label="N° de solicitud *" value={h.numero} onChange={setHdr('numero')} placeholder="368" />
         <div className="md:col-span-2"><Input label="Solicitante" value={h.solicitante} onChange={setHdr('solicitante')} placeholder="ABEL ROQUE" /></div>
@@ -185,27 +191,31 @@ export function Solped({ onClose, items }) {
         <Button variant="outline" size="sm" onClick={() => setFilas((xs) => [...xs, filaVacia()])}><Plus size={14} />Agregar fila</Button>
         <span className="text-xs text-slate-500">No cambia el stock.</span>
         <span className="ml-auto flex flex-wrap gap-2">
-          <Button variant="outline" onClick={guardarSolo} disabled={guardar.isPending}><Save size={16} />Guardar</Button>
+          <Button variant="outline" onClick={guardarSolo} disabled={guardar.isPending}><Save size={16} />{h.emitida ? 'Guardar' : 'Guardar borrador'}</Button>
           <Button variant="outline" onClick={pdf} disabled={haciendoPdf}><FileDown size={16} />{haciendoPdf ? 'Generando PDF…' : 'Guardar PDF'}</Button>
           <Button onClick={imprimir}><Printer size={16} />Imprimir</Button>
         </span>
       </div>
       {aviso && <p role="status" className="mt-2 text-sm text-emerald-700">{aviso}</p>}
-      <HistorialSolped onCargar={(x) => { setH(x.cabecera); setFilas(x.filas.map((f) => ({ ...filaVacia(), ...f }))) }} />
     </Modal>
   )
 }
 
-// Histórico de SOLPED generadas: reimprimir tal cual o cargarla en el formulario para corregir / copiar
-function HistorialSolped({ onCargar }) {
+// Histórico de SOLPED: borradores y emitidas; editar, reimprimir o borrar
+export function HistorialSolped({ onClose, onEditar }) {
   const { data = [], error, isLoading } = useSolpeds()
+  const borrar = useBorrarSolped()
   const [q, setQ] = useState('')
   const t = q.trim().toLowerCase()
   const vista = data.filter((x) => !t || [x.numero, x.cabecera?.solicitante, ...x.filas.flatMap((f) => [f.parte, f.descripcion, f.categoria])].some((v) => v?.toLowerCase().includes(t)))
+  const alBorrar = (x) => {
+    if (!confirm(`¿Borrar la SOLPED N° ${x.numero}? No se puede deshacer.`)) return
+    borrar.mutate(x.id, { onError: (e) => alert('No se pudo borrar: ' + e.message) })
+  }
   return (
-    <section className="mt-5 border-t border-slate-200/80 pt-4">
+    <Modal open onClose={onClose} title="Historial de SOLPED" size="xl">
       <div className="flex flex-wrap items-center gap-3 mb-2">
-        <h3 className="text-sm font-semibold text-slate-800">SOLPED generadas <span className="text-slate-500 font-normal tabular-nums">({data.length})</span></h3>
+        <p className="text-sm text-slate-600"><span className="tabular-nums">{data.length}</span> guardadas · {data.filter((x) => x.cabecera?.emitida === false).length} borradores</p>
         <div className="relative ml-auto w-full sm:w-72">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N°, solicitante, código, equipo…" aria-label="Buscar SOLPED" className={`${IN} pl-8`} />
@@ -213,9 +223,9 @@ function HistorialSolped({ onCargar }) {
       </div>
       {error ? <p className="text-xs text-red-600">Histórico: {error.message}</p>
         : isLoading ? <p className="text-xs text-slate-500">Cargando…</p>
-        : !vista.length ? <p className="text-sm text-slate-500 py-4 text-center">{data.length ? 'Sin resultados' : 'Aún no hay SOLPED guardadas. Se guardan al imprimir.'}</p>
+        : !vista.length ? <p className="text-sm text-slate-500 py-4 text-center">{data.length ? 'Sin resultados' : 'Aún no hay SOLPED guardadas.'}</p>
         : (
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200/80 rounded-lg">
+          <div className="max-h-[65vh] overflow-y-auto divide-y divide-slate-100 border border-slate-200/80 rounded-lg">
             {vista.map((x) => (
               <div key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm tabular-nums">
                 <span className="font-mono font-semibold text-slate-900 w-16">N° {x.numero}</span>
@@ -224,15 +234,19 @@ function HistorialSolped({ onCargar }) {
                 <span className="text-slate-500 min-w-0 flex-1 truncate" title={x.filas.map((f) => f.descripcion).join(' · ')}>
                   {x.filas.length} ítem{x.filas.length === 1 ? '' : 's'} · {x.filas.map((f) => f.descripcion).join(' · ')}
                 </span>
+                {x.cabecera?.emitida === false && <span className="rounded-full bg-amber-50 text-amber-800 text-[11px] font-medium px-2 py-0.5">Borrador</span>}
+                {x.cabecera?.emitida && <span className="rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium px-2 py-0.5">Emitida</span>}
                 {x.filas.some((f) => f.atencion === 'URGENTE') && <span className="rounded-full bg-red-50 text-red-700 text-[11px] font-medium px-2 py-0.5">Urgente</span>}
                 <span className="flex gap-1">
-                  <Button variant="outline" size="sm" onClick={() => onCargar(x)} title="Cargar en el formulario para corregir o copiar"><PencilLine size={14} />Cargar</Button>
+                  <Button variant="outline" size="sm" onClick={() => onEditar(x)}><PencilLine size={14} />Editar</Button>
                   <Button variant="outline" size="sm" onClick={() => abrirImpresion(x.cabecera, x.filas)}><Printer size={14} />Reimprimir</Button>
+                  <button type="button" onClick={() => alBorrar(x)} disabled={borrar.isPending} title="Borrar SOLPED"
+                    className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 size={15} aria-label="Borrar SOLPED" /></button>
                 </span>
               </div>
             ))}
           </div>
         )}
-    </section>
+    </Modal>
   )
 }
