@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Plus, Trash2, Printer } from 'lucide-react'
+import { Plus, Trash2, Printer, Search, PencilLine } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { Input, Select } from '../ui/Input'
 import { useEquiposSelect } from '../../hooks/useOrdenes'
 import { normCodigo } from '../../lib/repuestos'
+import { useSolpeds, useGuardarSolped } from '../../hooks/useRepuestos'
 
 const hoy = () => new Date().toLocaleDateString('sv-SE')
 const fmt = (d) => d.split('-').reverse().join('/')
@@ -67,7 +68,16 @@ export function htmlSolped(h, filas) {
   </table><script>window.onload = () => window.print()</script></body></html>`
 }
 
-// SOLPED: solo genera el formato oficial para imprimir; no toca stock ni guarda nada en la base
+// Abre el formato en una ventana nueva y lanza la impresión. false = el navegador bloqueó la ventana.
+const abrirImpresion = (h, filas) => {
+  const w = window.open('', '_blank', 'width=1200,height=800')
+  if (!w) { alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.'); return false }
+  w.document.write(htmlSolped(h, filas))
+  w.document.close()
+  return true
+}
+
+// SOLPED: genera el formato oficial para imprimir y lo guarda en el histórico; no toca el stock
 export function Solped({ onClose, items }) {
   const prefs = leerPrefs()
   const [h, setH] = useState({
@@ -76,6 +86,7 @@ export function Solped({ onClose, items }) {
   })
   const [filas, setFilas] = useState([filaVacia()])
   const equipos = useEquiposSelect().data ?? []
+  const guardar = useGuardarSolped()
   const porNorm = useMemo(() => new Map(items.map((i) => [i.codigo_norm, i])), [items])
   const setHdr = (k) => (e) => setH((x) => ({ ...x, [k]: e.target.value }))
   const setF = (i, patch) => setFilas((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)))
@@ -88,10 +99,8 @@ export function Solped({ onClose, items }) {
   const imprimir = () => {
     if (!h.numero.trim()) return alert('Pon el N° de la solicitud de pedido.')
     if (!validas.length) return alert('Agrega al menos un repuesto con descripción.')
-    const w = window.open('', '_blank', 'width=1200,height=800')
-    if (!w) return alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.')
-    w.document.write(htmlSolped(h, validas))
-    w.document.close()
+    if (!abrirImpresion(h, validas)) return
+    guardar.mutate({ cabecera: h, filas: validas }, { onError: (e) => alert('Se imprimió, pero no se pudo guardar en el histórico: ' + e.message) })
     try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
   }
 
@@ -138,9 +147,51 @@ export function Solped({ onClose, items }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-3">
         <Button variant="outline" size="sm" onClick={() => setFilas((xs) => [...xs, filaVacia()])}><Plus size={14} />Agregar fila</Button>
-        <span className="text-xs text-slate-500">Solo genera el formato para imprimir; no cambia el stock.</span>
+        <span className="text-xs text-slate-500">Se guarda en el histórico al imprimir; no cambia el stock.</span>
         <Button className="ml-auto" onClick={imprimir}><Printer size={16} />Imprimir SOLPED</Button>
       </div>
+      <HistorialSolped onCargar={(x) => { setH(x.cabecera); setFilas(x.filas.map((f) => ({ ...filaVacia(), ...f }))) }} />
     </Modal>
+  )
+}
+
+// Histórico de SOLPED generadas: reimprimir tal cual o cargarla en el formulario para corregir / copiar
+function HistorialSolped({ onCargar }) {
+  const { data = [], error, isLoading } = useSolpeds()
+  const [q, setQ] = useState('')
+  const t = q.trim().toLowerCase()
+  const vista = data.filter((x) => !t || [x.numero, x.cabecera?.solicitante, ...x.filas.flatMap((f) => [f.parte, f.descripcion, f.categoria])].some((v) => v?.toLowerCase().includes(t)))
+  return (
+    <section className="mt-5 border-t border-slate-200/80 pt-4">
+      <div className="flex flex-wrap items-center gap-3 mb-2">
+        <h3 className="text-sm font-semibold text-slate-800">SOLPED generadas <span className="text-slate-500 font-normal tabular-nums">({data.length})</span></h3>
+        <div className="relative ml-auto w-full sm:w-72">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N°, solicitante, código, equipo…" aria-label="Buscar SOLPED" className={`${IN} pl-8`} />
+        </div>
+      </div>
+      {error ? <p className="text-xs text-red-600">Histórico: {error.message}</p>
+        : isLoading ? <p className="text-xs text-slate-500">Cargando…</p>
+        : !vista.length ? <p className="text-sm text-slate-500 py-4 text-center">{data.length ? 'Sin resultados' : 'Aún no hay SOLPED guardadas. Se guardan al imprimir.'}</p>
+        : (
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200/80 rounded-lg">
+            {vista.map((x) => (
+              <div key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm tabular-nums">
+                <span className="font-mono font-semibold text-slate-900 w-16">N° {x.numero}</span>
+                <span className="text-slate-500">{x.fecha ? fmt(x.fecha) : '—'}</span>
+                <span className="text-slate-700">{x.cabecera?.solicitante || '—'}</span>
+                <span className="text-slate-500 min-w-0 flex-1 truncate" title={x.filas.map((f) => f.descripcion).join(' · ')}>
+                  {x.filas.length} ítem{x.filas.length === 1 ? '' : 's'} · {x.filas.map((f) => f.descripcion).join(' · ')}
+                </span>
+                {x.filas.some((f) => f.atencion === 'URGENTE') && <span className="rounded-full bg-red-50 text-red-700 text-[11px] font-medium px-2 py-0.5">Urgente</span>}
+                <span className="flex gap-1">
+                  <Button variant="outline" size="sm" onClick={() => onCargar(x)} title="Cargar en el formulario para corregir o copiar"><PencilLine size={14} />Cargar</Button>
+                  <Button variant="outline" size="sm" onClick={() => abrirImpresion(x.cabecera, x.filas)}><Printer size={14} />Reimprimir</Button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+    </section>
   )
 }

@@ -387,3 +387,22 @@ export function useGuardarUbicaciones() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
 }
+
+// Histórico de SOLPED generadas (no afecta stock)
+export function useSolpeds() {
+  return useQuery({
+    queryKey: ['repuestos', 'solpeds'],
+    queryFn: () => fetchAll(() => supabase.from('solpeds').select('*').order('created_at', { ascending: false })),
+  })
+}
+
+export function useGuardarSolped() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ cabecera, filas }) => {
+      const { error } = await supabase.from('solpeds').upsert({ numero: cabecera.numero.trim(), fecha: cabecera.fecha, cabecera, filas }, { onConflict: 'numero' })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'solpeds'] }),
+  })
+}
