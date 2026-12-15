@@ -71,20 +71,23 @@ export function useAgregarCritico() {
 }
 
 // Comprime (máx. 900 px, JPEG) y rechaza lo que siga pesando más de 500 KB
+// Con gds ({ franquicia, codigo }) la foto va al repuesto del almacén; sin gds, al crítico
 export function useSubirImagenCritico() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ part_number, file }) => {
+    mutationFn: async ({ part_number, file, gds }) => {
       if (!file.type?.startsWith('image/')) throw new Error('El archivo no es una imagen')
       const img = await comprimirImagen(file, 900, 0.75)
       if (img.size > MAX_IMG) throw new Error(`La imagen pesa ${Math.round(img.size / 1024)} KB después de comprimirla (máx. 500 KB)`)
       const ruta = `img/${part_number}-${Date.now()}.${img.name.split('.').pop().toLowerCase()}`
       const up = await supabase.storage.from(BUCKET).upload(ruta, img, { contentType: img.type })
       if (up.error) throw up.error
-      const { error } = await supabase.from('repuestos_criticos').update({ imagen: ruta }).eq('part_number', part_number)
+      const { error } = gds
+        ? await supabase.from('repuestos_gds').update({ imagen: ruta }).eq('franquicia', gds.franquicia).eq('codigo', gds.codigo)
+        : await supabase.from('repuestos_criticos').update({ imagen: ruta }).eq('part_number', part_number)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'criticos'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
 }
 
@@ -132,18 +135,12 @@ export async function guiaCargada(guia) {
   return data
 }
 
-// Totales de todo el catálogo (no solo críticos), sin bajar las filas
-export function useConteoStock() {
+// Lo que está en almacén (vino en el stock o en un ingreso), no el catálogo GDS completo
+export function useAlmacen() {
   return useQuery({
-    queryKey: ['repuestos', 'conteo'],
-    queryFn: async () => {
-      const [t, c] = await Promise.all([
-        supabase.from('repuestos_gds').select('*', { count: 'exact', head: true }),
-        supabase.from('repuestos_gds').select('*', { count: 'exact', head: true }).gt('stock_gds', 0),
-      ])
-      if (t.error || c.error) throw t.error || c.error
-      return { total: t.count, conStock: c.count }
-    },
+    queryKey: ['repuestos', 'almacen'],
+    queryFn: () => fetchAll(() => supabase.from('repuestos_gds')
+      .select('franquicia,codigo,codigo_norm,descripcion,stock_gds,ubicacion,imagen').eq('en_almacen', true).order('codigo')),
   })
 }
 
@@ -184,7 +181,16 @@ export function useAplicarCarga() {
 async function subirStock(actualizar, nuevos, aCero) {
   const lim = ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ubicacion }) =>
     ({ franquicia, codigo, codigo_norm, descripcion, stock_gds, ...(ubicacion ? { ubicacion } : {}) })
-  for (const grupo of [[...actualizar, ...aCero].map(lim), nuevos.map(lim)]) {
+  // lo que viene en el archivo queda marcado como de almacén; lo que pasa a 0 conserva su marca
+  const enAlm = (f) => ({ ...lim(f), en_almacen: true })
+  // un upsert en lote rellena con null las columnas que falten en alguna fila: se agrupa por columnas iguales
+  const grupos = new Map()
+  for (const f of [...actualizar.map(enAlm), ...aCero.map(lim), ...nuevos.map(enAlm)]) {
+    const k = Object.keys(f).sort().join()
+    if (!grupos.has(k)) grupos.set(k, [])
+    grupos.get(k).push(f)
+  }
+  for (const grupo of grupos.values()) {
     for (let i = 0; i < grupo.length; i += 500) {
       const { error } = await supabase.from('repuestos_gds').upsert(grupo.slice(i, i + 500), { onConflict: 'franquicia,codigo' })
       if (error) throw error
