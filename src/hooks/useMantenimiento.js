@@ -122,6 +122,7 @@ export function useRegistrarPM() {
       qc.invalidateQueries({ queryKey: ['preventivos_cerrados'] })
       qc.invalidateQueries({ queryKey: ['historial_pm'] })
       qc.invalidateQueries({ queryKey: ['ordenes'] })
+      qc.invalidateQueries({ queryKey: ['ordenes_equipo'] })
       qc.invalidateQueries({ queryKey: ['kpis'] })
     },
   })
