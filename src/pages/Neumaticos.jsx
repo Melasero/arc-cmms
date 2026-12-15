@@ -8,7 +8,7 @@ import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -536,10 +536,19 @@ function DesgasteNeu({ equipoId }) {
   const { data: filas = [], isLoading } = useNeuHistorial(equipoId)
   const [desdeId, setDesdeId] = useState('')
   const [hastaId, setHastaId] = useState('')
+  const [verRend, setVerRend] = useState(false)
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
 
   if (isLoading) return <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
   if (filas.length < 2) return <EmptyState icon={Gauge} title="Sin datos para comparar" text="Se necesitan al menos 2 mediciones registradas de este equipo" />
+
+  const botonRend = (
+    <button type="button" onClick={() => setVerRend(v => !v)}
+      className={`h-9 rounded-lg border px-3 text-sm font-medium cursor-pointer transition-colors ${verRend ? 'border-slate-200 text-slate-600 hover:bg-slate-50' : 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700'}`}>
+      {verRend ? '← Comparar fechas' : '⏱ Rendimiento'}
+    </button>
+  )
+  if (verRend) return <div className="space-y-3"><div className="flex">{botonRend}</div><RendimientoNeu filas={filas} fmt={fmt} /></div>
 
   const porId = (id) => filas.find(r => String(r.id) === String(id))
   let a = porId(desdeId) ?? filas[1]
@@ -567,6 +576,7 @@ function DesgasteNeu({ equipoId }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-48"><Select label="Desde" value={a.id} onChange={e => setDesdeId(e.target.value)}>{opciones}</Select></div>
         <div className="w-48"><Select label="Hasta" value={b.id} onChange={e => setHastaId(e.target.value)}>{opciones}</Select></div>
+        {botonRend}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
         {[['Días', dias], ['Horas trabajadas', horas ?? 'falta horómetro'], ['Desgaste máx.', max != null ? `${max} mm` : '—'], ['Desgaste prom.', prom != null ? `${prom} mm` : '—']].map(([t, v]) => (
@@ -599,6 +609,56 @@ function DesgasteNeu({ equipoId }) {
           Valor anterior → actual. En rojo los mm de cocada perdidos entre {fmt(a.fecha)} y {fmt(b.fecha)}.
         </p>
       </div>
+    </div>
+  )
+}
+
+// Cuánto dura cada neumático desde que se puso nuevo (proyección hasta la cocada de retiro)
+function RendimientoNeu({ filas, fmt }) {
+  const n = v => v == null ? '—' : v.toLocaleString('es-PE')
+  return (
+    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <th className="px-3 py-2 text-left font-semibold">Pos.</th>
+            <th className="px-2 py-2 text-left font-semibold">Desde</th>
+            <th className="px-2 py-2 text-center font-semibold">Cocada (mm)</th>
+            <th className="px-2 py-2 text-right font-semibold">Trabajado</th>
+            <th className="px-2 py-2 text-right font-semibold" title="Horas (o días) por cada mm de cocada">Rendimiento</th>
+            <th className="px-2 py-2 text-right font-semibold" title={`De ${NEU_PARAMS.nuevo} mm a ${NEU_PARAMS.retiro} mm`}>Vida estimada</th>
+            <th className="px-3 py-2 text-right font-semibold" title={`Hasta llegar a ${NEU_PARAMS.retiro} mm`}>Le queda</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {POSICIONES.map(p => {
+            const r = rendimientoPos(filas, p.keyE, p.keyI)
+            if (!r) return <tr key={p.num}><td className="px-3 py-1.5 font-medium text-slate-800">{p.label}</td><td colSpan={6} className="px-2 py-1.5 text-slate-400">Sin mediciones</td></tr>
+            const u = r.unidad
+            return (
+              <tr key={p.num}>
+                <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
+                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">
+                  {fmt(r.desde)}
+                  {r.cambio && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">nuevo</span>}
+                </td>
+                <td className="px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
+                  <span className="text-slate-500">{r.mmIni} → {r.mmAct}</span>
+                  <span className={`ml-2 font-bold ${r.usado > 0 ? 'text-red-600' : 'text-slate-400'}`}>{r.usado > 0 ? `−${r.usado}` : '0'}</span>
+                </td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-600">{r.horas != null ? `${n(r.horas)} h · ` : ''}{r.dias} días</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{r.porMm ? `${n(Math.round(r.porMm * 10) / 10)} ${u}/mm` : '—'}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">{r.vida ? `${n(r.vida)} ${u}` : '—'}</td>
+                <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap font-bold ${r.queda == null ? 'text-slate-400' : { retiro: 'text-red-600', alerta: 'text-amber-600' }[cocadaStatus(r.mmAct)] ?? 'text-emerald-700'}`}>{r.queda != null ? `${n(r.queda)} ${u}` : '—'}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
+        Por neumático (lado más gastado). "Desde" es el último cambio detectado (la cocada subió ≥5 mm) o la primera medición.
+        Se usan horas si ambas mediciones tienen horómetro; si no, días. Vida estimada = de {NEU_PARAMS.nuevo} a {NEU_PARAMS.retiro} mm al ritmo actual.
+      </p>
     </div>
   )
 }

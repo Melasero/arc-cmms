@@ -23,6 +23,28 @@ export function minCocada(externo, interno) {
   return Math.min(...vals)
 }
 
+// Rendimiento de un neumático desde su último cambio.
+// shortcut: el cambio se detecta cuando la cocada sube ≥5 mm entre mediciones; si un día se registran cambios explícitos, usar esos.
+export function rendimientoPos(filas, keyE, keyI) {
+  const serie = [...filas].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))
+    .map(r => ({ fecha: r.fecha, horometro: r.horometro, mm: minCocada(r[keyE], r[keyI]) }))
+    .filter(x => x.mm != null)
+  if (!serie.length) return null
+  let ini = 0
+  for (let i = 1; i < serie.length; i++) if (serie[i].mm - serie[i - 1].mm >= 5) ini = i
+  const a = serie[ini], b = serie[serie.length - 1]
+  const usado = Math.round((a.mm - b.mm) * 10) / 10
+  const dias = Math.round((new Date(b.fecha) - new Date(a.fecha)) / 864e5)
+  const horas = a.horometro != null && b.horometro != null ? b.horometro - a.horometro : null
+  const [uso, unidad] = horas != null ? [horas, 'h'] : [dias, 'días']
+  const porMm = usado > 0 && uso > 0 ? uso / usado : null
+  return {
+    desde: a.fecha, cambio: ini > 0, mmIni: a.mm, mmAct: b.mm, usado, dias, horas, unidad, porMm,
+    vida: porMm ? Math.round(porMm * (NEU_PARAMS.nuevo - NEU_PARAMS.retiro)) : null,
+    queda: porMm ? Math.max(0, Math.round(porMm * (b.mm - NEU_PARAMS.retiro))) : null,
+  }
+}
+
 export function useNeuCocada() {
   return useQuery({
     queryKey: ['neu_cocada'],
