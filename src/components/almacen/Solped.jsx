@@ -26,7 +26,7 @@ const LOGO = `<svg viewBox="0 0 560 130" style="width:100%;max-height:78px" xmln
 // Hoja impresa: réplica del Excel "SOLICITUD DE PEDIDO" de logística (con letras de columna y números de fila)
 export function htmlSolped(h, filas) {
   const C = (txt, cls = '', span = '') => `<td class="${cls}" ${span}>${txt}</td>`
-  const n = (k) => `<td class="rn">${k}</td>`
+  const n = () => '<td class="rn"></td>' // celda invisible: mantiene el alto de filas vacías (firma)
   const items = [...filas, filaVacia()] // siempre queda una fila numerada en blanco, como el formato
   const pie = 12 + items.length
   const filasItems = items.map((f, i) => `<tr class="it">${n(12 + i)}${C(i + 1, 'c')}${C(esc(f.categoria), 'c')}${C(esc(f.parte), 'c')}${C(esc(f.descripcion))}${C(esc(f.cantidad), 'c')}${C(f.descripcion ? esc(f.um) : '', 'c')}${C(esc(f.marca), 'c')}${f.descripcion ? C(esc(f.atencion), f.atencion === 'URGENTE' ? 'urg' : 'c b') : C('')}</tr>`).join('')
@@ -35,7 +35,7 @@ export function htmlSolped(h, filas) {
   body{font-family:Calibri,Arial,sans-serif;margin:0;color:#000}
   table{border-collapse:collapse;table-layout:fixed;width:100%}
   td{border:1px solid #000;font-size:10px;padding:1px 4px;height:15px;overflow:hidden;white-space:nowrap}
-  .rn,.cl{background:#f2f2f2;color:#444;text-align:center;border-color:#9e9e9e}
+  .rn{border:none;padding:0}
   .c{text-align:center}.b{font-weight:bold}.g{background:#d9d9d9;font-weight:bold;text-align:center}
   .az{background:#9bc2e6;font-weight:bold;text-align:center}
   .urg{background:#ff0000;color:#fff;font-weight:bold;text-align:center}
@@ -45,8 +45,7 @@ export function htmlSolped(h, filas) {
   .grande{font-size:18px;font-weight:bold;text-align:center}
   @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body><table>
-  <colgroup>${[40, 47, 330, 106, 647, 120, 158, 362, 195].map((w) => `<col style="width:${(w / 20.05).toFixed(2)}%">`).join('')}</colgroup>
-  <tr><td class="cl"></td>${['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((l) => `<td class="cl">${l}</td>`).join('')}</tr>
+  <colgroup>${[0, 47, 330, 106, 647, 120, 158, 362, 195].map((w) => `<col style="width:${(w / 19.65).toFixed(2)}%">`).join('')}</colgroup>
   <tr>${n(1)}<td class="logo" colspan="3" rowspan="5">${LOGO}</td>${C('', '', 'colspan="5"')}</tr>
   <tr>${n(2)}${C('REGISTRO LOGISTICA - ARC - 2025', 'c', 'colspan="5" style="background:#d9d9d9"')}</tr>
   <tr>${n(3)}${C(`SOLICITUD DE PEDIDO ${esc(h.numero)} REG-LOGC-${h.fecha.slice(0, 4)}`, 'tit', 'colspan="4" rowspan="3"')}${C('<b>Versión:</b> 003', 'c')}</tr>
