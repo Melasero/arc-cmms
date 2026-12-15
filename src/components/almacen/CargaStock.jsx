@@ -27,6 +27,8 @@ export function CargaStock({ modo, onClose }) {
     setError(''); setPlan(null); setCargando(true)
     try {
       const p = await prepararCarga(file, modo)
+      // víveres y similares vienen en la misma guía pero no son stock de almacén: se proponen excluidos
+      for (const f of [...p.actualizar, ...p.nuevos]) f.excluir = /rancho|v[ií]veres|alimento/i.test(f.descripcion ?? '')
       setPlan(p)
       setRepetida(p.guia ? await guiaCargada(p.guia) : null)
     } catch (err) { setError(err.message) } finally { setCargando(false) }
@@ -36,8 +38,9 @@ export function CargaStock({ modo, onClose }) {
     setRepetida(guia.trim() ? await guiaCargada(guia).catch(() => null) : null)
   }
   const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida)
-  const confirmar = () => aplicar.mutate(plan, { onSuccess: onClose, onError: (err) => setError(err.message) })
+  const confirmar = () => aplicar.mutate({ ...plan, actualizar: plan.actualizar.filter(f => !f.excluir), nuevos: plan.nuevos.filter(f => !f.excluir) }, { onSuccess: onClose, onError: (err) => setError(err.message) })
   const filas = plan ? [...plan.actualizar, ...plan.nuevos] : []
+  const excluidos = filas.filter(f => f.excluir).length
   // Solo filas por cilindro (ya convertidas a galones): se corrige la cantidad y se recalcula el nuevo stock
   const corregir = (f, v) => {
     f.cantidad = Math.max(0, Number(v) || 0)
@@ -70,17 +73,21 @@ export function CargaStock({ modo, onClose }) {
             )}
             <p className="text-sm text-slate-700 tabular-nums">
               {nf(plan.filas)} filas leídas · <b>{nf(plan.actualizar.length)}</b> existentes · <b>{nf(plan.nuevos.length)}</b> nuevos
+              {excluidos > 0 && <> · <b className="text-slate-500">{nf(excluidos)}</b> no se suman</>}
               {plan.aCero.length > 0 && <> · <b className="text-red-600">{nf(plan.aCero.length)}</b> pasan a 0</>}
             </p>
             <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
               <table className="w-full text-xs tabular-nums">
                 <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr>
+                  <th className="p-2 w-8"><span className="sr-only">Sumar</span></th>
                   <th className="text-left p-2">Código</th><th className="text-left p-2">Descripción</th>
                   <th className="text-right p-2">Antes</th><th className="text-right p-2">{modo === 'ingreso' ? '+ Ingreso' : 'Cantidad'}</th><th className="text-right p-2">Nuevo</th>
                 </tr></thead>
                 <tbody>
                   {filas.slice(0, 200).map((f, i) => (
-                    <tr key={i} className="border-t border-slate-100">
+                    <tr key={i} className={`border-t border-slate-100 ${f.excluir ? 'opacity-40 line-through' : ''}`}>
+                      <td className="p-2"><input type="checkbox" checked={!f.excluir} aria-label={`Sumar ${f.descripcion}`}
+                        onChange={() => { f.excluir = !f.excluir; setPlan(p => ({ ...p })) }} /></td>
                       <td className="p-2 font-mono">{f.codigo}{!('antes' in f) && <span className="ml-1 text-emerald-600">nuevo</span>}</td>
                       <td className="p-2 text-slate-600 max-w-[16rem] truncate">{f.descripcion}</td>
                       <td className="p-2 text-right">{nf(f.antes ?? 0)}</td>

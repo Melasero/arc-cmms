@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
 import { normCodigo } from '../lib/repuestos'
-import { leerArchivo, planificar, claveAlterna, datosGuia } from '../lib/stockAlmacen'
+import { leerArchivo, planificar, claveAlterna, claveCodigo, datosGuia } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
 
 const BUCKET = 'repuestos'
@@ -110,7 +110,7 @@ const COLS_GDS = 'franquicia,codigo,codigo_norm,descripcion,stock_gds'
 export async function prepararCarga(file, modo) {
   const { filas, texto } = await leerArchivo(file)
   if (!filas.length) throw new Error('El archivo no tiene filas con código y cantidad')
-  const claves = [...new Set(filas.flatMap(f => [normCodigo(f.codigo), claveAlterna(f)]).filter(Boolean))]
+  const claves = [...new Set(filas.flatMap(f => [normCodigo(f.codigo), claveAlterna(f), claveCodigo(f)]).filter(Boolean))]
   const existentes = []
   for (let i = 0; i < claves.length; i += LOTE) {
     const { data, error } = await supabase.from('repuestos_gds').select(COLS_GDS).in('codigo_norm', claves.slice(i, i + LOTE))
