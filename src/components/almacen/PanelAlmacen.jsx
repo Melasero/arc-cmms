@@ -1,15 +1,14 @@
 import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { PackagePlus, PackageMinus, Undo2, AlertTriangle, XCircle, CheckCircle2 } from 'lucide-react'
+import { PackagePlus, PackageMinus, Undo2 } from 'lucide-react'
 import { useIngresos, useSalidas } from '../../hooks/useRepuestos'
 import { SURFACE, CardHeader } from '../ui/Card'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const dia = (d) => d.toLocaleDateString('en-CA') // yyyy-mm-dd en hora local
 const unidSalida = (s) => s.items.reduce((a, i) => a + (Number(i.despachado) || 0) - (Number(i.devuelto) || 0), 0)
-const ALERTAS_MAX = 8
 
-// Movimientos de los últimos 7 días + alertas de stock bajo + actividad reciente
-export function PanelAlmacen({ items, onVerBajos }) {
+// Movimientos de los últimos 7 días + actividad reciente, lado a lado
+export function PanelAlmacen() {
   const { data: ingresos = [] } = useIngresos()
   const { data: salidas = [] } = useSalidas()
 
@@ -20,16 +19,13 @@ export function PanelAlmacen({ items, onVerBajos }) {
   for (const v of salidas) { const s = !v.anulado && porDia[v.fecha ?? v.created_at?.slice(0, 10)]; if (s) s.salidas += unidSalida(v) }
   const totIn = serie.reduce((a, s) => a + s.ingresos, 0), totOut = serie.reduce((a, s) => a + s.salidas, 0)
 
-  const conMin = items.filter(f => f.minimo > 0)
-  const bajos = conMin.filter(f => f.stock <= f.minimo).sort((a, b) => a.stock / a.minimo - b.stock / b.minimo)
-
   const actividad = [
     ...ingresos.map(g => ({ id: `i${g.id}`, t: g.created_at, tipo: 'ingreso', titulo: `Guía ${g.guia}`, detalle: `${g.items.length} ítems · +${nf(g.items.reduce((a, i) => a + (Number(i.cantidad) || 0), 0))} unid.` })),
     ...salidas.map(s => ({ id: `s${s.id}`, t: s.created_at, tipo: s.anulado ? 'anulado' : 'salida', titulo: `Vale ${s.vale}`, detalle: `${[...new Set(s.items.map(i => i.equipo).filter(Boolean))].join(', ') || 'Sin equipo'} · −${nf(unidSalida(s))} unid.` })),
   ].sort((a, b) => (b.t ?? '').localeCompare(a.t ?? '')).slice(0, 8)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid gap-4 lg:grid-cols-2">
       <section className={`${SURFACE} p-5`}>
         <CardHeader title="Movimientos de stock (7 días)" subtitle="Unidades que entraron por guías y salieron por vales"
           action={<div className="flex gap-4 text-xs tabular-nums">
@@ -54,38 +50,6 @@ export function PanelAlmacen({ items, onVerBajos }) {
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className={`${SURFACE} p-5`}>
-          <CardHeader title="Alertas de stock bajo" subtitle="Repuestos en o por debajo de su stock mínimo"
-            action={bajos.length > ALERTAS_MAX && <button type="button" onClick={onVerBajos} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">Ver los {nf(bajos.length)}</button>} />
-          {!conMin.length ? <p className="text-sm text-slate-500 py-6 text-center">Aún no hay mínimos definidos. Ponlos con el lápiz en la columna <b>Mínimo</b> de la tabla.</p>
-            : !bajos.length ? <p className="flex items-center justify-center gap-2 text-sm text-emerald-700 py-6"><CheckCircle2 size={16} aria-hidden />Todo está por encima del mínimo</p>
-            : <ul className="divide-y divide-slate-100">
-              {bajos.slice(0, ALERTAS_MAX).map(f => {
-                const sin = f.stock <= 0
-                return (
-                  <li key={f.key} className="py-2.5 flex items-center gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="font-mono text-xs text-slate-900 shrink-0">{f.codigo}</span>
-                        <span className="text-sm text-slate-700 truncate">{f.descripcion}</span>
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 rounded-full bg-slate-100 overflow-hidden" role="meter" aria-valuemin={0} aria-valuemax={f.minimo} aria-valuenow={f.stock} aria-label={`Stock de ${f.codigo}`}>
-                          <div className={`h-full rounded-full ${sin ? 'bg-red-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (f.stock / f.minimo) * 100)}%` }} />
-                        </div>
-                        <span className="text-xs tabular-nums text-slate-600 shrink-0">{nf(f.stock)} / {nf(f.minimo)}</span>
-                      </div>
-                    </div>
-                    {sin
-                      ? <span className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 text-xs font-medium px-2 py-0.5 shrink-0"><XCircle size={12} aria-hidden />Sin stock</span>
-                      : <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 text-xs font-medium px-2 py-0.5 shrink-0"><AlertTriangle size={12} aria-hidden />Bajo mínimo</span>}
-                  </li>
-                )
-              })}
-            </ul>}
-        </section>
-
         <section className={`${SURFACE} p-5`}>
           <CardHeader title="Actividad reciente" subtitle="Últimas guías de ingreso y vales de salida" />
           {!actividad.length ? <p className="text-sm text-slate-500 py-6 text-center">Aún no hay movimientos.</p> : (
@@ -108,7 +72,6 @@ export function PanelAlmacen({ items, onVerBajos }) {
             </ol>
           )}
         </section>
-      </div>
     </div>
   )
 }

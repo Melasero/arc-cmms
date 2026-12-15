@@ -124,7 +124,7 @@ export default function Almacen() {
             <KpiCard icon={XCircle} label="Sin stock" value={nf(items.length - conStock)} tone="red" sub={`${nf(items.filter(f => f.critico && f.stock <= 0).length)} críticos`} onClick={() => setFiltro('faltan')} active={filtro === 'faltan'} />
             <KpiCard icon={AlertTriangle} label="Bajo mínimo" value={nf(nBajo)} tone="amber" alert={nBajo > 0} sub={nBajo ? 'Reponer pronto' : 'Todo sobre el mínimo'} onClick={() => setFiltro('bajo')} active={filtro === 'bajo'} />
           </div>
-          <PanelAlmacen items={items} onVerBajos={() => { setFiltro('bajo'); setVer(PAGINA) }} />
+          <PanelAlmacen />
           <div>
             <HistorialIngresos />
             <HistorialSalidas />
