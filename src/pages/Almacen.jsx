@@ -162,7 +162,7 @@ export default function Almacen() {
                         {/* los críticos no se unen: su lista se enlaza por este código */}
                         {f.fila && !f.critico && (
                           <button type="button" onClick={() => setUnirDe(f)} title="Unir con otro repuesto (duplicado)" aria-label={`Unir ${f.codigo} con otro repuesto`}
-                            className="ml-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 text-amber-800 font-sans text-[11px] font-semibold px-2 py-0.5 align-middle cursor-pointer hover:bg-amber-200 hover:border-amber-400 transition-colors">
+                            className={`ml-1 inline-flex items-center gap-1 rounded-full font-sans text-[11px] px-2 py-0.5 align-middle cursor-pointer transition-colors ${filtro === 'similares' ? 'border border-amber-300 bg-amber-100 text-amber-800 font-semibold hover:bg-amber-200 hover:border-amber-400' : 'border border-dashed border-slate-300 text-slate-500 font-medium hover:border-emerald-500 hover:text-emerald-700'}`}>
                             <Merge size={12} aria-hidden />Unir con…
                           </button>
                         )}
