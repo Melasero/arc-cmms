@@ -61,11 +61,11 @@ export function useNeuHistorial(equipoId) {
   })
 }
 
-export function useEditarHorometroNeu() {
+export function useEditarMedicionNeu() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, horometro }) => {
-      const { data, error } = await supabase.from('neu_cocada').update({ horometro }).eq('id', id).select('id')
+    mutationFn: async ({ id, ...cambios }) => {
+      const { data, error } = await supabase.from('neu_cocada').update(cambios).eq('id', id).select('id')
       if (error) throw error
       if (!data?.length) throw new Error('No se pudo guardar (sin permiso de edición)')
     },

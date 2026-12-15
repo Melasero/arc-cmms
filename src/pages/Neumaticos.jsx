@@ -8,7 +8,7 @@ import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarHorometroNeu, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -219,13 +219,17 @@ function EquipoNeu({ row, onSelect }) {
 }
 
 // ── Formulario nueva medición ──────────────────────────────────────────────
-function MedicionForm({ onClose, equipoId = '' }) {
+// medicion: fila existente de neu_cocada → modo edición
+function MedicionForm({ onClose, equipoId = '', medicion = null }) {
   const { data: equipos = [] } = useEquiposSelect()
   const registrar = useRegistrarCocada()
+  const editar = useEditarMedicionNeu()
+  const guardando = registrar.isPending || editar.isPending
 
   const initForm = () => {
-    const f = { equipo_id: equipoId, fecha: new Date().toISOString().slice(0,10), horometro: '' }
-    for (const p of POSICIONES) { f[p.keyE] = ''; f[p.keyI] = '' }
+    const m = medicion ?? {}
+    const f = { equipo_id: m.equipo_id ?? equipoId, fecha: m.fecha ?? new Date().toISOString().slice(0,10), horometro: m.horometro ?? '' }
+    for (const p of POSICIONES) { f[p.keyE] = m[p.keyE] ?? ''; f[p.keyI] = m[p.keyI] ?? '' }
     return f
   }
   const [form, setForm] = useState(initForm)
@@ -234,6 +238,14 @@ function MedicionForm({ onClose, equipoId = '' }) {
   const submit = async (e) => {
     e.preventDefault()
     if (!form.equipo_id) return
+    if (medicion) {
+      // En edición los campos vacíos se guardan como null para poder borrar un dato errado
+      const num = v => v === '' ? null : Number(v)
+      const cambios = { id: medicion.id, equipo_id: form.equipo_id, fecha: form.fecha, horometro: num(form.horometro) }
+      for (const p of POSICIONES) { cambios[p.keyE] = num(form[p.keyE]); cambios[p.keyI] = num(form[p.keyI]) }
+      try { await editar.mutateAsync(cambios); onClose() } catch (err) { alert(err.message) }
+      return
+    }
     const payload = { equipo_id: form.equipo_id, fecha: form.fecha }
     if (form.horometro) payload.horometro = Number(form.horometro)
     for (const p of POSICIONES) {
@@ -290,8 +302,8 @@ function MedicionForm({ onClose, equipoId = '' }) {
 
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
-        <Button type="submit" disabled={registrar.isPending || !form.equipo_id}>
-          {registrar.isPending ? 'Guardando...' : 'Registrar medición'}
+        <Button type="submit" disabled={guardando || !form.equipo_id}>
+          {guardando ? 'Guardando...' : medicion ? 'Guardar cambios' : 'Registrar medición'}
         </Button>
       </div>
     </form>
@@ -419,8 +431,9 @@ function HistorialNeu({ mediciones }) {
   const [equipoId, setEquipoId] = useState('')
   const id = equipoId || mediciones[0]?.equipo_id
   const { data: filas = [], isLoading } = useNeuHistorial(id)
-  const editar = useEditarHorometroNeu()
+  const editar = useEditarMedicionNeu()
   const [edit, setEdit] = useState(null) // { id, valor }
+  const [editMed, setEditMed] = useState(null) // fila completa a editar
   const guardarHoro = () => {
     if (!edit) return
     const horometro = edit.valor === '' ? null : Number(edit.valor)
@@ -453,6 +466,7 @@ function HistorialNeu({ mediciones }) {
                 {POSICIONES.map(p => <th key={p.num} className="px-1 py-2 text-center font-semibold" title={p.desc}>{p.label}</th>)}
                 <th className="px-3 py-2 text-right font-semibold">Mín</th>
                 <th className="px-3 py-2 text-right font-semibold" title="Cambio del mínimo respecto a la medición anterior">Cambio</th>
+                <th className="px-2 py-2"><span className="sr-only">Editar</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -494,6 +508,12 @@ function HistorialNeu({ mediciones }) {
                     <td className={`px-3 py-2 text-right tabular-nums ${d == null ? 'text-slate-400' : d < 0 ? 'text-red-600' : 'text-slate-500'}`}>
                       {d == null ? '—' : d > 0 ? `+${d}` : d}
                     </td>
+                    <td className="px-2 py-2 text-center">
+                      <button type="button" onClick={() => setEditMed(r)} aria-label={`Editar medición del ${fmt(r.fecha)}`}
+                        className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-sky-600 cursor-pointer">
+                        <Pencil size={14} />
+                      </button>
+                    </td>
                   </tr>
                 )
               })}
@@ -504,6 +524,9 @@ function HistorialNeu({ mediciones }) {
           </p>
         </div>
       )}
+      <Modal open={!!editMed} onClose={() => setEditMed(null)} title={editMed ? `Editar medición del ${fmt(editMed.fecha)}` : ''} size="lg">
+        {editMed && <MedicionForm key={editMed.id} medicion={editMed} onClose={() => setEditMed(null)} />}
+      </Modal>
     </div>
   )
 }
