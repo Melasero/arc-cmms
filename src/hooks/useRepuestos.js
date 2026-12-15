@@ -94,6 +94,28 @@ export function useEditarRepuesto() {
   })
 }
 
+// Marcar / quitar crítico desde la tabla. Al quitarlo, su foto pasa al repuesto del almacén para no perderla.
+export function useMarcarCritico() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ item, critico }) => {
+      if (critico) {
+        const { error } = await supabase.from('repuestos_criticos').insert({ part_number: item.codigo_norm, descripcion: item.descripcion })
+        if (error && error.code !== '23505') throw error
+        return
+      }
+      const { data, error } = await supabase.from('repuestos_criticos').delete().eq('part_number', item.critico).select('imagen')
+      if (error) throw error
+      const img = data?.[0]?.imagen
+      if (img && item.fila) {
+        const { error: e2 } = await supabase.from('repuestos_gds').update({ imagen: img }).eq('franquicia', item.fila.franquicia).eq('codigo', item.fila.codigo).is('imagen', null)
+        if (e2) throw e2
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
 // Alta manual de un repuesto en almacén, con su stock y ubicación.
 // Si el código ya existe en el catálogo se marca como de almacén; si no, se crea como hacen los ingresos (franquicia '').
 export function useAgregarRepuesto() {

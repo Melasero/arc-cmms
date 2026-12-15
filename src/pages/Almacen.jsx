@@ -9,7 +9,7 @@ import { CargaStock } from '../components/almacen/CargaStock'
 import { CargaUbicaciones } from '../components/almacen/CargaUbicaciones'
 import { NuevoRepuesto } from '../components/almacen/NuevoRepuesto'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
-import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto } from '../hooks/useRepuestos'
+import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { cruzarCriticos, normCodigo } from '../lib/repuestos'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
@@ -143,7 +143,7 @@ export default function Almacen() {
                       <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}><Editable item={f} campo="codigo" valor={f.codigo} /></td>
                       <td className={TD}>
                         <Editable item={f} campo="descripcion" valor={f.descripcion} />
-                        {f.critico &&<span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5 align-middle"><ShieldAlert size={12} aria-hidden />Crítico</span>}
+                        <MarcaCritico item={f} />
                       </td>
                       <td className="px-3 py-1.5">
                         <div className="flex items-center gap-2">
@@ -215,6 +215,26 @@ function Editable({ item, campo, valor, texto = valor }) {
         <Pencil size={13} aria-hidden />
       </button>
     </span>
+  )
+}
+
+// Etiqueta "Crítico" (clic para quitarla) o botón discreto "Marcar crítico"
+function MarcaCritico({ item }) {
+  const marcar = useMarcarCritico()
+  const err = (e) => alert('No se pudo guardar: ' + e.message)
+  if (marcar.isPending) return <span className="ml-2 text-xs text-slate-400">Guardando…</span>
+  if (item.critico) return (
+    <button type="button" title="Quitar de críticos" aria-label={`Quitar ${item.codigo} de críticos`}
+      onClick={() => confirm(`¿Quitar ${item.codigo} de la lista de críticos?${item.fila ? '' : ' Como no está en almacén, desaparecerá de esta tabla.'}`) && marcar.mutate({ item, critico: false }, { onError: err })}
+      className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-medium px-2 py-0.5 align-middle cursor-pointer hover:bg-amber-200">
+      <ShieldAlert size={12} aria-hidden />Crítico
+    </button>
+  )
+  return (
+    <button type="button" title="Marcar como crítico" onClick={() => marcar.mutate({ item, critico: true }, { onError: err })}
+      className="ml-2 inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 text-slate-400 text-[11px] font-medium px-2 py-0.5 align-middle cursor-pointer hover:border-amber-500 hover:text-amber-700">
+      <ShieldAlert size={12} aria-hidden />Marcar crítico
+    </button>
   )
 }
 
