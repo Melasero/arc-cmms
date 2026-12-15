@@ -427,9 +427,10 @@ function PedidosNeu({ mediciones }) {
 }
 
 // ── Pestaña Historial ──────────────────────────────────────────────────────
-function HistorialNeu({ mediciones }) {
+// fijo: equipo elegido desde otra pestaña (Rendimiento); oculta el selector propio
+function HistorialNeu({ mediciones, fijo }) {
   const [equipoId, setEquipoId] = useState('')
-  const id = equipoId || mediciones[0]?.equipo_id
+  const id = fijo || equipoId || mediciones[0]?.equipo_id
   const { data: filas = [], isLoading } = useNeuHistorial(id)
   const editar = useEditarMedicionNeu()
   const [edit, setEdit] = useState(null) // { id, valor }
@@ -447,11 +448,13 @@ function HistorialNeu({ mediciones }) {
 
   return (
     <div className="space-y-4">
-      <div className="max-w-xs">
-        <Select label="Equipo" value={id ?? ''} onChange={e => setEquipoId(e.target.value)}>
-          {mediciones.map(m => <option key={m.equipo_id} value={m.equipo_id}>{m.equipo?.codigo} – {m.equipo?.nombre}</option>)}
-        </Select>
-      </div>
+      {fijo ? <h3 className="text-sm font-semibold text-slate-700">Historial de mediciones</h3> : (
+        <div className="max-w-xs">
+          <Select label="Equipo" value={id ?? ''} onChange={e => setEquipoId(e.target.value)}>
+            {mediciones.map(m => <option key={m.equipo_id} value={m.equipo_id}>{m.equipo?.codigo} – {m.equipo?.nombre}</option>)}
+          </Select>
+        </div>
+      )}
       {isLoading && <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>}
       {!isLoading && filas.length === 0 && (
         <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
@@ -619,6 +622,7 @@ function RendimientoTab({ mediciones }) {
       {isLoading ? <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
         : filas.length === 0 ? <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
         : <RendimientoNeu filas={filas} fmt={fmt} />}
+      {id && <HistorialNeu mediciones={mediciones} fijo={id} />}
     </div>
   )
 }
@@ -757,7 +761,7 @@ export default function Neumaticos() {
         </div>
       )}
 
-      {!['pedidos', 'historial'].includes(filtro) && (
+      {!['pedidos', 'historial', 'rendimiento'].includes(filtro) && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {lista.map(m => <EquipoNeu key={m.id} row={m} onSelect={() => setDetalle(m)} />)}
         </div>
