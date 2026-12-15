@@ -39,7 +39,7 @@ export function rendimientoPos(filas, keyE, keyI) {
   const [uso, unidad] = horas != null ? [horas, 'h'] : [dias, 'días']
   const porMm = usado > 0 && uso > 0 ? uso / usado : null
   return {
-    desde: a.fecha, cambio: ini > 0, mmIni: a.mm, mmAct: b.mm, usado, dias, horas, unidad, porMm,
+    desde: a.fecha, cambio: ini > 0, mmRetiro: ini > 0 ? serie[ini - 1].mm : null, unaSola: ini === serie.length - 1, mmIni: a.mm, mmAct: b.mm, usado, dias, horas, unidad, porMm,
     vida: porMm ? Math.round(porMm * (NEU_PARAMS.nuevo - NEU_PARAMS.retiro)) : null,
     queda: porMm ? Math.max(0, Math.round(porMm * (b.mm - NEU_PARAMS.retiro))) : null,
   }

@@ -641,13 +641,14 @@ function RendimientoNeu({ filas, fmt }) {
                 <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">
                   {fmt(r.desde)}
                   {r.cambio && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">nuevo</span>}
+                  {r.cambio && <div className={`text-[11px] ${r.mmRetiro <= NEU_PARAMS.retiro ? 'text-red-600' : 'text-slate-400'}`}>anterior retirado con {r.mmRetiro} mm</div>}
                 </td>
                 <td className="px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
                   <span className="text-slate-500">{r.mmIni} → {r.mmAct}</span>
                   <span className={`ml-2 font-bold ${r.usado > 0 ? 'text-red-600' : 'text-slate-400'}`}>{r.usado > 0 ? `−${r.usado}` : '0'}</span>
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-600">{r.horas != null ? `${n(r.horas)} h · ` : ''}{r.dias} días</td>
-                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{r.porMm ? `${n(Math.round(r.porMm * 10) / 10)} ${u}/mm` : '—'}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{r.porMm ? `${n(Math.round(r.porMm * 10) / 10)} ${u}/mm` : r.unaSola ? <span className="text-xs text-amber-600">falta 1 medición</span> : '—'}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">{r.vida ? `${n(r.vida)} ${u}` : '—'}</td>
                 <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap font-bold ${r.queda == null ? 'text-slate-400' : { retiro: 'text-red-600', alerta: 'text-amber-600' }[cocadaStatus(r.mmAct)] ?? 'text-emerald-700'}`}>{r.queda != null ? `${n(r.queda)} ${u}` : '—'}</td>
               </tr>
