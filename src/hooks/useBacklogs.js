@@ -99,6 +99,17 @@ export function useDeleteRepuesto() {
   })
 }
 
+export function useUpdateRepuesto() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, codigo, descripcion, cantidad }) => {
+      const { error } = await supabase.from('backlog_repuestos').update({ codigo, descripcion, cantidad }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+  })
+}
+
 export function useToggleRechazo() {
   const qc = useQueryClient()
   return useMutation({

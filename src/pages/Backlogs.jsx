@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, MessageSquare, CheckCircle2, Clock } from 'lucide-react'
+import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, MessageSquare, CheckCircle2, Clock, Pencil } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import {
   useBacklogs, useBacklogDetail, useCreateBacklog, useUpdateBacklog,
-  useAddRepuesto, useDeleteRepuesto, useToggleRechazo, uploadFoto, deleteFoto, useDeleteBacklog } from '../hooks/useBacklogs'
+  useAddRepuesto, useDeleteRepuesto, useUpdateRepuesto, useToggleRechazo, uploadFoto, deleteFoto, useDeleteBacklog } from '../hooks/useBacklogs'
 import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
@@ -223,9 +223,12 @@ function BacklogDetalle({ backlogId, onClose }) {
   const addRep = useAddRepuesto()
   const delRep = useDeleteRepuesto()
   const rechazo = useToggleRechazo()
+  const updRep = useUpdateRepuesto()
+  const { data: equipos = [] } = useEquiposSelect()
   const fileRef = useRef()
   const [uploading, setUploading] = useState(false)
-  const [addingRep, setAddingRep] = useState(false)
+  const [ed, setEd] = useState(null)        // null = viendo; { form, filas } = editando
+  const [guardando, setGuardando] = useState(false)
 
   const handleFotoUpload = async (e) => {
     const files = Array.from(e.target.files)
@@ -248,27 +251,79 @@ function BacklogDetalle({ backlogId, onClose }) {
     catch (err) { alert('Error: ' + err.message) }
   }
 
-  // filas multi-repuesto
-  const [filas, setFilas] = useState([{ codigo: '', descripcion: '', cantidad: 1 }])
-  const addFila = () => setFilas(fs => [...fs, { codigo: '', descripcion: '', cantidad: 1 }])
+  const empezarEdicion = (filaNueva = false) => setEd({
+    form: { equipo_id: data.equipo_id ?? '', fecha: data.fecha, solicitante: data.solicitante ?? '', prioridad: data.prioridad, descripcion: data.descripcion ?? '' },
+    filas: [...data.repuestos.map(r => ({ id: r.id, codigo: r.codigo ?? '', descripcion: r.descripcion ?? '', cantidad: r.cantidad })), ...(filaNueva || !data.repuestos.length ? [FILA_VACIA] : [])],
+  })
+  const setF = k => e => setEd(x => ({ ...x, form: { ...x.form, [k]: e.target.value } }))
 
-  const handleAddRep = async () => {
-    const validas = filas.filter(f => f.codigo.trim() || f.descripcion.trim())
-    if (!validas.length) return
-    for (const f of validas) {
-      await addRep.mutateAsync({ backlog_id: backlogId, codigo: f.codigo, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 1 })
+  // Guarda cabecera + repuestos: borra los quitados/vaciados, actualiza los cambiados, inserta los nuevos
+  const guardarEdicion = async () => {
+    const { form, filas } = ed
+    if (!form.solicitante.trim()) return alert('El solicitante es obligatorio.')
+    if (!data.es_diverso && !form.equipo_id) return alert('Elige el equipo.')
+    setGuardando(true)
+    try {
+      await update.mutateAsync({ id: backlogId, ...form, equipo_id: data.es_diverso ? null : form.equipo_id })
+      const llenas = filas.filter(f => f.codigo.trim() || f.descripcion.trim())
+      for (const r of data.repuestos)
+        if (!llenas.some(f => f.id === r.id)) await delRep.mutateAsync({ id: r.id, backlog_id: backlogId })
+      for (const f of llenas) {
+        const v = { backlog_id: backlogId, codigo: f.codigo.trim(), descripcion: f.descripcion.trim(), cantidad: Number(f.cantidad) || 1 }
+        const orig = data.repuestos.find(r => r.id === f.id)
+        if (!orig) await addRep.mutateAsync(v)
+        else if (orig.codigo !== v.codigo || orig.descripcion !== v.descripcion || orig.cantidad !== v.cantidad) await updRep.mutateAsync({ id: f.id, ...v })
+      }
+      setEd(null)
+    } catch (err) {
+      alert('No se pudo guardar: ' + err.message)
+    } finally {
+      setGuardando(false)
     }
-    setFilas([{ codigo: '', descripcion: '', cantidad: 1 }])
-    setAddingRep(false)
   }
 
   if (isLoading) return <div className="py-10 text-center text-slate-500">Cargando...</div>
   if (!data) return null
 
   const eq = data.equipo
-  // pendiente: todo editable · en gestión: se modifica y se tachan repuestos · aprobado (final, listo para imprimir)/resuelto/cancelado: solo lectura
-  const editable = data.estado === 'pendiente' || data.estado === 'en_gestion'
-  const gestion = data.estado === 'en_gestion'
+  const gestion = data.estado === 'en_gestion'  // solo en "Solicitado" se tachan repuestos no aprobados
+
+  if (ed) return (
+    <div className="flex flex-col gap-4" onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault() }}>
+      {!data.es_diverso && (
+        <Select label="Equipo *" value={ed.form.equipo_id} onChange={setF('equipo_id')}>
+          <option value="">Seleccionar equipo...</option>
+          {equipos.map(q => <option key={q.id} value={q.id}>{q.codigo} – {q.nombre}</option>)}
+        </Select>
+      )}
+      <div className="grid grid-cols-2 gap-4">
+        <Input label="Fecha" type="date" value={ed.form.fecha} onChange={setF('fecha')} />
+        <Select label="Prioridad" value={ed.form.prioridad} onChange={setF('prioridad')}>
+          {PRIORIDADES.map(p => <option key={p} value={p}>{p.charAt(0).toUpperCase()+p.slice(1)}</option>)}
+        </Select>
+      </div>
+      <Input label="Solicitante *" value={ed.form.solicitante} onChange={setF('solicitante')} />
+      <Textarea label="Descripción / necesidad" value={ed.form.descripcion} onChange={setF('descripcion')} rows={3} />
+      <div>
+        <div className="text-sm font-semibold text-slate-900 flex items-center gap-2 mb-2"><Package size={14} /> Repuestos / Materiales</div>
+        <div className="border border-sky-200 rounded-xl bg-sky-50">
+          <FilasRepuestos filas={ed.filas} setFilas={fn => setEd(x => ({ ...x, filas: typeof fn === 'function' ? fn(x.filas) : fn }))} />
+          <div className="px-3 py-2 border-t border-sky-200">
+            <button type="button" onClick={() => setEd(x => ({ ...x, filas: [...x.filas, FILA_VACIA] }))}
+              className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 cursor-pointer transition-colors font-medium">
+              <Plus size={12} /> Agregar fila
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 mt-1">Para quitar un repuesto bórralo con la ✕ o deja vacíos su código y descripción.</p>
+      </div>
+      <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <Button variant="secondary" onClick={() => setEd(null)} disabled={guardando}>Cancelar</Button>
+        <Button onClick={guardarEdicion} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar cambios'}</Button>
+      </div>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-5">
       {/* Header info */}
@@ -315,27 +370,10 @@ function BacklogDetalle({ backlogId, onClose }) {
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Package size={14} /> Repuestos / Materiales</h3>
-          {editable && <Button variant="ghost" onClick={() => setAddingRep(true)}><Plus size={13} /> Agregar</Button>}
+          <Button variant="ghost" onClick={() => empezarEdicion(true)}><Plus size={13} /> Agregar</Button>
         </div>
 
-        {addingRep && (
-          <div className="border border-sky-200 rounded-xl mb-3 bg-sky-50">
-            <FilasRepuestos filas={filas} setFilas={setFilas} />
-            <div className="flex items-center gap-2 px-3 py-2 border-t border-sky-200">
-              <button onClick={addFila}
-                className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 cursor-pointer transition-colors font-medium">
-                <Plus size={12} /> Agregar fila
-              </button>
-              <div className="flex-1" />
-              <Button variant="secondary" onClick={() => { setAddingRep(false); setFilas([{ codigo:'', descripcion:'', cantidad:1 }]) }}>Cancelar</Button>
-              <Button onClick={handleAddRep} disabled={addRep.isPending}>
-                {addRep.isPending ? 'Guardando...' : `Guardar ${filas.filter(f=>f.codigo||f.descripcion).length || ''} repuesto${filas.length > 1 ? 's' : ''}`}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {data.repuestos.length === 0 && !addingRep && (
+        {data.repuestos.length === 0 && (
           <p className="text-sm text-slate-500 py-2">Sin repuestos aún</p>
         )}
         {data.repuestos.map(r => (
@@ -354,7 +392,7 @@ function BacklogDetalle({ backlogId, onClose }) {
                   {r.rechazado ? '↺' : <X size={14} />}
                 </button>
               )}
-              {editable && (
+              {(
                 <button onClick={() => confirm('¿Eliminar este repuesto de la solicitud?') && delRep.mutate({ id: r.id, backlog_id: backlogId })}
                   aria-label="Eliminar repuesto" className="text-slate-500 hover:text-red-500 transition-colors cursor-pointer">
                   <Trash2 size={13} />
@@ -363,16 +401,15 @@ function BacklogDetalle({ backlogId, onClose }) {
             </div>
           </div>
         ))}
-        {!editable && <p className="text-xs text-slate-500 mt-2">Backlog {ESTADO_LABEL[data.estado]?.toLowerCase()}: solo lectura.</p>}
       </div>
 
       {/* Fotos */}
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Image size={14} /> Fotos</h3>
-          {editable && <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
+          <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
             <Upload size={13} /> {uploading ? 'Subiendo...' : 'Subir foto'}
-          </Button>}
+          </Button>
           <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFotoUpload} />
         </div>
 
@@ -385,7 +422,7 @@ function BacklogDetalle({ backlogId, onClose }) {
             return (
               <div key={f.id} className="relative group rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
                 <img src={url} alt={f.nombre} className="w-full h-full object-cover" />
-                {editable && <button onClick={() => handleDelFoto(f)}
+                {<button onClick={() => handleDelFoto(f)}
                   className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <X size={10} />
                 </button>}
@@ -396,6 +433,7 @@ function BacklogDetalle({ backlogId, onClose }) {
       </div>
 
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+        <Button variant="secondary" onClick={() => empezarEdicion()}><Pencil size={14} /> Editar</Button>
         <Button variant="secondary" onClick={() => imprimirBacklog(data)}>🖨 Imprimir PDF</Button>
         <Button variant="secondary" onClick={onClose}>Cerrar</Button>
       </div>
