@@ -4,7 +4,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { StatusDot } from '../ui/Card'
 import { SISTEMAS } from '../ordenes/OTForm'
-import { ClaveGemini, claveGeminiGuardada } from '../../pages/Disponibilidad'
+import { ClaveGemini, useClaveGemini } from '../../pages/Disponibilidad'
 import { useEquiposSelect } from '../../hooks/useOrdenes'
 import { useGuardarParte } from '../../hooks/usePartesTurno'
 import { extraerCuaderno, lineaVacia, horarios } from '../../lib/cuaderno'
@@ -23,7 +23,7 @@ export function DigitalizarCuaderno({ open, onClose, onGuardado }) {
   const [pendientes, setPendientes] = useState([])
   const [leyendo, setLeyendo] = useState(false)
   const [msg, setMsg] = useState(null)
-  const [apiKey, setApiKey] = useState(claveGeminiGuardada)
+  const [apiKey, setApiKey] = useClaveGemini()
   const fileRef = useRef(null)
   const equipos = useEquiposSelect()
   const guardar = useGuardarParte()

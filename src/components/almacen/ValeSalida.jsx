@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ImagePlus, Sparkles, Plus, Trash2, ZoomIn, ZoomOut, Save, AlertTriangle } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { ClaveGemini, claveGeminiGuardada } from '../../pages/Disponibilidad'
+import { ClaveGemini, useClaveGemini } from '../../pages/Disponibilidad'
 import { useEquiposSelect } from '../../hooks/useOrdenes'
 import { useGuardarSalida, useAliasRepuestos } from '../../hooks/useRepuestos'
 import { extraerVale, filaVacia, normEquipo } from '../../lib/salidas'
@@ -24,7 +24,7 @@ export function ValeSalida({ open, onClose, items }) {
   const [zoom, setZoom] = useState(1)
   const [leyendo, setLeyendo] = useState(false)
   const [msg, setMsg] = useState(null)
-  const [apiKey, setApiKey] = useState(claveGeminiGuardada)
+  const [apiKey, setApiKey] = useClaveGemini()
   const fileRef = useRef(null)
   const equipos = useEquiposSelect().data ?? []
   const alias = useAliasRepuestos()

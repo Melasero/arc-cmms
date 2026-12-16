@@ -6,6 +6,7 @@ import { Card, CardHeader, KpiCard, EmptyState, StatusDot, SURFACE } from '../co
 import { Button } from '../components/ui/Button'
 import { TT } from './Dashboard'
 import { useDatosCmms, estadoCmms, useDiasConciliados, useGuardarDia } from '../hooks/useConciliacion'
+import { supabase } from '../lib/supabase'
 import { extraerCapturas, normalizeEquipmentCode, diagnosticar, kpisDia, semaforo, r1 } from '../lib/disponibilidad'
 
 const hoy = () => new Date().toLocaleDateString('sv-SE') // YYYY-MM-DD local
@@ -55,7 +56,7 @@ function ConciliarDia({ dia, setDia }) {
   const [imgs, setImgs] = useState([])
   const [leyendo, setLeyendo] = useState(false)
   const [msg, setMsg] = useState(null)
-  const [apiKey, setApiKey] = useState(() => import.meta.env.VITE_GEMINI_API_KEY || lsGet())
+  const [apiKey, setApiKey] = useClaveGemini()
   const fileRef = useRef(null)
 
   const agregar = (files) => {
@@ -227,7 +228,19 @@ function ConciliarDia({ dia, setDia }) {
   )
 }
 
-export const claveGeminiGuardada = () => import.meta.env.VITE_GEMINI_API_KEY || lsGet()
+// Clave compartida: tabla config en Supabase (solo usuarios con sesión) + copia local en el navegador.
+// Si este navegador ya tenía la clave y Supabase no, la sube para que la usen las demás PCs.
+export function useClaveGemini() {
+  const [k, setK] = useState(() => import.meta.env.VITE_GEMINI_API_KEY || lsGet())
+  useEffect(() => {
+    supabase.from('config').select('valor').eq('clave', LS_KEY).maybeSingle().then(({ data, error }) => {
+      if (error) return // tabla aún no creada: sigue con la clave local
+      if (data?.valor) { setK(data.valor); try { localStorage.setItem(LS_KEY, data.valor) } catch { /* solo esta sesión */ } }
+      else if (lsGet()) supabase.from('config').upsert({ clave: LS_KEY, valor: lsGet() }).then(() => {})
+    })
+  }, [])
+  return [k, setK]
+}
 
 export function ClaveGemini({ onGuardar, manual = 'Mientras tanto puedes llenar la tabla a mano con «Agregar equipo».' }) {
   const [v, setV] = useState('')
@@ -236,13 +249,14 @@ export function ClaveGemini({ onGuardar, manual = 'Mientras tanto puedes llenar 
       <p className="font-semibold flex items-center gap-2"><KeyRound size={15} aria-hidden /> Falta la clave de Gemini para leer las capturas</p>
       <p className="mt-1">Créala gratis en aistudio.google.com → «Get API key». Luego:</p>
       <ul className="list-disc ml-5 mt-1 space-y-0.5">
-        <li>En este equipo: pégala aquí abajo. Se guarda solo en este navegador.</li>
+        <li>Pégala aquí abajo una sola vez: queda guardada para todas las PCs que entran con la contraseña de la app.</li>
         <li>En desarrollo local: agrega <code className="bg-white/70 px-1 rounded">VITE_GEMINI_API_KEY=tu_clave</code> al archivo <code className="bg-white/70 px-1 rounded">.env</code> y reinicia <code className="bg-white/70 px-1 rounded">npm run dev</code>. No la pongas en el build publicado: quedaría visible para cualquiera.</li>
       </ul>
       <p className="mt-1">{manual}</p>
       <form className="flex gap-2 mt-3" onSubmit={(e) => {
         e.preventDefault()
         try { localStorage.setItem(LS_KEY, v.trim()) } catch { /* sin almacenamiento: vale solo esta sesión */ }
+        supabase.from('config').upsert({ clave: LS_KEY, valor: v.trim() }).then(() => {}) // compartida con las demás PCs
         onGuardar(v.trim())
       }}>
         <input type="password" value={v} onChange={(e) => setV(e.target.value)} placeholder="AIza…" aria-label="Clave de Gemini"
