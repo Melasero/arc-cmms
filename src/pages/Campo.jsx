@@ -5,7 +5,7 @@ import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, pmVis, useRegistrarPM, useUpdateHorometro } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, pmVis, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
@@ -109,32 +109,48 @@ function FormHorometro({ e, onOk }) {
   )
 }
 
-function FormPM({ e, pmDone, base, onOk }) {
-  const reg = useRegistrarPM()
-  const { nextHoras, nextNum, tipo } = calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, pmDone)
-  const [horas, setHoras] = useState(String(nextHoras))
-  const [fecha, setFecha] = useState(hoy())
-  const submit = async (ev) => {
-    ev.preventDefault()
-    const h = parseFloat(horas)
-    if (isNaN(h) || h < 0) return
-    await reg.mutateAsync({ equipoId: e.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: e.horas_uso })
-    onOk(`PM#${pmVis(nextNum, base)} (${tipo}) registrado`)
-  }
+// Solo lectura: el mecánico ve qué PM le toca y cuánto falta. El registro se hace en PC.
+function VistaPM({ e, pmDone, base }) {
+  if (e.horas_uso == null) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene horómetro registrado.</p>
+  const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone)
+  const est = horasRest <= 0 ? ['VENCIDO', 'bg-red-600', 'bg-red-600']
+    : horasRest < 30 ? ['URGENTE', 'bg-red-500', 'bg-red-500']
+    : horasRest <= 150 ? ['PRÓXIMO', 'bg-amber-500', 'bg-amber-500']
+    : ['AL DÍA', 'bg-emerald-600', 'bg-emerald-500']
+  const avance = Math.min(100, Math.max(0, ((300 - horasRest) / 300) * 100))
+  const sig = calcNextPM(nextHoras, nextHoras, nextNum)
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="rounded-xl bg-emerald-50 px-4 py-3">
-        <p className="text-2xl font-bold text-emerald-800">PM#{pmVis(nextNum, base)} · {tipo}</p>
-        <p className="text-sm text-emerald-700 tabular-nums">Programado a las {num(nextHoras)} h · actual {num(e.horas_uso)} h</p>
+    <div className="flex flex-col gap-4">
+      <div className={`rounded-2xl ${est[1]} px-5 py-5 text-white shadow-sm`}>
+        <p className="text-sm font-bold tracking-wide text-white/90">{est[0]}</p>
+        <p className="mt-1 text-4xl font-extrabold tabular-nums">{horasRest <= 0 ? `+${num(-horasRest)} h` : `${num(horasRest)} h`}</p>
+        <p className="text-base font-semibold text-white/90">{horasRest <= 0 ? 'pasado de su preventivo' : 'faltan para su preventivo'}</p>
       </div>
-      <Campo_ label="Horómetro al ejecutar (h)">
-        <input required inputMode="decimal" type="number" step="0.1" min="0" value={horas}
-          onChange={ev => setHoras(ev.target.value)} className={`${inputCls} text-2xl font-bold tabular-nums`} />
-      </Campo_>
-      <Campo_ label="Fecha"><input type="date" value={fecha} onChange={ev => setFecha(ev.target.value)} className={inputCls} /></Campo_>
-      <p className="text-xs text-slate-500">Se crea la OT de preventivo cerrada y se actualiza el plan.</p>
-      <BotonGuardar busy={reg.isPending} error={reg.error}>Registrar PM</BotonGuardar>
-    </form>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Le toca</p>
+        <p className="text-3xl font-bold text-slate-900">PM#{pmVis(nextNum, base)} · {tipo}</p>
+        <p className="text-sm text-slate-600 tabular-nums">a las {num(nextHoras)} h</p>
+        <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={Math.round(avance)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance del intervalo de 300 h">
+          <div className={`h-full ${est[2]}`} style={{ width: `${avance}%` }} />
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Intervalo de 300 h</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <p className="text-xs text-slate-500">Horómetro actual</p>
+          <p className="text-xl font-bold tabular-nums text-slate-900">{num(e.horas_uso)} h</p>
+          <p className="text-xs text-slate-500">{fmtF(e.fecha_horometro)}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <p className="text-xs text-slate-500">Último PM</p>
+          <p className="text-xl font-bold tabular-nums text-slate-900">{e.ultima_hora_pm != null ? `${num(e.ultima_hora_pm)} h` : '—'}</p>
+          <p className="text-xs text-slate-500">{fmtF(e.fecha_ultima_pm)}</p>
+        </div>
+      </div>
+      <p className="text-center text-sm text-slate-500">Después: PM#{pmVis(sig.nextNum, base)} · {sig.tipo} a las {num(sig.nextHoras)} h</p>
+    </div>
   )
 }
 
@@ -735,6 +751,8 @@ export default function Campo() {
 
   const term = q.trim().toLowerCase()
   const lista = equipos.filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term))
+  const resta = (e) => e.horas_uso == null ? Infinity : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e)).horasRest
+  if (modo === 'pm') lista.sort((a, b) => resta(a) - resta(b)) // lo más urgente arriba
 
   const M = modo && MODOS[modo]
   const titulo = equipo ? equipo.codigo : M ? M.label : 'ARC Campo'
@@ -817,7 +835,7 @@ export default function Campo() {
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
           : modo === 'historico' ? <Historico e={equipo} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
-          : modo === 'pm' ? <FormPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} onOk={onOk} />
+          : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
           : <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
