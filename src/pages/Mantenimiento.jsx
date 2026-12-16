@@ -516,7 +516,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   }[orden.col]
   // sin dato siempre al final, sea cual sea la dirección
   const lista = equipos
-    .filter(e => e.linea === linea)
+    .filter(e => linea === 'todas' || e.linea === linea)
     .filter(e => !filtro || nivelEquipo(e, pmCounts) === filtro)
     .filter(e => !busqueda || e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase()))
     .sort((a, b) => {
@@ -575,19 +575,21 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
       </div>
 
       {/* Leyenda */}
-      <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-500">
+      {(linea === 'todas' ? ['blanca', 'amarilla'] : [linea]).map(l => (
+      <div key={l} className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
         <div className="flex items-center gap-1.5">
-          <span className="font-bold">Ciclo (cada {intervaloPM(linea)} h):</span>
+          <span className="font-bold">Ciclo {linea === 'todas' ? `línea ${l} ` : ''}(cada {intervaloPM(l)} h):</span>
         </div>
-        {cicloPM(linea).map((t, i) => (
+        {cicloPM(l).map((t, i) => (
           <div key={i} className="flex items-center gap-1">
             <span className={`inline-flex px-1.5 py-0.5 rounded border text-[12px] font-bold ${PM_STYLE[t]}`}>{t}</span>
             <span>→</span>
           </div>
         ))}
         <span className="text-slate-500">(se repite)</span>
-        <span className="ml-4 text-slate-500">· Click en equipo para ver historial · Click en horómetro para actualizar</span>
       </div>
+      ))}
+      <p className="mt-2 text-xs text-slate-500">Click en equipo para ver historial · Click en horómetro para actualizar</p>
 
       {/* Modals */}
       {modalRegistrar && (
@@ -655,30 +657,31 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, busqueda }) {
 }
 
 const TABS = [
+  { val: 'todas', label: 'Todos', Icon: Wrench },
   { val: 'blanca', label: 'Línea Blanca', Icon: Truck },
   { val: 'amarilla', label: 'Línea Amarilla', Icon: Construction },
 ]
 
 export default function Mantenimiento() {
-  const [linea, setLinea] = useState('blanca')
+  const [linea, setLinea] = useState('todas')
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
   const [busqueda, setBusqueda] = useState('')
-  const [soloOp, setSoloOp] = useState(true)
+  const [estadoF, setEstadoF] = useState('operativo') // 'operativo' | 'inoperativo' | 'todos'
   const [mensual, setMensual] = useState(false)
   const { equipos: todos, pmCounts, pmBase, pmHechos, isLoading, error } = usePlanPM()
-  const equipos = soloOp ? todos.filter(e => e.estado === 'operativo') : todos
-
-  const blancaCount = equipos.filter(e => e.linea === 'blanca').length
-  const amarillaCount = equipos.filter(e => e.linea === 'amarilla').length
+  const equipos = estadoF === 'todos' ? todos : todos.filter(e => (e.estado === 'operativo') === (estadoF === 'operativo'))
+  const lineaCount = { todas: equipos.length, blanca: equipos.filter(e => e.linea === 'blanca').length, amarilla: equipos.filter(e => e.linea === 'amarilla').length }
   const conteo = { critico: 0, proximo: 0, ok: 0 }
   let sinDatos = 0
-  for (const e of equipos) if (e.linea === linea) { const n = nivelEquipo(e, pmCounts); if (n) conteo[n]++; else sinDatos++ }
+  for (const e of equipos) if (linea === 'todas' || e.linea === linea) { const n = nivelEquipo(e, pmCounts); if (n) conteo[n]++; else sinDatos++ }
 
   return (
     <div className="p-4 md:p-5">
       <PageHeader
         title="Plan de Mantenimiento"
-        subtitle={`Ciclo ${cicloPM(linea).join(' → ')} cada ${intervaloPM(linea)} h · Click en equipo = historial · Horómetro editable`}
+        subtitle={linea === 'todas'
+          ? `Línea blanca cada ${intervaloPM('blanca')} h · Línea amarilla cada ${intervaloPM('amarilla')} h · Click en equipo = historial · Horómetro editable`
+          : `Ciclo ${cicloPM(linea).join(' → ')} cada ${intervaloPM(linea)} h · Click en equipo = historial · Horómetro editable`}
       />
 
       {/* KPIs clicables = filtro rápido */}
@@ -696,7 +699,7 @@ export default function Mantenimiento() {
       <div className="flex flex-wrap items-end justify-between gap-3 mb-5 border-b border-slate-200">
       <div className="flex gap-1">
         {TABS.map(({ val, label, Icon }) => {
-          const count = val === 'blanca' ? blancaCount : amarillaCount
+          const count = lineaCount[val]
           return (
             <button
               key={val}
@@ -713,9 +716,9 @@ export default function Mantenimiento() {
           )
         })}
         <div role="group" aria-label="Equipos a mostrar" className="ml-2 mb-2 self-center inline-flex rounded-lg border border-slate-200 overflow-hidden">
-          {[[true, 'Operativos'], [false, 'Full']].map(([v, lbl], i) => (
-            <button key={lbl} onClick={() => setSoloOp(v)} aria-pressed={soloOp === v}
-              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${i ? 'border-l border-slate-200' : ''} ${soloOp === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
+          {[['operativo', 'Operativos'], ['inoperativo', 'Inoperativos'], ['todos', 'Todos']].map(([v, lbl], i) => (
+            <button key={lbl} onClick={() => setEstadoF(v)} aria-pressed={estadoF === v}
+              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${i ? 'border-l border-slate-200' : ''} ${estadoF === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
               {lbl}
             </button>
           ))}
