@@ -229,17 +229,7 @@ function BacklogDetalle({ backlogId, onClose }) {
         <Badge value={data.prioridad} />
         <select
           value={data.estado}
-          onChange={e => {
-            const estado = e.target.value
-            // shortcut: claves fijas en el navegador (filtro de rol, no seguridad real); si se necesita control fuerte, usar cuentas por rol en Supabase
-            const clave = { en_gestion: 'RESIDENTE', aprobado: 'RESIDENTE', resuelto: 'SUPERVISOR' }[estado]
-            if (clave) {
-              const t = window.prompt(`Contraseña de ${clave.toLowerCase()} para pasar a "${ESTADO_LABEL[estado]}":`)
-              if (t == null) return
-              if (t.trim().toUpperCase() !== clave) return alert('Contraseña incorrecta. El estado no cambió.')
-            }
-            update.mutate({ id: backlogId, estado })
-          }}
+          onChange={e => update.mutate({ id: backlogId, estado: e.target.value })}
           className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 cursor-pointer"
         >
           {ESTADOS.map(s => <option key={s} value={s}>{ESTADO_LABEL[s]}</option>)}
