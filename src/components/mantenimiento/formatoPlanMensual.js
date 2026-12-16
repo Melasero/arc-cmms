@@ -1,24 +1,46 @@
 import logoArc from '../../assets/logo-arc.png'
 import { calcNextPM, PM_HORAS } from '../../hooks/useMantenimiento'
+import { RT_INTERVALO } from '../../hooks/useMonoxidoRT'
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
-const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000' }
+const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', RT: '#00b0f0' }
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const num = (v) => (v == null ? '' : Number(v).toLocaleString('es-PE'))
+const sumar = (iso, d) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.toLocaleDateString('sv') }
+// Semana ISO 8601 del año (lunes a domingo)
+const semanaISO = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); t.setUTCDate(d + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7) }
+
+// Revisiones técnicas del mes: la hecha (último registro) + las que tocan cada RT_INTERVALO días.
+// shortcut: solo conoce el último registro por equipo; si hubo dos RT hechas en el mismo mes, la primera no se marca.
+function rtMes(equipos, ultimosRT, ym, hoy) {
+  const out = []
+  for (const e of equipos) {
+    const u = ultimosRT[e.id]
+    if (!u) continue
+    const hecha = new Date(u.fecha).toLocaleDateString('sv')
+    if (hecha.slice(0, 7) === ym) out.push({ equipo: e, tipo: 'RT', fecha: hecha, estado: 'hecho' })
+    let f = sumar(hecha, RT_INTERVALO), estado = 'pendiente'
+    if (f < hoy) { f = hoy; estado = 'vencido' }
+    for (; f.slice(0, 7) <= ym; f = sumar(f, RT_INTERVALO), estado = 'pendiente')
+      if (f.slice(0, 7) === ym) out.push({ equipo: e, tipo: 'RT', fecha: f, estado })
+  }
+  return out
+}
 
 // Programa mensual imprimible (hoja horizontal): equipos x días, celdas marcadas con el PM del día.
 // filas = salida de planMes(); equipos = los mismos que se pasaron a planMes.
-export function htmlPlanMensual(equipos, filas, ym, linea) {
+export function htmlPlanMensual(equipos, filas, ym, linea, ultimosRT = {}, hoy = new Date().toLocaleDateString('sv')) {
   const [y, m] = ym.split('-').map(Number)
   const dias = new Date(y, m, 0).getDate()
-  // Semanas de calendario (lunes a domingo), como en el formato
+  // Semanas del año (ISO): [número, días del mes en esa semana]
   const semanas = []
   for (let d = 1; d <= dias; d++) {
-    if (d === 1 || new Date(y, m - 1, d).getDay() === 1) semanas.push(0)
-    semanas[semanas.length - 1]++
+    const w = semanaISO(y, m, d)
+    if (semanas.at(-1)?.[0] !== w) semanas.push([w, 0])
+    semanas.at(-1)[1]++
   }
   const marca = {}
-  for (const f of filas) (marca[f.equipo.id + '|' + Number(f.fecha.slice(8))] ??= []).push(f)
+  for (const f of [...filas, ...rtMes(equipos, ultimosRT, ym, hoy)]) (marca[f.equipo.id + '|' + Number(f.fecha.slice(8))] ??= []).push(f)
   const eqs = [...equipos].sort((a, b) => (a.tipo ?? '').localeCompare(b.tipo ?? '') || a.codigo.localeCompare(b.codigo))
   let tipoAnt = null, n = 0
   const cuerpo = eqs.map(e => {
@@ -28,8 +50,9 @@ export function htmlPlanMensual(equipos, filas, ym, linea) {
     const celdas = Array.from({ length: dias }, (_, i) => {
       const fs = marca[e.id + '|' + (i + 1)]
       if (!fs) return '<td></td>'
-      const f = fs[0]
-      return `<td class="pm${f.estado === 'vencido' ? ' venc' : ''}" style="background:${COLOR[f.tipo] ?? '#ddd'}">${esc(f.tipo)}${f.estado === 'hecho' ? '<sup>✓</sup>' : ''}</td>`
+      const [a, b] = fs, ca = COLOR[a.tipo] ?? '#ddd'
+      const bg = b ? `linear-gradient(${ca} 50%, ${COLOR[b.tipo] ?? '#ddd'} 50%)` : ca
+      return `<td class="pm${fs.some(f => f.estado === 'vencido') ? ' venc' : ''}" style="background:${bg}">${fs.slice(0, 2).map(f => esc(f.tipo) + (f.estado === 'hecho' ? '<sup>✓</sup>' : '')).join('<br>')}</td>`
     }).join('')
     return `${banda}<tr><td class="c">${++n}</td><td class="c b">${esc(e.codigo)}</td><td class="c">${esc(e.serie)}</td><td class="c">${esc(e.placa || 'N/A')}</td><td class="c">${num(e.ultima_hora_pm)}</td><td class="c">${num(prog)}</td>${celdas}</tr>`
   }).join('')
@@ -49,7 +72,7 @@ th { background: #92d050; font-size: 6.5pt; white-space: normal; line-height: 1.
 th.sem { background: #00b050; color: #fff }
 td { font-size: 6.5pt } td.b { font-weight: bold }
 td.ti { background: #c6e0b4; font-weight: bold; text-align: left; padding-left: 4pt }
-td.pm { font-weight: bold; font-size: 5.5pt; padding: 0 } td.pm sup { font-size: 5pt } td.venc { outline: 1.5px solid #000; outline-offset: -2px }
+td.pm { font-weight: bold; font-size: 5.5pt; padding: 0; line-height: 1 } td.pm sup { font-size: 5pt } td.venc { outline: 1.5px solid #000; outline-offset: -2px }
 .pie { display: flex; gap: 14pt; margin-top: 10pt; align-items: flex-start }
 .pie table { width: auto; margin: 0 } .pie td, .pie th { padding: 0 5pt; text-align: left }
 .sw { width: 22pt; text-align: center !important; font-weight: bold }
@@ -62,7 +85,7 @@ td.pm { font-weight: bold; font-size: 5.5pt; padding: 0 } td.pm sup { font-size:
 </div>
 <table>
   <colgroup><col style="width:16pt"><col style="width:42pt"><col style="width:84pt"><col style="width:40pt"><col style="width:38pt"><col style="width:38pt">${'<col>'.repeat(dias)}</colgroup>
-  <tr><th colspan="4">EQUIPOS</th><th colspan="2">HORÓMETROS</th>${semanas.map((s, i) => `<th class="sem" colspan="${s}">SEMANA ${String(i + 1).padStart(2, '0')}</th>`).join('')}</tr>
+  <tr><th colspan="4">EQUIPOS</th><th colspan="2">HORÓMETROS</th>${semanas.map(([w, s]) => `<th class="sem" colspan="${s}">${s > 2 ? 'SEMANA ' : 'S'}${String(w).padStart(2, '0')}</th>`).join('')}</tr>
   <tr><th rowspan="2">#</th><th rowspan="2">COD. INTERNO</th><th rowspan="2">CHASIS</th><th rowspan="2">PLACA</th><th rowspan="2">HOR. ÚLT. MANTO</th><th rowspan="2">HOR. PROG. MANTO</th>${Array.from({ length: dias }, (_, i) => `<th>${dow[new Date(y, m - 1, i + 1).getDay()]}</th>`).join('')}</tr>
   <tr>${Array.from({ length: dias }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
   ${cuerpo || `<tr><td colspan="${6 + dias}">Sin equipos</td></tr>`}
@@ -74,7 +97,9 @@ td.pm { font-weight: bold; font-size: 5.5pt; padding: 0 } td.pm sup { font-size:
     <tr><td class="sw" style="background:${COLOR.PM3}">PM3</td><td>CAMBIO DE ACEITE CORONAS Y CUBOS</td></tr></table>
   <table><tr><th colspan="2">TIEMPO DE DURACIÓN SEGÚN PM</th></tr>
     ${['PM1', 'PM2', 'PM3'].map(t => `<tr><td class="sw" style="background:${COLOR[t]}">${t}</td><td>${String(PM_HORAS[t]).replace('.', ',')} HORAS</td></tr>`).join('')}</table>
-  <div class="nota">✓ = PM realizado · recuadro = PM vencido (se cuenta hoy)<br>Fechas por hacer estimadas a 11 h/día desde el último horómetro.</div>
+  <table><tr><th colspan="2">REVISIÓN TÉCNICA</th></tr>
+    <tr><td class="sw" style="background:${COLOR.RT}">RT</td><td>CADA ${RT_INTERVALO} DÍAS</td></tr></table>
+  <div class="nota">✓ = realizado · recuadro = vencido (se cuenta hoy)<br>Fechas por hacer estimadas a 11 h/día desde el último horómetro.</div>
 </div>
 </body></html>`
 }
