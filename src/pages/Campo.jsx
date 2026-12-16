@@ -766,12 +766,16 @@ export default function Campo() {
   }
 
   const term = q.trim().toLowerCase()
-  const lista = equipos.filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term))
+  const inop = (e) => e.estado && e.estado !== 'operativo' && e.estado !== 'stand_by'
+  const lista = equipos.filter(e => {
+    if (inop(e)) return false                              // solo operativos en móvil
+    if (modo === 'frenos' && e.linea === 'amarilla') return false // frenos: solo línea blanca
+    return !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term)
+  })
   const resta = (e) => e.horas_uso == null ? Infinity : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e), e.linea).horasRest
   // lo más urgente arriba: vencido → por vencer → al día → sin datos (en PM, además por horas que faltan)
   const RANGO = { rojo: 0, ambar: 1, verde: 2, gris: 3 }
   if (modo && !MODOS[modo].sinEquipo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
-  const inop = (e) => e.estado && e.estado !== 'operativo' && e.estado !== 'stand_by'
 
   const M = modo && MODOS[modo]
   const titulo = equipo ? equipo.codigo : M ? M.label : 'ARC Campo'
