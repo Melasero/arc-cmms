@@ -9,8 +9,7 @@ import { supabase } from '../lib/supabase'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import {
   useBacklogs, useBacklogDetail, useCreateBacklog, useUpdateBacklog,
-  useAddRepuesto, useDeleteRepuesto, useToggleRechazo, uploadFoto, deleteFoto,
-} from '../hooks/useBacklogs'
+  useAddRepuesto, useDeleteRepuesto, useToggleRechazo, uploadFoto, deleteFoto, useDeleteBacklog } from '../hooks/useBacklogs'
 import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
@@ -405,7 +404,10 @@ function BacklogDetalle({ backlogId, onClose }) {
 }
 
 // ── Tarjeta de backlog en la lista ─────────────────────────────────────────
+const BORRABLE = (estado) => estado !== 'aprobado' && estado !== 'resuelto' // aprobados y resueltos quedan como histórico
+
 function BacklogCard({ bl, onClick }) {
+  const borrar = useDeleteBacklog()
   const cls = BADGE_COLORS[bl.prioridad] ?? 'bg-slate-100 text-slate-600 border-slate-200'
   const borderCol = {
     pendiente: 'border-l-orange-400',
@@ -416,8 +418,9 @@ function BacklogCard({ bl, onClick }) {
   }[bl.estado] ?? 'border-l-slate-200'
 
   return (
+    <div className="relative">
     <button onClick={onClick}
-      className={`w-full text-left ${SURFACE} border-l-4 ${borderCol} p-4 hover:shadow-md transition-all group`}>
+      className={`w-full h-full text-left ${SURFACE} border-l-4 ${borderCol} p-4 hover:shadow-md transition-all group`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
@@ -441,6 +444,16 @@ function BacklogCard({ bl, onClick }) {
         </div>
       </div>
     </button>
+    {BORRABLE(bl.estado) && (
+      <button type="button" aria-label={`Eliminar backlog ${bl.es_diverso ? 'diverso' : bl.equipo?.codigo ?? ''}`} title="Eliminar backlog"
+        disabled={borrar.isPending}
+        onClick={() => confirm(`¿Eliminar este backlog${bl.equipo?.codigo ? ' de ' + bl.equipo.codigo : ''}? Se borran también sus repuestos y fotos.`)
+          && borrar.mutate(bl.id, { onError: (e) => alert('No se pudo eliminar: ' + e.message) })}
+        className="absolute bottom-2.5 right-2.5 p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer transition-colors disabled:opacity-50">
+        <Trash2 size={15} />
+      </button>
+    )}
+    </div>
   )
 }
 

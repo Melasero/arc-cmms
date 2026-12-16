@@ -58,6 +58,24 @@ export function useUpdateBacklog() {
   })
 }
 
+// Borra hijos primero (fotos en Storage + filas) para no depender de ON DELETE CASCADE
+export function useDeleteBacklog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => {
+      const { data: fotos } = await supabase.from('backlog_fotos').select('storage_path').eq('backlog_id', id)
+      if (fotos?.length) await supabase.storage.from('backlog-fotos').remove(fotos.map(f => f.storage_path))
+      for (const t of ['backlog_fotos', 'backlog_repuestos']) {
+        const { error } = await supabase.from(t).delete().eq('backlog_id', id)
+        if (error) throw error
+      }
+      const { error } = await supabase.from('backlogs').delete().eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['backlogs'] }),
+  })
+}
+
 export function useAddRepuesto() {
   const qc = useQueryClient()
   return useMutation({
