@@ -112,7 +112,7 @@ ${tablaPM}
     <tr><td class="sw" style="background:${COLOR.PM1}">PM1</td><td>CAMBIO DE ACEITE MOTOR</td></tr>
     <tr><td class="sw" style="background:${COLOR.PM2}">PM2</td><td>CAMBIO DE ACEITE CAJA DE CAMBIOS</td></tr>
     <tr><td class="sw" style="background:${COLOR.PM3}">PM3</td><td>CAMBIO DE ACEITE CORONAS Y CUBOS</td></tr>
-    <tr><td class="sw" style="background:${COLOR.PM4}">PM4</td><td>SOLO LÍNEA AMARILLA</td></tr></table>
+    <tr><td class="sw" style="background:${COLOR.PM4}">PM4</td><td>PREVENTIVO DE TODOS LOS SISTEMAS (SOLO LÍNEA AMARILLA)</td></tr></table>
   <table><tr><th colspan="2">TIEMPO DE DURACIÓN SEGÚN PM</th></tr>
     ${['PM1', 'PM2', 'PM3', 'PM4'].map(t => `<tr><td class="sw" style="background:${COLOR[t]}">${t}</td><td>${String(PM_HORAS[t]).replace('.', ',')} HORAS</td></tr>`).join('')}</table>
   <div class="nota">✓ = realizado · recuadro = vencido (se cuenta hoy)<br>Fechas por hacer estimadas desde el último horómetro: línea blanca 11 h/día, línea amarilla 8 h/día.</div>

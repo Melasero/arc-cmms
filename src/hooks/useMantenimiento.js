@@ -13,7 +13,7 @@ export function pmTipo(n, linea) {
 }
 
 // Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
-export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 8 } // shortcut: PM4 = 8 h supuesto, confirmar con el usuario
+export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 10 }
 const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 3600000).toISOString()
 
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
