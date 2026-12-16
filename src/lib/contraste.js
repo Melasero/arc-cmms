@@ -10,6 +10,7 @@ const parecido = (a, b) => {
   const min = Math.min(a.size, b.size)
   return min > 0 && comun >= Math.min(2, min) && comun >= 0.6 * min
 }
+const guiasDeTexto = (t) => String(t ?? '').toUpperCase().match(/[A-Z]{1,2}\d{3}\s*-\s*\d+/g)?.map((g) => g.replace(/\s/g, '')) ?? []
 
 // Agrupa las filas del Excel histórico por N° de SOLPED (sin "SIN SOLPED")
 export function solpedsHistoricas(filas) {
@@ -24,44 +25,80 @@ export function solpedsHistoricas(filas) {
   return [...m.values()]
 }
 
-export const solpedsApp = (rows) => rows.map((x) => ({
+// SOLPED de la app (los borradores no se han pedido: no entran)
+export const solpedsApp = (rows) => rows.filter((x) => x.cabecera?.emitida !== false).map((x) => ({
   key: `a${x.id}`, fuente: 'app', numero: x.numero, fecha: x.fecha,
   items: x.filas.map((f) => ({ parte: f.parte, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 0, um: f.um, equipo: f.categoria })),
 }))
 
+// Mismo N° en la app y en el Excel = la misma SOLPED: vale la del Excel (logística anota ahí lo recibido)
+export const unirSolpeds = (app, excel) => {
+  const enExcel = new Set(excel.map((s) => s.numero))
+  return [...app.filter((s) => !enExcel.has(s.numero)), ...excel]
+}
+
 // ingresos: filas de ingresos_almacen { guia, fecha, created_at, items[{ codigo_norm, codigo, descripcion, cantidad }] }
 export function lineasGuia(ingresos) {
   return ingresos.flatMap((g) => (g.items ?? []).map((l) => ({
-    guia: g.guia, fecha: g.fecha ?? g.created_at?.slice(0, 10) ?? '', cantidad: Number(l.cantidad) || 0,
+    guia: String(g.guia ?? '').toUpperCase(), fecha: g.fecha ?? g.created_at?.slice(0, 10) ?? '', cantidad: Number(l.cantidad) || 0,
     cod: normCodigo(l.codigo_norm) || codigoDe(l), w: palabras(l.descripcion),
-  })))
+  }))).sort((a, b) => a.fecha.localeCompare(b.fecha))
 }
 
-// stock: items del almacén { codigo_norm, descripcion, stock }. Se prepara una vez para todas las SOLPED.
+// Reparte cada línea de guía UNA sola vez: primero a la SOLPED más antigua que la espera (FIFO),
+// primero por código y luego por descripción. Así una guía nunca atiende dos pedidos con la misma unidad.
+export function asignar(solpeds, lineas) {
+  const ls = lineas.map((l) => ({ ...l, resto: l.cantidad }))
+  const porGuia = new Map()
+  for (const l of ls) porGuia.set(l.guia, [...(porGuia.get(l.guia) ?? []), l])
+  const out = solpeds.map((s) => ({
+    ...s, items: s.items.map((it) => ({
+      ...it, cod: codigoDe(it), w: palabras(it.descripcion), recibido: it.recibidoExcel ?? 0, reservado: 0,
+      guias: it.gr ? [{ guia: it.gr, cantidad: it.recibidoExcel ?? 0, origen: 'excel' }] : [],
+    })),
+  }))
+  const orden = out.flatMap((s) => s.items.map((it) => ({ s, it })))
+    .sort((a, b) => (a.s.fecha ?? '').localeCompare(b.s.fecha ?? '') || (Number(a.s.numero) || 0) - (Number(b.s.numero) || 0))
+  const coincide = (it, l, porCod) => (porCod ? it.cod && l.cod === it.cod : parecido(it.w, l.w))
+
+  for (const porCod of [true, false]) {
+    // 1) Si la guía ya está anotada en el Excel (GR), esa línea es de ese ítem: no se le da a otra SOLPED
+    for (const { it } of orden) {
+      for (const g of guiasDeTexto(it.gr)) for (const l of porGuia.get(g) ?? []) {
+        const c = Math.min(l.resto, it.recibidoExcel - it.reservado)
+        if (c > 0 && coincide(it, l, porCod)) { l.resto -= c; it.reservado += c }
+      }
+    }
+  }
+  for (const porCod of [true, false]) {
+    // 2) Lo que falta de cada SOLPED se cubre con guías cargadas en la app desde su fecha
+    for (const { s, it } of orden) {
+      if (it.status === 'ANULADO' || it.status === 'RECIBIDO') continue
+      for (const l of ls) {
+        const falta = it.cantidad - it.recibido
+        if (falta <= 0) break
+        if (l.resto <= 0 || l.fecha < (s.fecha ?? '') || !coincide(it, l, porCod)) continue
+        const c = Math.min(l.resto, falta)
+        l.resto -= c; it.recibido += c
+        it.guias.push({ guia: l.guia, fecha: l.fecha, cantidad: c, origen: 'app', posible: !porCod })
+      }
+    }
+  }
+  for (const { it } of orden) {
+    it.estado = it.status === 'ANULADO' ? 'anulado' : it.recibido >= it.cantidad && it.cantidad > 0 ? 'completo' : it.recibido > 0 ? 'parcial' : 'pendiente'
+    it.porGuiaApp = it.guias.some((g) => g.origen === 'app')
+  }
+  return out
+}
+
+// stock: items del almacén { codigo_norm, descripcion, stock }. Se prepara una vez.
 export const indiceStock = (stock) => ({ porNorm: new Map(stock.map((s) => [s.codigo_norm, s])), conW: stock.map((s) => ({ s, w: palabras(s.descripcion) })) })
 
-// idx = indiceStock(...) o null (la lista de SOLPED no necesita el stock)
-export function contrastar(solped, lineas, idx) {
-  const desde = solped.fecha ?? ''
-  return solped.items.map((it) => {
-    const cod = codigoDe(it), w = palabras(it.descripcion)
-    const anulado = it.status === 'ANULADO'
-    // El Excel ya dice si llegó; solo lo PENDIENTE (o lo de la app) se busca en las guías cargadas
-    const buscar = !anulado && it.status !== 'RECIBIDO'
-    const yaGr = String(it.gr ?? '').toUpperCase()
-    const cand = !buscar ? [] : lineas.filter((l) => l.fecha >= desde && !yaGr.includes(l.guia))
-    const porCod = cod ? cand.filter((l) => l.cod === cod) : []
-    // la guía puede no traer el código que se pidió: entonces por palabras
-    const hits = porCod.length ? porCod : cand.filter((l) => parecido(w, l.w))
-    const recibido = (it.recibidoExcel ?? 0) + hits.reduce((a, l) => a + l.cantidad, 0)
-    const guias = [...(it.gr ? [it.gr] : []), ...new Set(hits.map((l) => `${l.guia} (${l.fecha.split('-').reverse().join('/')})`))]
-    let st = cod && idx ? idx.porNorm.get(cod) : null
-    let stockPosible = false
-    if (!st && idx) {
-      const p = idx.conW.find((x) => parecido(w, x.w))
-      if (p) { st = p.s; stockPosible = true }
-    }
-    const estado = anulado ? 'anulado' : recibido >= it.cantidad && it.cantidad > 0 ? 'completo' : recibido > 0 ? 'parcial' : 'pendiente'
-    return { ...it, cod, recibido, guias, posible: !porCod.length && hits.length > 0, stock: st?.stock ?? 0, stockDe: st, stockPosible, estado }
+export function conStock(items, idx) {
+  return items.map((it) => {
+    let st = it.cod ? idx.porNorm.get(it.cod) : null
+    const stockPosible = !st
+    if (!st) st = idx.conW.find((x) => parecido(it.w, x.w))?.s
+    return { ...it, stock: st?.stock ?? 0, stockDe: st, stockPosible: stockPosible && !!st }
   })
 }
