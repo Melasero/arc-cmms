@@ -435,6 +435,7 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
               <PmBadge tipo={pmTipo(pmDone)} />
+              {equipo.placa && <span className="text-xs font-semibold text-slate-600">{equipo.placa}</span>}
             </div>
             <span className="text-xs text-slate-500 tabular-nums">
               {equipo.fecha_ultima_pm ? new Date(String(equipo.fecha_ultima_pm).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
