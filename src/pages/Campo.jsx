@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck } from 'lucide-react'
-import { useRelevos, useCrearRelevo } from '../hooks/useRelevos'
+import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
@@ -17,6 +17,8 @@ import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 
 const MODOS = {
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
+  obs_mec:   { label: 'Observación Mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
+  obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
   horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
   pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
@@ -24,8 +26,6 @@ const MODOS = {
   co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
   rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
   frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
-  obs_mec:   { label: 'Observación Mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
-  obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   repuestos: { label: 'Repuestos pedidos', icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
@@ -650,24 +650,38 @@ function RelevosLista() {
   const { data = [], isLoading } = useRelevos()
   const hm = (d) => new Date(d).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
   if (isLoading) return null
+  const T = {
+    dia:   { titulo: '☀️ Relevos TURNO DÍA',   sub: '07:00 – 19:00', borde: 'border-amber-400', head: 'bg-amber-100 text-amber-900' },
+    noche: { titulo: '🌙 Relevos TURNO NOCHE', sub: '19:00 – 07:00', borde: 'border-indigo-500', head: 'bg-indigo-100 text-indigo-900' },
+  }
   return (
-    <section className="mb-6">
-      <h2 className="mb-2 text-sm font-semibold text-slate-700">Relevos vigentes ({data.length})</h2>
-      {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos. Se borran solos a las 10 am y 10 pm.</p>}
-      <ul className="flex flex-col gap-2">
-        {data.map(r => (
-          <li key={r.id} className="rounded-xl border-l-4 border-red-500 bg-white px-4 py-3 shadow-sm">
-            <p className="font-bold text-slate-900">{r.equipo_codigo || 'General'}</p>
-            <p className="whitespace-pre-line text-slate-800">{r.nota}</p>
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`} · se borra a las {hm(r.expira)}</p>
-            {r.fotos?.length > 0 && (
-              <div className="mt-2 grid grid-cols-4 gap-1.5">
-                {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+    <section className="mb-6 flex flex-col gap-4">
+      {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos. Cada relevo dura 7 h desde que se anota.</p>}
+      {['dia', 'noche'].map(t => {
+        const rs = data.filter(r => turnoRelevo(r.creado) === t)
+        if (!rs.length) return null
+        return (
+          <div key={t}>
+            <h2 className={`mb-2 flex items-baseline justify-between rounded-lg px-3 py-2 text-base font-bold ${T[t].head}`}>
+              {T[t].titulo} ({rs.length}) <span className="text-xs font-semibold opacity-80">{T[t].sub}</span>
+            </h2>
+            <ul className="flex flex-col gap-2">
+              {rs.map(r => (
+                <li key={r.id} className={`rounded-xl border-l-4 ${T[t].borde} bg-white px-4 py-3 shadow-sm`}>
+                  <p className="font-bold text-slate-900">{r.equipo_codigo || 'General'}</p>
+                  <p className="whitespace-pre-line text-slate-800">{r.nota}</p>
+                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`} · se borra a las {hm(r.expira)}</p>
+                  {r.fotos?.length > 0 && (
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
     </section>
   )
 }
@@ -754,7 +768,7 @@ export default function Campo() {
   const resta = (e) => e.horas_uso == null ? Infinity : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e)).horasRest
   // lo más urgente arriba: vencido → por vencer → al día → sin datos (en PM, además por horas que faltan)
   const RANGO = { rojo: 0, ambar: 1, verde: 2, gris: 3 }
-  if (modo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
+  if (modo && !MODOS[modo].sinEquipo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
   const inop = (e) => e.estado && e.estado !== 'operativo' && e.estado !== 'stand_by'
 
   const M = modo && MODOS[modo]

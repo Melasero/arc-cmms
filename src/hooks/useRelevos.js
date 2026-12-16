@@ -3,15 +3,11 @@ import { supabase } from '../lib/supabase'
 
 const KEY = ['relevos']
 
-// Un relevo vive hasta el cierre de la ventana de relevo (6-10 am / 6-10 pm) en que se escribe:
-// antes de las 10:00 → 10:00 de hoy · antes de las 22:00 → 22:00 de hoy · después → 10:00 de mañana.
-export function expiraRelevo(d = new Date()) {
-  const x = new Date(d)
-  const h = x.getHours()
-  if (h >= 22) x.setDate(x.getDate() + 1)
-  x.setHours(h < 10 || h >= 22 ? 10 : 22, 0, 0, 0)
-  return x
-}
+// Un relevo dura 7 h desde que se anota.
+export const expiraRelevo = (d = new Date()) => new Date(+new Date(d) + 7 * 3600_000)
+
+// Guardia: turno día 07:00–18:59 · turno noche 19:00–06:59 (según la hora en que se anotó).
+export const turnoRelevo = (d) => { const h = new Date(d).getHours(); return h >= 7 && h < 19 ? 'dia' : 'noche' }
 
 export function useRelevos() {
   return useQuery({
