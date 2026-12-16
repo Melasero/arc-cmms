@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, Upload, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -110,7 +110,6 @@ export default function Almacen() {
     <div>
       <PageHeader title="Almacén" subtitle="Todo el stock del almacén: imagen, stock y ubicación" />
       <div className="flex flex-wrap gap-2 mb-4">
-        <Button variant="outline" onClick={() => setCarga('reemplazo')}><Upload size={16} />Stock de Almacén</Button>
         <Button variant="outline" onClick={() => setCarga('ingreso')}><PackagePlus size={16} />Ingresos</Button>
         <Button variant="outline" onClick={() => setCarga('salida')} disabled={cargando}><PackageMinus size={16} />Salidas</Button>
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
@@ -204,7 +203,7 @@ export default function Almacen() {
           )}
         </div>
       )}
-      {(carga === 'reemplazo' || carga === 'ingreso') && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
+      {carga === 'ingreso' && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
       <ValeSalida open={carga === 'salida'} onClose={() => setCarga(null)} items={items} />
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
       {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
