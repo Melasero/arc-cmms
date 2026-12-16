@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button'
 import { useEquipos, useDeleteEquipo } from '../hooks/useEquipos'
 import { EquipoForm } from '../components/equipos/EquipoForm'
 import { ESTADO_EQUIPO } from '../lib/constants'
+import { proxEngrase } from '../hooks/useMantenimiento'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData, RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../hooks/useMonoxidoRT'
 
 // Vencimiento = último registro de su pestaña + intervalo (YYYY-MM-DD local)
@@ -42,9 +43,9 @@ function estadoTono(estado) {
   return 'slate'
 }
 
-// Días hasta el vencimiento más cercano (R/T, CO, frenos, engrase, PM). Sin fechas → al final.
+// Días hasta el vencimiento más cercano (R/T, CO, frenos, PM). Sin fechas → al final. El engrase es solo informativo.
 const vencMasCercano = (e) => {
-  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos, e.prox_engrase, e.proxima_pm]
+  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos, e.proxima_pm]
     .map(diasHasta).filter(d => d != null)
   return ds.length ? Math.min(...ds) : 1e9 // no Infinity: Infinity-Infinity = NaN rompe el sort
 }
@@ -101,7 +102,11 @@ function EquipoRow({ equipo, onEdit, onDelete }) {
           <CompliancePill label="R/T" dias={diasRT} />
           <CompliancePill label="CO" dias={diasCO2} />
           <CompliancePill label="Frenos" dias={diasFreno} />
-          <CompliancePill label="Engrase" dias={diasEngr} />
+          {diasEngr != null && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[12px] font-medium border bg-sky-50 text-sky-700 border-sky-200" title="Engrase proyectado (informativo)">
+              Engrase {diasEngr === 0 ? 'hoy' : `en ${diasEngr}d`}
+            </span>
+          )}
         </div>
       </td>
       <td className="px-4 py-3 whitespace-nowrap">
@@ -145,6 +150,7 @@ export function Equipos() {
     venc_revision_tecnica: vence(rt[e.id], RT_INTERVALO),
     venc_monoxido: vence(co[e.id], MONOXIDO_INTERVALO),
     venc_frenos: vence(fr[e.id], FRENOS_INTERVALO),
+    prox_engrase: proxEngrase(e, base), // proyectado, informativo
   }))
   const del = useDeleteEquipo()
 

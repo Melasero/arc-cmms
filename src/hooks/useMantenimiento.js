@@ -14,6 +14,26 @@ export function pmTipo(n, linea) {
 
 // Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
 export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 10 }
+
+// Engrase proyectado (solo informativo: no hay registros de engrase). Blanca 1 vez por semana, amarilla cada 3 días,
+// escalonado por equipo (operativos de su línea ordenados por código) para que toque ~1 por día.
+export const ENGRASE_DIAS = { blanca: 7, amarilla: 3 }
+export function tocaEngrase(equipo, equipos) {
+  if (equipo.estado !== 'operativo') return () => false
+  const i = equipos.filter(e => e.estado === 'operativo' && e.linea === equipo.linea).map(e => e.codigo).sort().indexOf(equipo.codigo)
+  const n = ENGRASE_DIAS[equipo.linea] ?? 7
+  // +3: el día 0 de 1970 fue jueves, así el primer equipo de línea blanca cae lunes
+  return (iso) => ((Date.parse(iso + 'T00:00:00Z') / 864e5 + 3 - i) % n + n) % n === 0
+}
+// Próxima fecha de engrase desde `desde` (incluido), YYYY-MM-DD
+export function proxEngrase(equipo, equipos, desde = new Date().toLocaleDateString('sv')) {
+  const toca = tocaEngrase(equipo, equipos)
+  for (let k = 0, t = new Date(desde + 'T12:00:00'); k < 7; k++, t.setDate(t.getDate() + 1)) {
+    const iso = t.toLocaleDateString('sv')
+    if (toca(iso)) return iso
+  }
+  return null
+}
 const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 3600000).toISOString()
 
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.

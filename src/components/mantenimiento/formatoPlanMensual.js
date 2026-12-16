@@ -1,10 +1,9 @@
 import logoArc from '../../assets/logo-arc.png'
-import { calcNextPM, intervaloPM, PM_HORAS } from '../../hooks/useMantenimiento'
+import { calcNextPM, intervaloPM, PM_HORAS, tocaEngrase, ENGRASE_DIAS } from '../../hooks/useMantenimiento'
 import { RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../../hooks/useMonoxidoRT'
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
 const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', PM4: '#7030a0', RT: '#00b0f0', CO: '#bfbfbf', FR: '#b4a7d6', EN: '#ffff00' }
-const ENGRASE_INTERVALO = 7 // shortcut: el sistema solo guarda prox_engrase; se asume engrase semanal como en el formato original
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const num = (v) => (v == null ? '' : Number(v).toLocaleString('es-PE'))
 const sumar = (iso, d) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.toLocaleDateString('sv') }
@@ -77,7 +76,10 @@ export function htmlPlanMensual(equipos, filas, ym, u = {}, hoy = new Date().toL
     ...cadaMes(eqs, 'CO', MONOXIDO_INTERVALO, ult('co'), ym, hoy),
     ...cadaMes(eqs, 'RT', RT_INTERVALO, ult('rt'), ym, hoy),
     ...cadaMes(eqs.filter(e => e.linea !== 'amarilla'), 'FR', FRENOS_INTERVALO, ult('fr'), ym, hoy), // línea amarilla no tiene programa de frenos
-    ...cadaMes(eqs, 'EN', ENGRASE_INTERVALO, () => null, ym, hoy, e => e.prox_engrase && String(e.prox_engrase).slice(0, 10)),
+    ...eqs.flatMap(e => { // engrase proyectado escalonado (informativo)
+      const toca = tocaEngrase(e, eqs)
+      return Array.from({ length: dias }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`).filter(f => f >= hoy && toca(f)).map(fecha => ({ equipo: e, tipo: 'EN', fecha, estado: 'pendiente' }))
+    }),
   ], 'ÚLTIMO REGISTRO', 'MONÓXIDO', 'FRENOS', e => ddmm(ult('co')(e)), e => e.linea === 'amarilla' ? 'N/A' : ddmm(ult('fr')(e)))
   const cab = `<div class="hd">
   <img src="${new URL(logoArc, window.location.href).href}">
@@ -127,7 +129,7 @@ ${tablaCtl}
     <tr><td class="sw" style="background:${COLOR.CO}">CO</td><td>MONITOREO DE MONÓXIDO (cada ${MONOXIDO_INTERVALO} días)</td></tr>
     <tr><td class="sw" style="background:${COLOR.RT}">RT</td><td>REVISIÓN TÉCNICA (cada ${RT_INTERVALO} días)</td></tr>
     <tr><td class="sw" style="background:${COLOR.FR}">FR</td><td>PRUEBA DE FRENOS (cada ${FRENOS_INTERVALO} días, solo línea blanca)</td></tr>
-    <tr><td class="sw" style="background:${COLOR.EN}">EN</td><td>ENGRASE (cada ${ENGRASE_INTERVALO} días desde el próximo engrase del equipo)</td></tr></table>
+    <tr><td class="sw" style="background:${COLOR.EN}">EN</td><td>ENGRASE PROYECTADO (línea blanca 1 vez por semana, línea amarilla cada ${ENGRASE_DIAS.amarilla} días; escalonado)</td></tr></table>
 </div>
 </div>
 </body></html>`
