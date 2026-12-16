@@ -31,7 +31,7 @@ export const TIPOS_EQUIPO_BLANCA = [
 ]
 
 export const TIPOS_EQUIPO_AMARILLA = [
-  'Excavadora', 'Cargador Frontal', 'Motoniveladora', 'Compactadora',
+  'Excavadora', 'Cargador Frontal', 'Minicargador', 'Motoniveladora', 'Compactadora',
   'Bulldozer', 'Grúa', 'Retroexcavadora', 'Perforadora', 'Camión Volvo'
 ]
 
