@@ -14,15 +14,14 @@ const abs = (u) => new URL(u, window.location.href).href
 export function htmlMonoxido(e, ym) {
   const [y, m] = ym.split('-').map(Number)
   const dias = new Date(y, m, 0).getDate()
-  const equipo = `${e.codigo}${e.tipo ? ` (${e.tipo.toUpperCase()})` : ''}`
   const campo = (k, v) => `<div class="f"><b>${k}</b><span>${esc(v)}</span></div>`
   const filas = Array.from({ length: dias }, (_, i) =>
     `<tr><td class="c">${i + 1}</td><td class="lu">SUPERF ZONA MONIT</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Monóxido ${esc(e.codigo)} ${MESES[m - 1]} ${y}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title> </title>
 <style>
-@page { size: letter portrait; margin: 17mm 24mm 6mm }
+@page { size: letter portrait; margin: 0 }
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact }
-body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 8pt }
+body { margin: 0; padding: 17mm 24mm 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 8pt }
 .hd { display: grid; grid-template-columns: 26% 1fr 18%; align-items: start }
 .hd .arc img { width: 102pt; display: block }
 .hd .arc div { font-weight: bold; font-size: 8pt; margin: 8pt 0 0 10pt }
@@ -44,8 +43,8 @@ td.c { text-align: center; font-weight: bold } td.lu { font-weight: bold; font-f
   <div class="vs"><img src="${abs(logoVolcan)}"></div>
 </div>
 <div class="cab">
-  <div>${campo('EQUIPO:', equipo)}${campo('PLACA:', e.placa || 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
-  <div>${campo('EMPRESA:', 'AMERICA RENT A CAR')}${campo('CODIGO:', '')}${campo('MES:', MESES[m - 1])}</div>
+  <div>${campo('EQUIPO:', (e.tipo ?? '').toUpperCase())}${campo('PLACA:', e.placa || 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
+  <div>${campo('EMPRESA:', 'AMERICA RENT A CAR')}${campo('CODIGO:', e.codigo)}${campo('MES:', MESES[m - 1])}</div>
 </div>
 <table>
   <colgroup><col style="width:3.8%"><col style="width:14.1%"><col style="width:9.5%"><col style="width:9.4%"><col style="width:9.4%"><col style="width:24%"><col style="width:15.7%"><col style="width:14.1%"></colgroup>
