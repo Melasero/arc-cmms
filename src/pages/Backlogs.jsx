@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import {
   useBacklogs, useBacklogDetail, useCreateBacklog, useUpdateBacklog,
-  useAddRepuesto, useDeleteRepuesto, uploadFoto, deleteFoto,
+  useAddRepuesto, useDeleteRepuesto, useToggleRechazo, uploadFoto, deleteFoto,
 } from '../hooks/useBacklogs'
 import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
@@ -23,7 +23,7 @@ function imprimirBacklog(data) {
   const eq = data.equipo
   const fecha = new Date(data.fecha + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
   const rows = Array.from({ length: 20 }, (_, i) => {
-    const r = data.repuestos[i]
+    const r = data.repuestos.filter(x => !x.rechazado)[i]
     return `<tr style="height:22px">
       <td style="border:1px solid #ccc;text-align:center;font-size:11px">${i + 1}</td>
       <td style="border:1px solid #ccc;font-size:11px;padding:0 4px">${r?.codigo ?? ''}</td>
@@ -148,6 +148,7 @@ function BacklogDetalle({ backlogId, onClose }) {
   const update = useUpdateBacklog()
   const addRep = useAddRepuesto()
   const delRep = useDeleteRepuesto()
+  const rechazo = useToggleRechazo()
   const fileRef = useRef()
   const [uploading, setUploading] = useState(false)
   const [addingRep, setAddingRep] = useState(false)
@@ -193,6 +194,9 @@ function BacklogDetalle({ backlogId, onClose }) {
   if (!data) return null
 
   const eq = data.equipo
+  // pendiente: todo editable · en gestión: se modifica y se tachan repuestos · resuelto/cancelado: solo lectura
+  const editable = data.estado === 'pendiente' || data.estado === 'en_gestion'
+  const gestion = data.estado === 'en_gestion'
   return (
     <div className="flex flex-col gap-5">
       {/* Header info */}
@@ -240,7 +244,7 @@ function BacklogDetalle({ backlogId, onClose }) {
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Package size={14} /> Repuestos / Materiales</h3>
-          <Button variant="ghost" onClick={() => setAddingRep(true)}><Plus size={13} /> Agregar</Button>
+          {editable && <Button variant="ghost" onClick={() => setAddingRep(true)}><Plus size={13} /> Agregar</Button>}
         </div>
 
         {addingRep && (
@@ -302,29 +306,40 @@ function BacklogDetalle({ backlogId, onClose }) {
           <p className="text-sm text-slate-500 py-2">Sin repuestos aún</p>
         )}
         {data.repuestos.map(r => (
-          <div key={r.id} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">
+          <div key={r.id} className={`flex items-center justify-between py-2 border-b border-slate-100 last:border-0 ${r.rechazado ? 'line-through text-slate-400' : ''}`}>
             <div>
-              {r.codigo && <span className="text-xs font-mono bg-slate-100 px-1.5 py-0.5 rounded mr-2">{r.codigo}</span>}
-              <span className="text-sm text-slate-700">{r.descripcion || '—'}</span>
+              {r.codigo && <span className={`text-xs font-mono px-1.5 py-0.5 rounded mr-2 ${r.rechazado ? 'bg-red-50' : 'bg-slate-100'}`}>{r.codigo}</span>}
+              <span className={`text-sm ${r.rechazado ? '' : 'text-slate-700'}`}>{r.descripcion || '—'}</span>
+              {r.rechazado && <span className="ml-2 text-[11px] font-semibold text-red-500 no-underline inline-block">NO APROBADO</span>}
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-slate-500">x{r.cantidad}</span>
-              <button onClick={() => delRep.mutate({ id: r.id, backlog_id: backlogId })}
-                className="text-slate-500 hover:text-red-500 transition-colors">
-                <Trash2 size={13} />
-              </button>
+              {gestion && (
+                <button onClick={() => rechazo.mutate({ id: r.id, backlog_id: backlogId, rechazado: !r.rechazado })}
+                  title={r.rechazado ? 'Volver a aprobar' : 'No aprobado (tachar)'} aria-label={r.rechazado ? 'Volver a aprobar' : 'Marcar no aprobado'}
+                  className={`no-underline rounded px-1.5 py-0.5 text-xs font-bold cursor-pointer transition-colors ${r.rechazado ? 'text-emerald-600 hover:bg-emerald-50' : 'text-red-500 hover:bg-red-50'}`}>
+                  {r.rechazado ? '↺' : <X size={14} />}
+                </button>
+              )}
+              {editable && (
+                <button onClick={() => confirm('¿Eliminar este repuesto de la solicitud?') && delRep.mutate({ id: r.id, backlog_id: backlogId })}
+                  aria-label="Eliminar repuesto" className="text-slate-500 hover:text-red-500 transition-colors cursor-pointer">
+                  <Trash2 size={13} />
+                </button>
+              )}
             </div>
           </div>
         ))}
+        {!editable && <p className="text-xs text-slate-500 mt-2">Backlog {data.estado.replace('_', ' ')}: solo lectura.</p>}
       </div>
 
       {/* Fotos */}
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Image size={14} /> Fotos</h3>
-          <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
+          {editable && <Button variant="ghost" onClick={() => fileRef.current?.click()} disabled={uploading}>
             <Upload size={13} /> {uploading ? 'Subiendo...' : 'Subir foto'}
-          </Button>
+          </Button>}
           <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFotoUpload} />
         </div>
 
@@ -337,10 +352,10 @@ function BacklogDetalle({ backlogId, onClose }) {
             return (
               <div key={f.id} className="relative group rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
                 <img src={url} alt={f.nombre} className="w-full h-full object-cover" />
-                <button onClick={() => handleDelFoto(f)}
+                {editable && <button onClick={() => handleDelFoto(f)}
                   className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <X size={10} />
-                </button>
+                </button>}
               </div>
             )
           })}

@@ -81,6 +81,17 @@ export function useDeleteRepuesto() {
   })
 }
 
+export function useToggleRechazo() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, rechazado }) => {
+      const { error } = await supabase.from('backlog_repuestos').update({ rechazado }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+  })
+}
+
 // Supabase Storage — bucket "backlog-fotos" debe crearse en el dashboard
 export async function uploadFoto(backlogId, original) {
   const file = await comprimirImagen(original)
