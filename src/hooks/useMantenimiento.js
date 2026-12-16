@@ -58,7 +58,7 @@ export function usePlanPM() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('equipos')
-        .select('id, codigo, nombre, tipo, linea, estado, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm')
+        .select('id, codigo, nombre, tipo, linea, estado, serie, placa, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm')
         .order('codigo')
       if (error) throw error
       return data ?? []

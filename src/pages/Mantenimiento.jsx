@@ -1,5 +1,6 @@
 ﻿import { useState, useRef } from 'react'
-import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
+import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
@@ -615,6 +616,12 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, linea, busqueda }) {
   const hechosN = filas.filter(f => f.estado === 'hecho').length, total = filas.length
   const pct = total ? Math.round(hechosN / total * 100) : 0
   const titulo = new Date(ym + '-15T12:00:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
+  const imprimir = () => {
+    const w = window.open('', '_blank', 'width=1200,height=850')
+    if (!w) { alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.'); return }
+    w.document.write(htmlPlanMensual(eqs, filas, ym, linea))
+    w.document.close()
+  }
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -632,6 +639,7 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, linea, busqueda }) {
           <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: pct + '%' }} /></div>
           <span className="text-sm font-bold text-slate-700">{pct}%</span>
         </div>
+        <button onClick={imprimir} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"><Printer size={14} /> Imprimir formato</button>
       </div>
       <div className={`${SURFACE} overflow-hidden overflow-x-auto`}>
         <table className="w-full min-w-[700px] text-sm">
