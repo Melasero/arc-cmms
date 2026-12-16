@@ -1,35 +1,38 @@
 import logoArc from '../../assets/logo-arc.png'
 import { calcNextPM, PM_HORAS } from '../../hooks/useMantenimiento'
-import { RT_INTERVALO } from '../../hooks/useMonoxidoRT'
+import { RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../../hooks/useMonoxidoRT'
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
-const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', RT: '#00b0f0' }
+const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', RT: '#00b0f0', CO: '#bfbfbf', FR: '#b4a7d6', EN: '#ffff00' }
+const ENGRASE_INTERVALO = 7 // shortcut: el sistema solo guarda prox_engrase; se asume engrase semanal como en el formato original
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const num = (v) => (v == null ? '' : Number(v).toLocaleString('es-PE'))
 const sumar = (iso, d) => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + d); return t.toLocaleDateString('sv') }
 // Semana ISO 8601 del año (lunes a domingo)
 const semanaISO = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); t.setUTCDate(d + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7) }
 
-// Revisiones técnicas del mes: la hecha (último registro) + las que tocan cada RT_INTERVALO días.
-// shortcut: solo conoce el último registro por equipo; si hubo dos RT hechas en el mismo mes, la primera no se marca.
-function rtMes(equipos, ultimosRT, ym, hoy) {
+const dia = (ts) => (ts ? new Date(ts).toLocaleDateString('sv') : null)
+
+// Controles periódicos del mes: el último hecho (si cae en el mes) + los que tocan cada `intervalo` días desde `prox`.
+// Uno atrasado se cuenta hoy (vencido). shortcut: solo conoce el último registro por equipo; si hubo dos en el mes, el primero no se marca.
+function cadaMes(equipos, tipo, intervalo, hechaDe, ym, hoy, proxDe) {
   const out = []
   for (const e of equipos) {
-    const u = ultimosRT[e.id]
-    if (!u) continue
-    const hecha = new Date(u.fecha).toLocaleDateString('sv')
-    if (hecha.slice(0, 7) === ym) out.push({ equipo: e, tipo: 'RT', fecha: hecha, estado: 'hecho' })
-    let f = sumar(hecha, RT_INTERVALO), estado = 'pendiente'
+    const hecha = hechaDe(e)
+    if (hecha?.slice(0, 7) === ym) out.push({ equipo: e, tipo, fecha: hecha, estado: 'hecho' })
+    let f = proxDe ? proxDe(e) : hecha && sumar(hecha, intervalo), estado = 'pendiente'
+    if (!f) continue
     if (f < hoy) { f = hoy; estado = 'vencido' }
-    for (; f.slice(0, 7) <= ym; f = sumar(f, RT_INTERVALO), estado = 'pendiente')
-      if (f.slice(0, 7) === ym) out.push({ equipo: e, tipo: 'RT', fecha: f, estado })
+    for (; f.slice(0, 7) <= ym; f = sumar(f, intervalo), estado = 'pendiente')
+      if (f.slice(0, 7) === ym) out.push({ equipo: e, tipo, fecha: f, estado })
   }
   return out
 }
 
 // Programa mensual imprimible (hoja horizontal): equipos x días, celdas marcadas con el PM del día.
 // filas = salida de planMes(); equipos = los mismos que se pasaron a planMes.
-export function htmlPlanMensual(equipos, filas, ym, linea, ultimosRT = {}, hoy = new Date().toLocaleDateString('sv')) {
+// u = últimos registros por equipo: { rt, co, fr } (cada uno { [equipo_id]: { fecha } })
+export function htmlPlanMensual(equipos, filas, ym, linea, u = {}, hoy = new Date().toLocaleDateString('sv')) {
   const [y, m] = ym.split('-').map(Number)
   const dias = new Date(y, m, 0).getDate()
   // Semanas del año (ISO): [número, días del mes en esa semana]
@@ -39,24 +42,41 @@ export function htmlPlanMensual(equipos, filas, ym, linea, ultimosRT = {}, hoy =
     if (semanas.at(-1)?.[0] !== w) semanas.push([w, 0])
     semanas.at(-1)[1]++
   }
-  const marca = {}
-  for (const f of [...filas, ...rtMes(equipos, ultimosRT, ym, hoy)]) (marca[f.equipo.id + '|' + Number(f.fecha.slice(8))] ??= []).push(f)
   const eqs = [...equipos].sort((a, b) => (a.tipo ?? '').localeCompare(b.tipo ?? '') || a.codigo.localeCompare(b.codigo))
-  let tipoAnt = null, n = 0
-  const cuerpo = eqs.map(e => {
-    const banda = e.tipo !== tipoAnt ? `<tr><td class="ti" colspan="${6 + dias}">${esc((e.tipo || 'SIN TIPO').toUpperCase())}</td></tr>` : ''
-    tipoAnt = e.tipo
-    const prog = e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, 0).nextHoras : null
-    const celdas = Array.from({ length: dias }, (_, i) => {
-      const fs = marca[e.id + '|' + (i + 1)]
-      if (!fs) return '<td></td>'
-      const [a, b] = fs, ca = COLOR[a.tipo] ?? '#ddd'
-      const bg = b ? `linear-gradient(${ca} 50%, ${COLOR[b.tipo] ?? '#ddd'} 50%)` : ca
-      return `<td class="pm${fs.some(f => f.estado === 'vencido') ? ' venc' : ''}" style="background:${bg}">${fs.slice(0, 2).map(f => esc(f.tipo) + (f.estado === 'hecho' ? '<sup>✓</sup>' : '')).join('<br>')}</td>`
-    }).join('')
-    return `${banda}<tr><td class="c">${++n}</td><td class="c b">${esc(e.codigo)}</td><td class="c">${esc(e.serie)}</td><td class="c">${esc(e.placa || 'N/A')}</td><td class="c">${num(e.ultima_hora_pm)}</td><td class="c">${num(prog)}</td>${celdas}</tr>`
-  }).join('')
   const dow = ['D', 'L', 'M', 'M', 'J', 'V', 'S']
+  const ddmm = (iso) => (iso ? iso.slice(8) + '/' + iso.slice(5, 7) : '')
+  const ult = (k) => (e) => dia(u[k]?.[e.id]?.fecha)
+  // Misma grilla para los dos cuadros; cambian las marcas y las 2 columnas de la derecha
+  const tabla = (marcas, grupo, h1, h2, c1, c2) => {
+    const marca = {}
+    for (const f of marcas) (marca[f.equipo.id + '|' + Number(f.fecha.slice(8))] ??= []).push(f)
+    let tipoAnt = null, n = 0
+    const cuerpo = eqs.map(e => {
+      const banda = e.tipo !== tipoAnt ? `<tr><td class="ti" colspan="${6 + dias}">${esc((e.tipo || 'SIN TIPO').toUpperCase())}</td></tr>` : ''
+      tipoAnt = e.tipo
+      const celdas = Array.from({ length: dias }, (_, i) => {
+        const fs = marca[e.id + '|' + (i + 1)]
+        if (!fs) return '<td></td>'
+        const bg = fs.length > 1 ? `linear-gradient(${fs.map((f, j) => `${COLOR[f.tipo]} ${j * 100 / fs.length}% ${(j + 1) * 100 / fs.length}%`).join(', ')})` : COLOR[fs[0].tipo]
+        return `<td class="pm${fs.some(f => f.estado === 'vencido') ? ' venc' : ''}" style="background:${bg}">${fs.map(f => esc(f.tipo) + (f.estado === 'hecho' ? '<sup>✓</sup>' : '')).join('<br>')}</td>`
+      }).join('')
+      return `${banda}<tr><td class="c">${++n}</td><td class="c b">${esc(e.codigo)}</td><td class="c">${esc(e.serie)}</td><td class="c">${esc(e.placa || 'N/A')}</td><td class="c">${c1(e)}</td><td class="c">${c2(e)}</td>${celdas}</tr>`
+    }).join('')
+    return `<table>
+  <colgroup><col style="width:16pt"><col style="width:42pt"><col style="width:84pt"><col style="width:40pt"><col style="width:38pt"><col style="width:38pt">${'<col>'.repeat(dias)}</colgroup>
+  <tr><th colspan="4">EQUIPOS</th><th colspan="2">${grupo}</th>${semanas.map(([w, s]) => `<th class="sem" colspan="${s}">${s > 2 ? 'SEMANA ' : 'S'}${String(w).padStart(2, '0')}</th>`).join('')}</tr>
+  <tr><th rowspan="2">#</th><th rowspan="2">COD. INTERNO</th><th rowspan="2">CHASIS</th><th rowspan="2">PLACA</th><th rowspan="2">${h1}</th><th rowspan="2">${h2}</th>${Array.from({ length: dias }, (_, i) => `<th>${dow[new Date(y, m - 1, i + 1).getDay()]}</th>`).join('')}</tr>
+  <tr>${Array.from({ length: dias }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
+  ${cuerpo || `<tr><td colspan="${6 + dias}">Sin equipos</td></tr>`}
+</table>`
+  }
+  const prog = (e) => num(e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, 0).nextHoras : null)
+  const tablaPM = tabla([...filas, ...cadaMes(eqs, 'RT', RT_INTERVALO, ult('rt'), ym, hoy)], 'HORÓMETROS', 'HOR. ÚLT. MANTO', 'HOR. PROG. MANTO', e => num(e.ultima_hora_pm), prog)
+  const tablaCtl = tabla([
+    ...cadaMes(eqs, 'CO', MONOXIDO_INTERVALO, ult('co'), ym, hoy),
+    ...cadaMes(eqs, 'FR', FRENOS_INTERVALO, ult('fr'), ym, hoy),
+    ...cadaMes(eqs, 'EN', ENGRASE_INTERVALO, () => null, ym, hoy, e => e.prox_engrase && String(e.prox_engrase).slice(0, 10)),
+  ], 'ÚLTIMO REGISTRO', 'MONÓXIDO', 'FRENOS', e => ddmm(ult('co')(e)), e => ddmm(ult('fr')(e)))
   return `<!doctype html><html><head><meta charset="utf-8"><title> </title>
 <style>
 @page { size: letter landscape; margin: 0 }
@@ -77,19 +97,14 @@ td.pm { font-weight: bold; font-size: 5.5pt; padding: 0; line-height: 1 } td.pm 
 .pie table { width: auto; margin: 0 } .pie td, .pie th { padding: 0 5pt; text-align: left }
 .sw { width: 22pt; text-align: center !important; font-weight: bold }
 .nota { font-size: 6.5pt; color: #333; margin-top: 4pt }
+h2 { margin: 12pt 0 0; font-size: 9pt; background: #00b050; color: #fff; padding: 3pt 6pt; border: 1px solid #000; border-bottom: 0 } h2 + table { margin-top: 0 }
 </style></head><body onload="window.print()">
 <div class="hd">
   <img src="${new URL(logoArc, window.location.href).href}">
   <h1>PROGRAMA DE MANTENIMIENTO PREVENTIVO - MENSUAL</h1>
   <div class="mes">${MESES[m - 1]} ${y}<br>LÍNEA ${linea === 'amarilla' ? 'AMARILLA' : 'BLANCA'}</div>
 </div>
-<table>
-  <colgroup><col style="width:16pt"><col style="width:42pt"><col style="width:84pt"><col style="width:40pt"><col style="width:38pt"><col style="width:38pt">${'<col>'.repeat(dias)}</colgroup>
-  <tr><th colspan="4">EQUIPOS</th><th colspan="2">HORÓMETROS</th>${semanas.map(([w, s]) => `<th class="sem" colspan="${s}">${s > 2 ? 'SEMANA ' : 'S'}${String(w).padStart(2, '0')}</th>`).join('')}</tr>
-  <tr><th rowspan="2">#</th><th rowspan="2">COD. INTERNO</th><th rowspan="2">CHASIS</th><th rowspan="2">PLACA</th><th rowspan="2">HOR. ÚLT. MANTO</th><th rowspan="2">HOR. PROG. MANTO</th>${Array.from({ length: dias }, (_, i) => `<th>${dow[new Date(y, m - 1, i + 1).getDay()]}</th>`).join('')}</tr>
-  <tr>${Array.from({ length: dias }, (_, i) => `<th>${i + 1}</th>`).join('')}</tr>
-  ${cuerpo || `<tr><td colspan="${6 + dias}">Sin equipos</td></tr>`}
-</table>
+${tablaPM}
 <div class="pie">
   <table><tr><th colspan="2">CAMBIO DE ACEITE SEGÚN PM (cada 300 h)</th></tr>
     <tr><td class="sw" style="background:${COLOR.PM1}">PM1</td><td>CAMBIO DE ACEITE MOTOR</td></tr>
@@ -100,6 +115,14 @@ td.pm { font-weight: bold; font-size: 5.5pt; padding: 0; line-height: 1 } td.pm 
   <table><tr><th colspan="2">REVISIÓN TÉCNICA</th></tr>
     <tr><td class="sw" style="background:${COLOR.RT}">RT</td><td>CADA ${RT_INTERVALO} DÍAS</td></tr></table>
   <div class="nota">✓ = realizado · recuadro = vencido (se cuenta hoy)<br>Fechas por hacer estimadas a 11 h/día desde el último horómetro.</div>
+</div>
+<h2>MONÓXIDO, PRUEBA DE FRENOS Y ENGRASE</h2>
+${tablaCtl}
+<div class="pie">
+  <table><tr><th colspan="2">CONTROLES SEMANALES</th></tr>
+    <tr><td class="sw" style="background:${COLOR.CO}">CO</td><td>MONITOREO DE MONÓXIDO (cada ${MONOXIDO_INTERVALO} días)</td></tr>
+    <tr><td class="sw" style="background:${COLOR.FR}">FR</td><td>PRUEBA DE FRENOS (cada ${FRENOS_INTERVALO} días)</td></tr>
+    <tr><td class="sw" style="background:${COLOR.EN}">EN</td><td>ENGRASE (cada ${ENGRASE_INTERVALO} días desde el próximo engrase del equipo)</td></tr></table>
 </div>
 </body></html>`
 }

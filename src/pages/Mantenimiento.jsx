@@ -1,7 +1,7 @@
 ﻿import { useState, useRef } from 'react'
 import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
-import { useRevisionesTecnicas } from '../hooks/useMonoxidoRT'
+import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
@@ -617,12 +617,12 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, linea, busqueda }) {
   const filas = planMes(eqs, hechos, pmCounts, pmBase, ym, hoy)
   const hechosN = filas.filter(f => f.estado === 'hecho').length, total = filas.length
   const pct = total ? Math.round(hechosN / total * 100) : 0
-  const { ultimos: ultimosRT } = useRevisionesTecnicas()
+  const { ultimos: rt } = useRevisionesTecnicas(), { ultimos: co } = useMonoxido(), { ultimos: fr } = useFrenosData()
   const titulo = new Date(ym + '-15T12:00:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
   const imprimir = () => {
     const w = window.open('', '_blank', 'width=1200,height=850')
     if (!w) { alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.'); return }
-    w.document.write(htmlPlanMensual(eqs, filas, ym, linea, ultimosRT, hoy))
+    w.document.write(htmlPlanMensual(eqs, filas, ym, linea, { rt, co, fr }, hoy))
     w.document.close()
   }
   return (
