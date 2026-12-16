@@ -25,7 +25,7 @@ export function useMonoxido() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('equipos')
-        .select('id, codigo, nombre, linea, estado')
+        .select('id, codigo, nombre, linea, estado, tipo, placa, anio')
         .order('codigo')
       if (error) throw error
       return data ?? []

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Plus, X, Wind, Search } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Plus, X, Wind, Search, Printer } from 'lucide-react'
+import { FormatoMonoxido } from '../components/monoxido/FormatoMonoxido'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
@@ -210,6 +211,7 @@ export default function Monoxido() {
   const { equipos, ultimos, isLoading, error } = useMonoxido()
   const [filtro, setFiltro] = useState('Todos')
   const [linea, setLinea] = useState('todos')
+  const [formato, setFormato] = useState(false)
 
   const equiposFiltrados = equipos
     .filter(e => {
@@ -279,6 +281,8 @@ export default function Monoxido() {
             </button>
           ))}
         </div>
+        <Button variant="secondary" size="sm" onClick={() => setFormato(true)}><Printer size={14} /> Formato de control</Button>
+        <FormatoMonoxido open={formato} onClose={() => setFormato(false)} equipos={equipos} />
       </div>
 
       {/* Lista */}
