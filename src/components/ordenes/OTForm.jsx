@@ -88,7 +88,7 @@ export function OTForm({ ot, onClose }) {
     const e = {}
     if (!form.equipo_id) e.equipo_id = 'Requerido'
     if (!form.tipo) e.tipo = 'Requerido'
-    if (!form.titulo.trim()) e.titulo = 'Requerido'
+    if (ot && !form.titulo.trim()) e.titulo = 'Requerido' // solo obligatorio en edición
     return e
   }
 
@@ -100,11 +100,16 @@ export function OTForm({ ot, onClose }) {
     const fechaInicio = toISO(form.fecha_inicio_d, form.fecha_inicio_t)
     const fechaCierre = form.fecha_cierre_t ? toISO(form.fecha_cierre_d, form.fecha_cierre_t) : null
 
+    // Título auto-generado para ingreso rápido
+    const titulo = form.titulo.trim() ||
+      [form.tipo?.charAt(0).toUpperCase() + form.tipo?.slice(1), form.sistema].filter(Boolean).join(' – ') ||
+      'Sin título'
+
     const payload = {
       equipo_id:           form.equipo_id,
       tecnico_id:          null,
       tipo:                form.tipo,
-      titulo:              form.titulo,
+      titulo,
       descripcion:         form.descripcion || null,
       sistema:             form.sistema || null,
       trabajos_realizados: form.trabajos_realizados || null,
@@ -136,88 +141,105 @@ export function OTForm({ ot, onClose }) {
   const busy = create.isPending || update.isPending
   const esCorrective = form.tipo === 'correctivo' || form.tipo === 'emergencia'
 
+  // Bloque tiempos de parada (siempre visible)
+  const tiemposParada = (
+    <div className="border border-amber-200 rounded-xl p-3 bg-amber-50">
+      <p className="text-xs font-semibold text-amber-700 mb-3 uppercase tracking-wide">
+        Tiempos de parada — {!form.aplica_dm ? 'no cuenta para DM' : esCorrective ? 'cuenta como falla (MTBF/MTTR)' : 'cuenta como parada'}
+      </p>
+      <label className="flex items-center gap-2 text-sm text-slate-700 mb-3 cursor-pointer">
+        <input type="checkbox" checked={form.aplica_dm} onChange={(e) => setForm(f => ({ ...f, aplica_dm: e.target.checked }))} />
+        Aplica DM <span className="text-xs text-slate-500">(desmarca si el equipo no se paró por este trabajo)</span>
+      </label>
+      <div className="grid grid-cols-2 gap-3 mb-3">
+        <Input label="Fecha inicio" type="date" value={form.fecha_inicio_d} onChange={set('fecha_inicio_d')} />
+        <Input label="Hora inicio" type="time" value={form.fecha_inicio_t} onChange={set('fecha_inicio_t')} />
+      </div>
+      <div className="mb-3">
+        <p className="text-xs text-slate-500 mb-1.5">Duración rápida:</p>
+        <div className="flex flex-wrap gap-1.5">
+          {DURACIONES.map(d => (
+            <button key={d.min} type="button"
+              onClick={() => aplicarDuracion(d.min)}
+              className={`px-3 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                durSel === d.min
+                  ? 'bg-emerald-600 text-white border-sky-600'
+                  : 'bg-white text-slate-600 border-slate-300 hover:border-sky-400 hover:text-sky-600'
+              }`}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Input label="Fecha fin" type="date" value={form.fecha_cierre_d}
+          onChange={e => { setDurSel(null); set('fecha_cierre_d')(e) }} />
+        <Input label="Hora fin" type="time" value={form.fecha_cierre_t}
+          onChange={e => { setDurSel(null); set('fecha_cierre_t')(e) }}
+          error={errors.fecha_cierre} />
+      </div>
+    </div>
+  )
+
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      {/* Datos básicos */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={errors.equipo_id}>
-          <option value="">Seleccionar equipo...</option>
-          {equipos.map(eq => (
-            <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>
-          ))}
-        </Select>
-        <Input label="Técnico" value={form.tecnico} onChange={set('tecnico')}
-          placeholder="Nombre del técnico..." />
-        <Select label="Tipo *" value={form.tipo} onChange={set('tipo')} error={errors.tipo}>
-          <option value="">Seleccionar tipo...</option>
-          {Object.values(TIPOS_MANTENIMIENTO).map(v => (
-            <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
-          ))}
-        </Select>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Input label="Título / Síntoma *" value={form.titulo} onChange={set('titulo')} error={errors.titulo}
-          placeholder="Ej: Falla hidráulica, PM 300h..." />
-        <Select label="Sistema afectado" value={form.sistema} onChange={set('sistema')}>
-          <option value="">Seleccionar sistema...</option>
-          {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
-        </Select>
-      </div>
-
-      <Textarea label="Descripción" value={form.descripcion} onChange={set('descripcion')}
-        placeholder="Detalles del problema..." rows={2} />
-
-      {/* Tiempos de parada */}
-      {form.tipo && (
-        <div className="border border-amber-200 rounded-xl p-3 bg-amber-50">
-          <p className="text-xs font-semibold text-amber-700 mb-3 uppercase tracking-wide">
-            Tiempos de parada — {!form.aplica_dm ? 'no cuenta para DM' : esCorrective ? 'cuenta como falla (MTBF/MTTR)' : 'cuenta como parada'}
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-700 mb-3 cursor-pointer">
-            <input type="checkbox" checked={form.aplica_dm} onChange={(e) => setForm(f => ({ ...f, aplica_dm: e.target.checked }))} />
-            Aplica DM <span className="text-xs text-slate-500">(desmarca si el equipo no se paró por este trabajo)</span>
-          </label>
-
-          {/* Inicio */}
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            <Input label="Fecha inicio" type="date" value={form.fecha_inicio_d} onChange={set('fecha_inicio_d')} />
-            <Input label="Hora inicio" type="time" value={form.fecha_inicio_t} onChange={set('fecha_inicio_t')} />
-          </div>
-
-          {/* Duración rápida */}
-          <div className="mb-3">
-            <p className="text-xs text-slate-500 mb-1.5">Duración rápida:</p>
-            <div className="flex flex-wrap gap-1.5">
-              {DURACIONES.map(d => (
-                <button key={d.min} type="button"
-                  onClick={() => aplicarDuracion(d.min)}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                    durSel === d.min
-                      ? 'bg-emerald-600 text-white border-sky-600'
-                      : 'bg-white text-slate-600 border-slate-300 hover:border-sky-400 hover:text-sky-600'
-                  }`}>
-                  {d.label}
-                </button>
+      {ot ? (
+        /* ── EDICIÓN: formulario completo ── */
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={errors.equipo_id}>
+              <option value="">Seleccionar equipo...</option>
+              {equipos.map(eq => (
+                <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>
               ))}
-            </div>
+            </Select>
+            <Input label="Técnico" value={form.tecnico} onChange={set('tecnico')} placeholder="Nombre del técnico..." />
+            <Select label="Tipo *" value={form.tipo} onChange={set('tipo')} error={errors.tipo}>
+              <option value="">Seleccionar tipo...</option>
+              {Object.values(TIPOS_MANTENIMIENTO).map(v => (
+                <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
+              ))}
+            </Select>
+            <Select label="Sistema afectado" value={form.sistema} onChange={set('sistema')}>
+              <option value="">Seleccionar sistema...</option>
+              {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
+            </Select>
           </div>
-
-          {/* Fin manual */}
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Fecha fin" type="date" value={form.fecha_cierre_d}
-              onChange={e => { setDurSel(null); set('fecha_cierre_d')(e) }} />
-            <Input label="Hora fin" type="time" value={form.fecha_cierre_t}
-              onChange={e => { setDurSel(null); set('fecha_cierre_t')(e) }}
-              error={errors.fecha_cierre} />
+          <Input label="Título / Síntoma *" value={form.titulo} onChange={set('titulo')} error={errors.titulo}
+            placeholder="Ej: Falla hidráulica, PM 300h..." />
+          <Textarea label="Descripción" value={form.descripcion} onChange={set('descripcion')}
+            placeholder="Detalles del problema..." rows={2} />
+          <Textarea label="Trabajos realizados" value={form.trabajos_realizados}
+            onChange={set('trabajos_realizados')} placeholder="Describir qué se hizo..." rows={2} />
+          {tiemposParada}
+        </>
+      ) : (
+        /* ── NUEVO: ingreso rápido ── */
+        <>
+          <p className="text-xs text-slate-500 -mb-1">Campos mínimos para registrar la OT. Puedes completar el detalle al editar.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Select label="Equipo *" value={form.equipo_id} onChange={set('equipo_id')} error={errors.equipo_id}>
+              <option value="">Seleccionar equipo...</option>
+              {equipos.map(eq => (
+                <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>
+              ))}
+            </Select>
+            <Input label="Técnico" value={form.tecnico} onChange={set('tecnico')} placeholder="Nombre del técnico..." />
+            <Select label="Tipo *" value={form.tipo} onChange={set('tipo')} error={errors.tipo}>
+              <option value="">Seleccionar tipo...</option>
+              {Object.values(TIPOS_MANTENIMIENTO).map(v => (
+                <option key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</option>
+              ))}
+            </Select>
+            <Select label="Sistema afectado" value={form.sistema} onChange={set('sistema')}>
+              <option value="">Seleccionar sistema...</option>
+              {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
+            </Select>
           </div>
-        </div>
-      )}
-
-      {/* Cierre (sólo al editar) */}
-      {ot && (
-        <Textarea label="Trabajos realizados" value={form.trabajos_realizados}
-          onChange={set('trabajos_realizados')} placeholder="Describir qué se hizo..." rows={2} />
+          <Textarea label="Trabajo realizado" value={form.trabajos_realizados}
+            onChange={set('trabajos_realizados')} placeholder="Describir qué se hizo o el síntoma..." rows={2} />
+          {tiemposParada}
+        </>
       )}
 
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
