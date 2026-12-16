@@ -32,9 +32,13 @@ export function rendimientoPos(filas, keyE, keyI, nuevo = NEU_PARAMS.nuevo, modo
     .map(r => ({ fecha: r.fecha, horometro: r.horometro, mm: minCocada(r[keyE], r[keyI]) }))
     .filter(x => x.mm != null)
   if (!serie.length) return null
-  let ini = 0
-  for (let i = 1; i < serie.length; i++) if (serie[i].mm - serie[i - 1].mm >= 5) ini = i
-  const cambio = ini > 0, mmRetiro = cambio ? serie[ini - 1].mm : null
+  // Se mide desde la fecha más reciente con la mayor cocada: un cambio (sube ≥5 mm) o una medición que iguala/supera ese punto lo reinicia.
+  let ini = 0, cam = 0
+  for (let i = 1; i < serie.length; i++) {
+    if (serie[i].mm - serie[i - 1].mm >= 5) ini = cam = i
+    else if (serie[i].mm >= serie[ini].mm) ini = i
+  }
+  const cambio = cam > 0, mmRetiro = cambio ? serie[cam - 1].mm : null
   const mmUlt = serie[serie.length - 1].mm
   serie = serie.slice(ini)
   if (modo === 'horas') serie = serie.filter(x => x.horometro != null)
