@@ -8,7 +8,7 @@ import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, rendimientoPos, horoEn, useHoroPuntos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -656,11 +656,7 @@ function RendimientoTab({ mediciones }) {
   const [equipoId, setEquipoId] = useState('')
   const id = equipoId || mediciones[0]?.equipo_id
   const { data: filas = [], isLoading } = useNeuHistorial(id)
-  const { data: pms = [] } = useHoroPuntos(id)
   const med = mediciones.find(m => String(m.equipo_id) === String(id))
-  // Mediciones sin horómetro: se estima con los PM, otras mediciones y el horómetro actual del equipo
-  const puntos = [...pms, ...filas, { fecha: med?.equipo?.fecha_horometro, horometro: med?.equipo?.horas_uso }]
-  const filasH = filas.map(r => r.horometro != null ? r : { ...r, horometro: horoEn(puntos, r.fecha), horoEst: true })
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
   return (
     <div className="space-y-4">
@@ -671,58 +667,71 @@ function RendimientoTab({ mediciones }) {
       </div>
       {isLoading ? <p className="text-slate-500 text-sm py-6 text-center">Cargando...</p>
         : filas.length === 0 ? <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
-        : <RendimientoNeu filas={filasH} fmt={fmt} pos={posDe(med?.equipo?.tipo)} />}
+        : <RendimientoNeu filas={filas} fmt={fmt} pos={posDe(med?.equipo?.tipo)} modo="dias" />}
       {id && <HistorialNeu mediciones={mediciones} fijo={id} />}
+      {!isLoading && filas.length > 0 && <RendimientoNeu filas={filas} fmt={fmt} pos={posDe(med?.equipo?.tipo)} modo="horas" />}
     </div>
   )
 }
 
 // Cuánto dura cada neumático desde que se puso nuevo (proyección hasta la cocada de retiro)
-function RendimientoNeu({ filas, fmt, pos }) {
+// modo 'dias': por fechas · modo 'horas': horómetro registrado en cada medición
+function RendimientoNeu({ filas, fmt, pos, modo }) {
   const n = v => v == null ? '—' : v.toLocaleString('es-PE')
+  const H = modo === 'horas', u = H ? 'h' : 'días'
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <h3 className="px-3 pt-3 pb-2 text-sm font-bold uppercase tracking-wide text-slate-800">Rendimiento por {H ? 'horas' : 'días'}</h3>
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <tr className="border-y border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <th className="px-3 py-2 text-left font-semibold">Pos.</th>
-            <th className="px-2 py-2 text-left font-semibold">Desde</th>
+            <th className="px-2 py-2 text-left font-semibold">{H ? 'Horómetro' : 'Desde'}</th>
             <th className="px-2 py-2 text-center font-semibold">Cocada (mm)</th>
-            <th className="px-2 py-2 text-right font-semibold">Trabajado</th>
-            <th className="px-2 py-2 text-right font-semibold" title="Horas (o días) por cada mm de cocada">Rendimiento</th>
+            <th className="px-2 py-2 text-right font-semibold">{H ? 'Horas' : 'Días'}</th>
+            <th className="px-2 py-2 text-right font-semibold" title={`${H ? 'Horas' : 'Días'} por cada mm de cocada`}>{u}/mm</th>
             <th className="px-2 py-2 text-right font-semibold" title={`De nuevo (del. ${NEU_PARAMS.nuevo} / post. ${NEU_PARAMS.nuevoPost} mm) a ${NEU_PARAMS.retiro} mm`}>Vida estimada</th>
             <th className="px-3 py-2 text-right font-semibold" title={`Hasta llegar a ${NEU_PARAMS.retiro} mm`}>Le queda</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {pos.map(p => {
-            const r = rendimientoPos(filas, p.keyE, p.keyI, p.num <= 2 ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost)
+            const r = rendimientoPos(filas, p.keyE, p.keyI, p.num <= 2 ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost, modo)
             if (!r) return <tr key={p.num}><td className="px-3 py-1.5 font-medium text-slate-800">{p.label}</td><td colSpan={6} className="px-2 py-1.5 text-slate-400">Sin mediciones</td></tr>
-            const u = r.unidad, ap = r.horasEst ? '≈ ' : ''
+            const marca = <>
+              {r.cambio && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">nuevo</span>}
+              {r.cambio && <div className={`text-[11px] ${r.mmRetiro <= NEU_PARAMS.retiro ? 'text-red-600' : 'text-slate-400'}`}>anterior retirado con {r.mmRetiro} mm</div>}
+            </>
+            if (r.faltan) return (
+              <tr key={p.num}>
+                <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
+                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">{r.desde ? fmt(r.desde) : '—'}{marca}</td>
+                <td colSpan={5} className="px-2 py-1.5 text-xs text-amber-600">
+                  {H ? `${r.faltan > 1 ? 'faltan 2 mediciones' : 'falta 1 medición'} con horómetro desde el último cambio (complétalo con el lápiz del historial)` : 'falta 1 medición'}
+                </td>
+              </tr>
+            )
             return (
               <tr key={p.num}>
                 <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
-                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">
-                  {fmt(r.desde)}
-                  {r.cambio && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">nuevo</span>}
-                  {r.cambio && <div className={`text-[11px] ${r.mmRetiro <= NEU_PARAMS.retiro ? 'text-red-600' : 'text-slate-400'}`}>anterior retirado con {r.mmRetiro} mm</div>}
-                </td>
+                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">{H ? `${n(r.hIni)} → ${n(r.hFin)}` : fmt(r.desde)}{marca}</td>
                 <td className="px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
                   <span className="text-slate-500">{r.mmIni} → {r.mmAct}</span>
                   <span className={`ml-2 font-bold ${r.usado > 0 ? 'text-red-600' : 'text-slate-400'}`}>{r.usado > 0 ? `−${r.usado}` : '0'}</span>
                 </td>
-                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-600">{r.horas != null ? `${ap}${n(r.horas)} h · ` : ''}{r.dias} días</td>
-                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{r.porMm ? `${ap}${n(Math.round(r.porMm * 10) / 10)} ${u}/mm` : r.unaSola ? <span className="text-xs text-amber-600">falta 1 medición</span> : '—'}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">{r.vida ? `${ap}${n(r.vida)} ${u}` : '—'}</td>
-                <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap font-bold ${r.queda == null ? 'text-slate-400' : { retiro: 'text-red-600', alerta: 'text-amber-600' }[cocadaStatus(r.mmAct)] ?? 'text-emerald-700'}`}>{r.queda != null ? `${ap}${n(r.queda)} ${u}` : '—'}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-600">{n(r.uso)} {u}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{r.porMm ? `${n(Math.round(r.porMm * 10) / 10)} ${u}/mm` : '—'}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">{r.vida ? `${n(r.vida)} ${u}` : '—'}</td>
+                <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap font-bold ${r.queda == null ? 'text-slate-400' : { retiro: 'text-red-600', alerta: 'text-amber-600' }[cocadaStatus(r.mmAct)] ?? 'text-emerald-700'}`}>{r.queda != null ? `${n(r.queda)} ${u}` : '—'}</td>
               </tr>
             )
           })}
         </tbody>
       </table>
       <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">
-        Por neumático (lado más gastado). "Desde" es el último cambio detectado (la cocada subió ≥5 mm) o la primera medición.
-        Se usan horas de horómetro; "≈" = horómetro de la medición estimado con los PM registrados y el horómetro actual del equipo. Sin lecturas suficientes, días. Vida estimada = de nuevo (delanteros {NEU_PARAMS.nuevo} mm, posteriores {NEU_PARAMS.nuevoPost} mm) a {NEU_PARAMS.retiro} mm al ritmo actual.
+        Por neumático (lado más gastado), desde el último cambio detectado (la cocada subió ≥5 mm) o la primera medición.
+        {H ? ' Solo usa el horómetro anotado en cada medición de neumáticos (primera y última con horómetro).' : ' Usa las fechas de las mediciones.'}
+        {' '}Vida estimada = de nuevo (delanteros {NEU_PARAMS.nuevo} mm, posteriores {NEU_PARAMS.nuevoPost} mm) a {NEU_PARAMS.retiro} mm al ritmo medido.
       </p>
     </div>
   )
