@@ -7,13 +7,14 @@ import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
 import {
   usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM, useEditarPM,
-  pmTipo, calcNextPM, pmVis, planMes,
+  pmTipo, cicloPM, intervaloPM, calcNextPM, pmVis, planMes,
 } from '../hooks/useMantenimiento'
 
 const PM_STYLE = {
   PM1: 'bg-blue-100 text-blue-700 border-blue-200',
   PM2: 'bg-violet-100 text-violet-700 border-violet-200',
   PM3: 'bg-orange-100 text-orange-700 border-orange-200',
+  PM4: 'bg-rose-100 text-rose-700 border-rose-200',
 }
 
 function PmBadge({ tipo }) {
@@ -32,13 +33,14 @@ const NIVELES = {
 }
 const nivelDe = (r) => (r == null ? null : r < 30 ? 'critico' : r <= 150 ? 'proximo' : 'ok')
 const nivelEquipo = (e, pmCounts) => e.horas_uso == null ? null
-  : nivelDe(calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0).horasRest)
+  : nivelDe(calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea).horasRest)
 
-function HorasStatus({ horasRest, horas }) {
+function HorasStatus({ horasRest, horas, linea }) {
   if (!horas && horas !== 0) return <span className="text-slate-500 text-xs">Sin horómetro</span>
   const rest = Math.round(horasRest)
-  // desgaste del ciclo de 300 h: cuanto menos falta, más llena la barra
-  const pct = Math.min(100, Math.max(0, ((300 - horasRest) / 300) * 100))
+  // desgaste del intervalo: cuanto menos falta, más llena la barra
+  const iv = intervaloPM(linea)
+  const pct = Math.min(100, Math.max(0, ((iv - horasRest) / iv) * 100))
   const s = NIVELES[nivelDe(horasRest)]
   return (
     <div className="flex flex-col gap-1.5 min-w-[140px]">
@@ -46,7 +48,7 @@ function HorasStatus({ horasRest, horas }) {
         <s.Icon size={14} />
         {rest <= 0 ? `VENCIDO ${Math.abs(rest)} h` : <>{rest} h <span className="font-medium opacity-80">faltan</span></>}
       </span>
-      <div className="h-1.5 w-24 bg-slate-100 rounded-full overflow-hidden" title={`${Math.round(pct)}% del ciclo de 300 h`}>
+      <div className="h-1.5 w-24 bg-slate-100 rounded-full overflow-hidden" title={`${Math.round(pct)}% del ciclo de ${iv} h`}>
         <div className={`h-full ${s.bar} rounded-full transition-all`} style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -54,7 +56,7 @@ function HorasStatus({ horasRest, horas }) {
 }
 
 // Stepper: nodos unidos por una línea; el paso actual lleva anillo del color de urgencia
-function CicloPM({ pmDone, nextNum, nivel, base }) {
+function CicloPM({ pmDone, nextNum, nivel, base, linea }) {
   const start = Math.max(1, nextNum - 2)
   const items = Array.from({ length: 5 }, (_, i) => start + i)
   const ring = NIVELES[nivel ?? 'ok'].ring
@@ -64,7 +66,7 @@ function CicloPM({ pmDone, nextNum, nivel, base }) {
       {items.map(n => {
         const done = n <= pmDone
         const isNext = n === nextNum
-        const tipo = pmTipo(n)
+        const tipo = pmTipo(n, linea)
         const cls = isNext
           ? `bg-white text-slate-900 border-slate-400 ring-2 ring-offset-2 ${ring}`
           : done
@@ -289,7 +291,7 @@ function ModalHistorial({ equipo, pmDone, base, onClose }) {
                 {historial.map((h) => {
                   const pmN = h.titulo?.match(/PM#(\d+)/)?.[1] ?? '?'
                   const tipoMatch = h.titulo?.match(/—\s*(PM\d)/)
-                  const tipo = tipoMatch ? tipoMatch[1] : pmTipo(pmN)
+                  const tipo = tipoMatch ? tipoMatch[1] : pmTipo(pmN, equipo.linea)
                   const fecha = h.fecha_cierre
                     ? new Date(h.fecha_cierre).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
                     : '—'
@@ -391,16 +393,16 @@ function ModalCorregirCiclo({ equipo, pmDone, base, onClose }) {
           <button className={btn} disabled={n <= 0} onClick={() => setN(n - 1)} aria-label="Retroceder un PM">‹</button>
           <div className="text-center min-w-48">
             <p className="text-xs text-slate-500">Último ejecutado</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{pmVis(n, base)} <PmBadge tipo={pmTipo(n)} /></> : '—'}</p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{pmVis(n, base)} <PmBadge tipo={pmTipo(n, equipo.linea)} /></> : '—'}</p>
             <p className="text-xs text-slate-500 mt-2">Siguiente</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{pmVis(n + 1, base)} <PmBadge tipo={pmTipo(n + 1)} /></p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{pmVis(n + 1, base)} <PmBadge tipo={pmTipo(n + 1, equipo.linea)} /></p>
           </div>
           <button className={btn} onClick={() => setN(n + 1)} aria-label="Avanzar un PM">›</button>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button onClick={onClose} className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Cancelar</button>
           <button disabled={corregir.isPending}
-            onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
+            onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n, linea: equipo.linea }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
             className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer flex items-center gap-2">
             <Check size={14} />{corregir.isPending ? 'Guardando…' : 'Guardar'}
           </button>
@@ -414,9 +416,15 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
   const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
-    ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone)
-    : { nextHoras: null, horasRest: null, nextNum: pmDone + 1, tipo: pmTipo(pmDone + 1) }
+    ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone, equipo.linea)
+    : { nextHoras: null, horasRest: null, nextNum: pmDone + 1, tipo: pmTipo(pmDone + 1, equipo.linea) }
 
+  // solo línea amarilla: corregir en qué PM del ciclo va el equipo
+  const lapiz = equipo.linea === 'amarilla' && (
+    <button type="button" onClick={e => { e.stopPropagation(); setCorrigiendo(true) }}
+      title="Corregir último PM" aria-label={`Corregir último PM de ${equipo.codigo}`}
+      className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-600 cursor-pointer"><Pencil size={13} /></button>
+  )
   const fechaEst = fechaEstimada(horasRest, equipo.fecha_horometro)
   const nivel = nivelDe(horasRest)
   const rowBg = `border-l-4 ${nivel ? NIVELES[nivel].row : 'border-l-transparent'} ${nivel === 'ok' || !nivel ? 'hover:bg-slate-50/80' : ''}`
@@ -435,15 +443,16 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <PmBadge tipo={pmTipo(pmDone)} />
+              <PmBadge tipo={pmTipo(pmDone, equipo.linea)} />
               {equipo.placa && <span className="text-xs font-semibold text-slate-600">{equipo.placa}</span>}
+              {lapiz}
             </div>
             <span className="text-xs text-slate-500 tabular-nums">
               {equipo.fecha_ultima_pm ? new Date(String(equipo.fecha_ultima_pm).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
               {equipo.ultima_hora_pm != null && <> · {Number(equipo.ultima_hora_pm).toLocaleString()} h</>}
             </span>
           </div>
-        ) : <span className="text-slate-400 text-xs">—</span>}
+        ) : <span className="inline-flex items-center gap-1.5 text-slate-400 text-xs">— {lapiz}</span>}
       </td>
       {/* Horómetro actual — editable */}
       <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>
@@ -451,7 +460,7 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} base={base} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} base={base} linea={equipo.linea} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
@@ -483,7 +492,7 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
       </td>
       {/* Estado */}
       <td className="px-4 py-3">
-        <HorasStatus horasRest={horasRest} horas={horas} />
+        <HorasStatus horasRest={horasRest} horas={horas} linea={equipo.linea} />
       </td>
     </tr>
   )
@@ -497,7 +506,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   const ordenar = (col) => setOrden(o => ({ col, dir: o.col === col ? -o.dir : 1 }))
 
   const done = (e) => e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
-  const calc = (e) => calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, done(e))
+  const calc = (e) => calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, done(e), e.linea)
   const valor = {
     equipo: e => e.codigo,
     ultimo: e => (e.fecha_ultima_pm ? String(e.fecha_ultima_pm).slice(0, 10) : null),
@@ -568,9 +577,9 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
       {/* Leyenda */}
       <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-500">
         <div className="flex items-center gap-1.5">
-          <span className="font-bold">Ciclo (cada 300 h):</span>
+          <span className="font-bold">Ciclo (cada {intervaloPM(linea)} h):</span>
         </div>
-        {['PM1','PM2','PM1','PM3'].map((t, i) => (
+        {cicloPM(linea).map((t, i) => (
           <div key={i} className="flex items-center gap-1">
             <span className={`inline-flex px-1.5 py-0.5 rounded border text-[12px] font-bold ${PM_STYLE[t]}`}>{t}</span>
             <span>→</span>
@@ -698,7 +707,7 @@ export default function Mantenimiento() {
     <div className="p-4 md:p-5">
       <PageHeader
         title="Plan de Mantenimiento"
-        subtitle="Ciclo PM1 → PM2 → PM1 → PM3 cada 300 h · Click en equipo = historial · Horómetro editable"
+        subtitle={`Ciclo ${cicloPM(linea).join(' → ')} cada ${intervaloPM(linea)} h · Click en equipo = historial · Horómetro editable`}
       />
 
       {/* KPIs clicables = filtro rápido */}

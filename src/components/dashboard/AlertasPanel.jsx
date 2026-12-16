@@ -25,7 +25,7 @@ function porPM({ equipos = [], pmCounts = {} }) {
   const out = { vencidos: [], pendientes: [] }
   for (const e of equipos) {
     if (e.horas_uso == null) continue
-    const { horasRest } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0)
+    const { horasRest } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
     if (horasRest <= 0) out.vencidos.push({ cod: e.codigo, det: `${Math.round(-horasRest)} h` })
     else if (horasRest <= PM_PENDIENTE_H) out.pendientes.push({ cod: e.codigo, det: `${Math.round(horasRest)} h` })
   }

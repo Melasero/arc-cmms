@@ -1,29 +1,34 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
-const INTERVALO_PM = 300
+// Horas entre PM: amarilla cada 250 h, blanca cada 300 h
+export const intervaloPM = (linea) => linea === 'amarilla' ? 250 : 300
 
-export function pmTipo(n) {
-  return ['PM1', 'PM2', 'PM1', 'PM3'][((n - 1) % 4)]
+// Línea amarilla tiene ciclo de 8 con PM4; blanca (y sin línea) ciclo de 4
+const CICLO = { blanca: ['PM1', 'PM2', 'PM1', 'PM3'], amarilla: ['PM1', 'PM2', 'PM1', 'PM3', 'PM1', 'PM2', 'PM1', 'PM4'] }
+export const cicloPM = (linea) => CICLO[linea] ?? CICLO.blanca
+export function pmTipo(n, linea) {
+  const c = cicloPM(linea)
+  return c[(n - 1) % c.length]
 }
 
 // Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
-export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8 }
+export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 8 } // shortcut: PM4 = 8 h supuesto, confirmar con el usuario
 const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 3600000).toISOString()
 
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
 export const pmVis = (n, base) => String(n - (base ? base - 1 : 0)).padStart(2, '0')
 
-export function calcNextPM(horasActual, ultimaPmHoras, pmDone) {
+export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea) {
   let nextHoras
   if (ultimaPmHoras != null) {
-    nextHoras = ultimaPmHoras + INTERVALO_PM
+    nextHoras = ultimaPmHoras + intervaloPM(linea)
   } else {
-    nextHoras = Math.ceil((horasActual + 0.1) / INTERVALO_PM) * INTERVALO_PM
+    nextHoras = Math.ceil((horasActual + 0.1) / intervaloPM(linea)) * intervaloPM(linea)
   }
   const horasRest = nextHoras - horasActual
   const nextNum = pmDone + 1
-  const tipo = pmTipo(nextNum)
+  const tipo = pmTipo(nextNum, linea)
   return { nextHoras, horasRest, nextNum, tipo }
 }
 
@@ -38,15 +43,15 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
       fecha: String(o.fecha_cierre).slice(0, 10), horometro: o.horometro_cierre, estado: 'hecho' }))
   for (const e of equipos) {
     if (e.horas_uso == null) continue
-    const { nextHoras, horasRest, nextNum } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0)
+    const { nextHoras, horasRest, nextNum } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
     const base = e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy
     for (let k = 0; k < 40; k++) {
       const d = new Date(base + 'T12:00:00')
-      d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * INTERVALO_PM) / hDia))
+      d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * intervaloPM(e.linea)) / hDia))
       const f = d.toISOString().slice(0, 10) < hoy ? hoy : d.toISOString().slice(0, 10)
       if (f > fin) break
-      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: pmTipo(nextNum + k), num: pmVis(nextNum + k, pmBase[e.id]),
-        fecha: f, horometro: nextHoras + k * INTERVALO_PM, estado: k === 0 && horasRest < 0 ? 'vencido' : 'pendiente' })
+      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: pmTipo(nextNum + k, e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
+        fecha: f, horometro: nextHoras + k * intervaloPM(e.linea), estado: k === 0 && horasRest < 0 ? 'vencido' : 'pendiente' })
     }
   }
   return filas.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
@@ -200,7 +205,7 @@ export function useEditarPM() {
 export function useCorregirCicloPM() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ equipoId, pmNum }) => {
+    mutationFn: async ({ equipoId, pmNum, linea }) => {
       const { data, error: e0 } = await supabase.from('ordenes_trabajo')
         .select('id, titulo, trabajos_realizados')
         .eq('equipo_id', equipoId).eq('tipo', 'preventivo').like('titulo', 'PM#%')
@@ -211,7 +216,7 @@ export function useCorregirCicloPM() {
       for (const ot of delta ? data ?? [] : []) {
         const viejo = num(ot)
         if (!viejo) continue
-        const n = Math.max(1, viejo + delta), t = pmTipo(n)
+        const n = Math.max(1, viejo + delta), t = pmTipo(n, linea)
         const { error } = await supabase.from('ordenes_trabajo').update({
           titulo: `PM#${n} — ${t}`,
           trabajos_realizados: (ot.trabajos_realizados ?? '').replace(/PM#\d+ \(PM\d\)/, `PM#${n} (${t})`),

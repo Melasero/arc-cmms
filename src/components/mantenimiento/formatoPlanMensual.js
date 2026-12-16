@@ -1,9 +1,9 @@
 import logoArc from '../../assets/logo-arc.png'
-import { calcNextPM, PM_HORAS } from '../../hooks/useMantenimiento'
+import { calcNextPM, intervaloPM, PM_HORAS } from '../../hooks/useMantenimiento'
 import { RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../../hooks/useMonoxidoRT'
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
-const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', RT: '#00b0f0', CO: '#bfbfbf', FR: '#b4a7d6', EN: '#ffff00' }
+const COLOR = { PM1: '#00b050', PM2: '#ffc000', PM3: '#ff0000', PM4: '#7030a0', RT: '#00b0f0', CO: '#bfbfbf', FR: '#b4a7d6', EN: '#ffff00' }
 const ENGRASE_INTERVALO = 7 // shortcut: el sistema solo guarda prox_engrase; se asume engrase semanal como en el formato original
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const num = (v) => (v == null ? '' : Number(v).toLocaleString('es-PE'))
@@ -70,7 +70,7 @@ export function htmlPlanMensual(equipos, filas, ym, linea, u = {}, hoy = new Dat
   ${cuerpo || `<tr><td colspan="${6 + dias}">Sin equipos</td></tr>`}
 </table>`
   }
-  const prog = (e) => num(e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, 0).nextHoras : null)
+  const prog = (e) => num(e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, 0, e.linea).nextHoras : null)
   const tablaPM = tabla([...filas, ...cadaMes(eqs, 'RT', RT_INTERVALO, ult('rt'), ym, hoy)], 'HORÓMETROS', 'HOR. ÚLT. MANTO', 'HOR. PROG. MANTO', e => num(e.ultima_hora_pm), prog)
   const tablaCtl = tabla([
     ...cadaMes(eqs, 'CO', MONOXIDO_INTERVALO, ult('co'), ym, hoy),
@@ -106,12 +106,12 @@ h2 { margin: 12pt 0 0; font-size: 9pt; background: #00b050; color: #fff; padding
 </div>
 ${tablaPM}
 <div class="pie">
-  <table><tr><th colspan="2">CAMBIO DE ACEITE SEGÚN PM (cada 300 h)</th></tr>
+  <table><tr><th colspan="2">CAMBIO DE ACEITE SEGÚN PM (cada ${intervaloPM(linea)} h)</th></tr>
     <tr><td class="sw" style="background:${COLOR.PM1}">PM1</td><td>CAMBIO DE ACEITE MOTOR</td></tr>
     <tr><td class="sw" style="background:${COLOR.PM2}">PM2</td><td>CAMBIO DE ACEITE CAJA DE CAMBIOS</td></tr>
     <tr><td class="sw" style="background:${COLOR.PM3}">PM3</td><td>CAMBIO DE ACEITE CORONAS Y CUBOS</td></tr></table>
   <table><tr><th colspan="2">TIEMPO DE DURACIÓN SEGÚN PM</th></tr>
-    ${['PM1', 'PM2', 'PM3'].map(t => `<tr><td class="sw" style="background:${COLOR[t]}">${t}</td><td>${String(PM_HORAS[t]).replace('.', ',')} HORAS</td></tr>`).join('')}</table>
+    ${(linea === 'amarilla' ? ['PM1', 'PM2', 'PM3', 'PM4'] : ['PM1', 'PM2', 'PM3']).map(t => `<tr><td class="sw" style="background:${COLOR[t]}">${t}</td><td>${String(PM_HORAS[t]).replace('.', ',')} HORAS</td></tr>`).join('')}</table>
   <table><tr><th colspan="2">REVISIÓN TÉCNICA</th></tr>
     <tr><td class="sw" style="background:${COLOR.RT}">RT</td><td>CADA ${RT_INTERVALO} DÍAS</td></tr></table>
   <div class="nota">✓ = realizado · recuadro = vencido (se cuenta hoy)<br>Fechas por hacer estimadas a 11 h/día desde el último horómetro.</div>
