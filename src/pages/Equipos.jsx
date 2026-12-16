@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Search, Edit2, Trash2, Truck, Construction, AlertTriangle, ArrowUpDown } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Truck, Construction, AlertTriangle, ArrowUpDown, Wrench } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, EmptyState, StatusDot } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -133,8 +133,8 @@ function EquipoRow({ equipo, onEdit, onDelete }) {
 
 export function Equipos() {
   const [search, setSearch] = useState('')
-  const [linea, setLinea] = useState('blanca')
-  const [estadoFil, setEstadoFil] = useState('')
+  const [linea, setLinea] = useState('todas')
+  const [estadoFil, setEstadoFil] = useState('operativo')
   const [orden, setOrden] = useState('venc')
   const [modalOpen, setModalOpen] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -157,7 +157,7 @@ export function Equipos() {
       : estadoFil === '__inop__' ? e.estado !== 'operativo'
       : e.estado === estadoFil
     return (
-      e.linea === linea &&
+      (linea === 'todas' || e.linea === linea) &&
       (!q || e.nombre?.toLowerCase().includes(q) || e.codigo?.toLowerCase().includes(q)) &&
       estadoOk
     )
@@ -168,6 +168,7 @@ export function Equipos() {
   function handleClose() { setModalOpen(false); setSelected(null) }
 
   const TABS = [
+    { val: 'todas', label: 'Todos', count: equipos.length, Icon: Wrench },
     { val: 'blanca', label: 'Línea Blanca', count: blancaCount, Icon: Truck },
     { val: 'amarilla', label: 'Línea Amarilla', count: amarillaCount, Icon: Construction },
   ]
