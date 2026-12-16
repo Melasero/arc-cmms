@@ -428,24 +428,19 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
         <div className="text-xs text-slate-500 truncate max-w-[180px] capitalize">{equipo.tipo ?? equipo.nombre}</div>
       </td>
       {/* Último PM ejecutado */}
-      <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+      <td className="px-4 py-3">
         {corrigiendo && <ModalCorregirCiclo equipo={equipo} pmDone={pmDone} base={base} onClose={() => setCorrigiendo(false)} />}
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="font-mono font-bold text-slate-900 text-sm">PM#{pmVis(pmDone, base)}</span>
               <PmBadge tipo={pmTipo(pmDone)} />
-              <button onClick={() => setCorrigiendo(true)} title="Corregir ciclo si el equipo está desfasado" aria-label={`Corregir ciclo PM de ${equipo.codigo}`}
-                className="p-1 rounded text-slate-400 hover:text-sky-600 hover:bg-sky-50 cursor-pointer"><Pencil size={13} /></button>
             </div>
             <span className="text-xs text-slate-500 tabular-nums">
               {equipo.fecha_ultima_pm ? new Date(String(equipo.fecha_ultima_pm).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}
               {equipo.ultima_hora_pm != null && <> · {Number(equipo.ultima_hora_pm).toLocaleString()} h</>}
             </span>
           </div>
-        ) : (
-          <button onClick={() => setCorrigiendo(true)} className="text-slate-500 text-xs hover:text-sky-600 cursor-pointer inline-flex items-center gap-1">— <Pencil size={12} /></button>
-        )}
+        ) : <span className="text-slate-400 text-xs">—</span>}
       </td>
       {/* Horómetro actual — editable */}
       <td className="px-4 py-3 text-center" onClick={e => e.stopPropagation()}>
