@@ -44,7 +44,7 @@ export function rendimientoPos(filas, keyE, keyI, nuevo = NEU_PARAMS.nuevo, modo
   const uso = modo === 'horas' ? b.horometro - a.horometro : Math.round((new Date(b.fecha) - new Date(a.fecha)) / 864e5)
   const porMm = usado > 0 && uso > 0 ? uso / usado : null
   return {
-    desde: a.fecha, cambio, mmRetiro, hIni: a.horometro, hFin: b.horometro, mmIni: a.mm, mmAct: b.mm, usado, uso, porMm,
+    desde: a.fecha, hasta: b.fecha, cambio, mmRetiro, hIni: a.horometro, hFin: b.horometro, mmIni: a.mm, mmAct: b.mm, usado, uso, porMm,
     vida: porMm ? Math.round(porMm * (nuevo - NEU_PARAMS.retiro)) : null,
     queda: porMm ? Math.max(0, Math.round(porMm * (mmUlt - NEU_PARAMS.retiro))) : null,
   }

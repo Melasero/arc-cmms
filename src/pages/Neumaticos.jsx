@@ -669,19 +669,35 @@ function RendimientoTab({ mediciones }) {
         : filas.length === 0 ? <div className={SURFACE}><EmptyState icon={Gauge} title="Sin mediciones" text="Este equipo no tiene mediciones registradas" /></div>
         : <RendimientoNeu filas={filas} fmt={fmt} pos={posDe(med?.equipo?.tipo)} modo="dias" />}
       {id && <HistorialNeu mediciones={mediciones} fijo={id} />}
-      {!isLoading && filas.length > 0 && <RendimientoNeu filas={filas} fmt={fmt} pos={posDe(med?.equipo?.tipo)} modo="horas" />}
+      {!isLoading && filas.length > 0 && <RendimientoNeu key={id} filas={filas} fmt={fmt} pos={posDe(med?.equipo?.tipo)} modo="horas" />}
     </div>
   )
 }
 
 // Cuánto dura cada neumático desde que se puso nuevo (proyección hasta la cocada de retiro)
 // modo 'dias': por fechas · modo 'horas': horómetro registrado en cada medición
-function RendimientoNeu({ filas, fmt, pos, modo }) {
+function RendimientoNeu({ filas: todas, fmt, pos, modo }) {
   const n = v => v == null ? '—' : v.toLocaleString('es-PE')
   const H = modo === 'horas', u = H ? 'h' : 'días'
+  // Por horas: elegir entre qué mediciones con horómetro comparar ('' = automático: desde el último cambio hasta la última)
+  const [desde, setDesde] = useState('')
+  const [hasta, setHasta] = useState('')
+  const conHoro = H ? todas.filter(r => r.horometro != null).sort((a, b) => (a.fecha < b.fecha ? -1 : 1)) : []
+  const filas = todas.filter(r => (!desde || r.fecha >= desde) && (!hasta || r.fecha <= hasta))
+  const opt = r => <option key={r.fecha} value={r.fecha}>{fmt(r.fecha)} · {n(r.horometro)} h</option>
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <h3 className="px-3 pt-3 pb-2 text-sm font-bold uppercase tracking-wide text-slate-800">Rendimiento por {H ? 'horas' : 'días'}</h3>
+      <div className="flex flex-wrap items-end gap-3 px-3 pt-3 pb-2">
+        <h3 className="mr-auto text-sm font-bold uppercase tracking-wide text-slate-800">Rendimiento por {H ? 'horas' : 'días'}</h3>
+        {H && conHoro.length >= 2 && <>
+          <div className="w-56"><Select label="Desde horómetro" value={desde} onChange={e => setDesde(e.target.value)}>
+            <option value="">Automático (último cambio)</option>{conHoro.slice(0, -1).filter(r => !hasta || r.fecha < hasta).map(opt)}
+          </Select></div>
+          <div className="w-56"><Select label="Hasta horómetro" value={hasta} onChange={e => setHasta(e.target.value)}>
+            <option value="">Última medición</option>{conHoro.slice(1).filter(r => !desde || r.fecha > desde).map(opt)}
+          </Select></div>
+        </>}
+      </div>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-y border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
@@ -714,7 +730,7 @@ function RendimientoNeu({ filas, fmt, pos, modo }) {
             return (
               <tr key={p.num}>
                 <td className="px-3 py-1.5 font-medium text-slate-800" title={p.desc}>{p.label}</td>
-                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">{H ? `${n(r.hIni)} → ${n(r.hFin)}` : fmt(r.desde)}{marca}</td>
+                <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-slate-600">{H ? <>{n(r.hIni)} <span className="text-xs text-slate-400">({fmt(r.desde)})</span> → {n(r.hFin)} <span className="text-xs text-slate-400">({fmt(r.hasta)})</span></> : fmt(r.desde)}{marca}</td>
                 <td className="px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
                   <span className="text-slate-500">{r.mmIni} → {r.mmAct}</span>
                   <span className={`ml-2 font-bold ${r.usado > 0 ? 'text-red-600' : 'text-slate-400'}`}>{r.usado > 0 ? `−${r.usado}` : '0'}</span>
