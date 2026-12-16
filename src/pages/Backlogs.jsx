@@ -97,20 +97,26 @@ function BacklogForm({ onClose, esDiverso = false }) {
   const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toISOString().slice(0,10), solicitante: '', descripcion: '', prioridad: 'media' })
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [err, setErr] = useState({})
+  const [serverErr, setServerErr] = useState('')
 
   const submit = async (e) => {
     e.preventDefault()
+    setServerErr('')
     const errs = {}
     if (!esDiverso && !form.equipo_id) errs.equipo_id = 'Requerido'
     if (!form.solicitante.trim()) errs.solicitante = 'Requerido'
     if (!form.descripcion.trim()) errs.descripcion = 'Requerido'
     if (Object.keys(errs).length) { setErr(errs); return }
-    await create.mutateAsync({
-      ...form,
-      equipo_id: esDiverso ? null : form.equipo_id,
-      es_diverso: esDiverso,
-    })
-    onClose()
+    try {
+      await create.mutateAsync({
+        ...form,
+        equipo_id: esDiverso ? null : form.equipo_id,
+        es_diverso: esDiverso,
+      })
+      onClose()
+    } catch (ex) {
+      setServerErr(ex?.message ?? 'Error al guardar. Recarga la página e intenta de nuevo.')
+    }
   }
 
   return (
@@ -135,6 +141,7 @@ function BacklogForm({ onClose, esDiverso = false }) {
       <Textarea label={`${esDiverso ? 'Qué se necesita *' : 'Descripción / necesidad'}`} value={form.descripcion} onChange={set('descripcion')}
         error={err.descripcion}
         placeholder={esDiverso ? 'Ej: 10 conos de seguridad, recarga gas aire acondicionado oficina' : '¿Qué falta o qué se necesita?'} rows={3} />
+      {serverErr && <p className="text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{serverErr}</p>}
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
         <Button type="submit" disabled={create.isPending}>
