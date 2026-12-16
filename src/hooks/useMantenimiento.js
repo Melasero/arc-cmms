@@ -246,6 +246,6 @@ export function useUpdateHorometro() {
         .eq('id', equipoId)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
+    onSuccess: () => qc.invalidateQueries(), // el horómetro se usa en muchas pestañas: refrescar todo
   })
 }

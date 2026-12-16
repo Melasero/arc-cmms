@@ -9,6 +9,7 @@ import Mantenimiento from './pages/Mantenimiento'
 import Reportes from './pages/Reportes'
 import Backlogs from './pages/Backlogs'
 import Almacen from './pages/Almacen'
+import Horometros from './pages/Horometros'
 import Neumaticos from './pages/Neumaticos'
 import Monoxido from './pages/Monoxido'
 import Frenos from './pages/Frenos'
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="neumaticos" element={<Neumaticos />} />
             <Route path="backlogs" element={<Backlogs />} />
             <Route path="almacen" element={<Almacen />} />
+            <Route path="horometros" element={<Horometros />} />
             <Route path="monoxido" element={<Monoxido />} />
             <Route path="frenos" element={<Frenos />} />
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
