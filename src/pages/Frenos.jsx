@@ -176,7 +176,7 @@ const FILTROS = ['Todos', 'Vencidos', 'Próximos', 'Al día']
 export default function Frenos() {
   const { equipos, ultimos, isLoading, error } = useFrenosData()
   const [filtro, setFiltro] = useState('Todos')
-  const [linea, setLinea] = useState('todos')
+  const [linea, setLinea] = useState('blanca')
 
   const equiposFiltrados = equipos
     .filter(e => {
