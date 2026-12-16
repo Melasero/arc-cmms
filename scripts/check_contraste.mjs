@@ -37,3 +37,20 @@ assert.equal(de('370')[0].porGuiaApp, true)
 const st = conStock(de('364'), indiceStock(stock))
 assert.deepEqual(st.map((x) => [x.stock, x.stockPosible]).slice(0, 3), [[3, false], [0, false], [1, true]])
 console.log('ok')
+
+// seguimiento de backlog: mismo equipo y código; entregado por salida; stock sin SOLPED
+{
+  const { seguimiento } = await import('../src/lib/contraste.js')
+  const sol = asignar([{ key: 'a1', fuente: 'app', numero: '400', fecha: '2026-12-16', items: [{ parte: '418-5941', descripcion: 'RESORTE GAS', cantidad: 1, equipo: 'ARC-19' }, { parte: '418-5942', descripcion: 'RESORTE GAS IZQ', cantidad: 1, equipo: 'ARC-06' }] }],
+    lineasGuia([{ guia: 'T001-9', fecha: '2026-12-18', items: [{ codigo_norm: '418-5941', descripcion: 'RESORTE', cantidad: 1 }] }]))
+  const reps = [{ id: 1, codigo: '418-5941', descripcion: 'X', equipo: 'ARC-019', fecha: '2026-12-16' },
+    { id: 2, codigo: '418-5942', descripcion: 'Y', equipo: 'ARC-019', fecha: '2026-12-16' },
+    { id: 3, codigo: '999', descripcion: 'Z', equipo: 'ARC-019', fecha: '2026-12-16' }]
+  const s = seguimiento(reps, sol, new Map([['999', 2]]), [])
+  assert.equal(s.get(1).estado, 'llego'); assert.equal(s.get(1).solped.numero, '400'); assert.equal(s.get(1).it.guias[0].guia, 'T001-9')
+  assert.equal(s.get(2).estado, 'sin', 'otro equipo no cruza')
+  assert.equal(s.get(3).estado, 'almacen')
+  const s2 = seguimiento(reps, sol, new Map(), [{ vale: '001', fecha: '2026-12-19', items: [{ codigo_norm: '418-5941', despachado: 1, equipo: 'ARC-019' }] }])
+  assert.equal(s2.get(1).estado, 'entregado')
+}
+console.log('ok seguimiento')

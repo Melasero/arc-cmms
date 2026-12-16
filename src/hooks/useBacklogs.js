@@ -1,6 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { useMemo } from 'react'
 import { comprimirImagen } from '../lib/imagen'
+import { fetchAll } from './useKpis'
+import { useSolpeds, useSolpedHistorico, useIngresosTodos, useAlmacen, useSalidas } from './useRepuestos'
+import { asignar, lineasGuia, seguimiento, solpedsApp, solpedsHistoricas, unirSolpeds } from '../lib/contraste'
 
 export function useBacklogs() {
   return useQuery({
@@ -83,7 +87,7 @@ export function useAddRepuesto() {
       const { error } = await supabase.from('backlog_repuestos').insert({ backlog_id, codigo, descripcion, cantidad })
       if (error) throw error
     },
-    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }); qc.invalidateQueries({ queryKey: ['backlogs', 'repuestos'] }) },
   })
 }
 
@@ -95,7 +99,7 @@ export function useDeleteRepuesto() {
       if (error) throw error
       return { backlog_id }
     },
-    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }); qc.invalidateQueries({ queryKey: ['backlogs', 'repuestos'] }) },
   })
 }
 
@@ -106,7 +110,7 @@ export function useUpdateRepuesto() {
       const { error } = await supabase.from('backlog_repuestos').update({ codigo, descripcion, cantidad }).eq('id', id)
       if (error) throw error
     },
-    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }); qc.invalidateQueries({ queryKey: ['backlogs', 'repuestos'] }) },
   })
 }
 
@@ -117,7 +121,7 @@ export function useToggleRechazo() {
       const { error } = await supabase.from('backlog_repuestos').update({ rechazado }).eq('id', id)
       if (error) throw error
     },
-    onSuccess: (_, v) => qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }),
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['backlog', v.backlog_id] }); qc.invalidateQueries({ queryKey: ['backlogs', 'repuestos'] }) },
   })
 }
 
@@ -139,4 +143,36 @@ export async function uploadFoto(backlogId, original) {
 export async function deleteFoto(foto) {
   await supabase.storage.from('backlog-fotos').remove([foto.storage_path])
   await supabase.from('backlog_fotos').delete().eq('id', foto.id)
+}
+
+// ── Seguimiento: ¿llegó el repuesto del backlog? (SOLPED → guía → salida). Solo lectura ──
+// Repuestos de todos los backlogs abiertos, con el equipo y la fecha de su backlog
+export function useRepuestosBacklogs() {
+  const bls = useBacklogs()
+  const reps = useQuery({
+    queryKey: ['backlogs', 'repuestos'],
+    queryFn: () => fetchAll(() => supabase.from('backlog_repuestos').select('id,backlog_id,codigo,descripcion,cantidad,rechazado').order('created_at')),
+  })
+  return useMemo(() => {
+    if (!bls.data || !reps.data) return undefined
+    const porId = new Map(bls.data.map(b => [b.id, b]))
+    return reps.data.flatMap(r => {
+      const b = porId.get(r.backlog_id)
+      return b && !r.rechazado && b.estado !== 'cancelado' ? [{ ...r, equipo: b.equipo?.codigo, fecha: b.fecha, backlog: b }] : []
+    })
+  }, [bls.data, reps.data])
+}
+
+// reps: [{ id, codigo, descripcion, equipo, fecha }] memorizado por quien llama → Map id → seguimiento (o null mientras carga)
+export function useSeguimiento(reps) {
+  const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), alm = useAlmacen(), sal = useSalidas()
+  const solpeds = useMemo(() => app.data && ing.data && (hist.data || hist.error)
+    ? asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data)) : null,
+  [app.data, hist.data, hist.error, ing.data])
+  return useMemo(() => {
+    if (!reps || !solpeds || !alm.data || !sal.data) return null
+    const stock = new Map()
+    for (const g of alm.data) stock.set(g.codigo_norm, Math.max(stock.get(g.codigo_norm) ?? 0, g.stock_gds ?? 0))
+    return seguimiento(reps, solpeds, stock, sal.data)
+  }, [reps, solpeds, alm.data, sal.data])
 }

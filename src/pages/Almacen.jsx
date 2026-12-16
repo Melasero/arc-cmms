@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -13,6 +13,7 @@ import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
 import { Solped, HistorialSolped } from '../components/almacen/Solped'
 import { Contraste } from '../components/almacen/Contraste'
+import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBacklog'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
@@ -48,6 +49,8 @@ export default function Almacen() {
   const [ver, setVer] = useState(PAGINA)
   const [ampliada, setAmpliada] = useState(null)
   const [carga, setCarga] = useState(null)
+  const [valeInicial, setValeInicial] = useState(null)
+  const porEntregar = usePorEntregar()
   const [solpedEdit, setSolpedEdit] = useState(null)
   const [nuevo, setNuevo] = useState(false)
   const [unirDe, setUnirDe] = useState(null)
@@ -117,6 +120,10 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
         <Button variant="outline" onClick={() => setCarga('solpedHist')}><History size={16} />Historial de SOLPED</Button>
         <Button variant="outline" onClick={() => setCarga('contraste')} className="border-violet-300 text-violet-700 hover:bg-violet-50"><Layers size={16} />Contraste</Button>
+        <Button variant="outline" onClick={() => setCarga('entregar')} className={porEntregar?.length ? 'border-emerald-400 text-emerald-700 hover:bg-emerald-50' : ''}>
+          <PackageCheck size={16} />Por entregar a backlogs
+          {porEntregar?.length > 0 && <span className="rounded-full bg-emerald-600 text-white text-[11px] font-bold px-1.5 tabular-nums">{porEntregar.length}</span>}
+        </Button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
       {cargando ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
@@ -206,7 +213,8 @@ export default function Almacen() {
         </div>
       )}
       {carga === 'ingreso' && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
-      <ValeSalida open={carga === 'salida'} onClose={() => setCarga(null)} items={items} />
+      <ValeSalida open={carga === 'salida'} onClose={() => { setCarga(null); setValeInicial(null) }} items={items} inicial={valeInicial} />
+      {carga === 'entregar' && <PorEntregar lista={porEntregar} onClose={() => setCarga(null)} onEntregar={(filas) => { setValeInicial(filas); setCarga('salida') }} />}
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
       {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
       {carga === 'contraste' && <Contraste onClose={() => setCarga(null)} items={items} />}

@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Upload, Pencil } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { prepararCarga, guiaCargada, useAplicarCarga } from '../../hooks/useRepuestos'
 import { Input } from '../ui/Input'
+import { useRepuestosBacklogs } from '../../hooks/useBacklogs'
+import { normCodigo } from '../../lib/repuestos'
 
 export const MODOS = {
   reemplazo: { titulo: 'Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
@@ -51,6 +53,13 @@ export function CargaStock({ modo, onClose }) {
   const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida)
   const confirmar = () => aplicar.mutate({ ...plan, actualizar: plan.actualizar.filter(f => !f.excluir), nuevos: plan.nuevos.filter(f => !f.excluir) }, { onSuccess: siguiente, onError: (err) => setError(err.message) })
   const filas = plan ? [...plan.actualizar, ...plan.nuevos] : []
+  // Aviso: repuestos de la guía que esperan backlogs abiertos (cruce por N. parte)
+  const reps = useRepuestosBacklogs()
+  const paraBacklog = useMemo(() => {
+    if (modo !== 'ingreso' || !reps) return []
+    const enGuia = new Set(filas.filter(f => !f.excluir).map(f => f.codigo_norm))
+    return reps.filter(r => r.backlog.estado !== 'resuelto' && r.codigo && enGuia.has(normCodigo(r.codigo)))
+  }, [modo, reps, filas])
   const excluidos = filas.filter(f => f.excluir).length
   // Solo filas por cilindro (ya convertidas a galones): se corrige la cantidad y se recalcula el nuevo stock
   const corregir = (f, v) => {
@@ -82,6 +91,13 @@ export function CargaStock({ modo, onClose }) {
                 </label>
                 {repetida && <p className="text-sm text-red-600 pb-2">Esta guía ya se cargó el {new Date(repetida.created_at).toLocaleDateString('es-PE')}. No se suma de nuevo.</p>}
                 {!plan.guia?.trim() && <p className="text-sm text-amber-600 pb-2">Escribe el N° de guía para poder aplicar.</p>}
+              </div>
+            )}
+            {paraBacklog.length > 0 && (
+              <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                <b>Esta guía trae repuestos de backlogs:</b>
+                <ul className="mt-1 text-xs">{paraBacklog.map(r => <li key={r.id}><b className="font-mono">{r.equipo ?? 'Diverso'}</b> · {r.codigo} {r.descripcion} ×{r.cantidad}</li>)}</ul>
+                <p className="mt-1 text-xs">Luego entrégalos desde "Por entregar a backlogs".</p>
               </div>
             )}
             <p className="text-sm text-slate-700 tabular-nums">

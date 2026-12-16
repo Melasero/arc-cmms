@@ -14,7 +14,7 @@ const TH = 'px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wid
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 
 // Vale de salida digital (mismo formato que el físico). items: repuestos del almacén de la página.
-export function ValeSalida({ open, onClose, items }) {
+export function ValeSalida({ open, onClose, items, inicial }) {
   const [vale, setVale] = useState('')
   const [fecha, setFecha] = useState(hoy)
   const [unidad, setUnidad] = useState('ANDAYCHAGUA')
@@ -37,6 +37,7 @@ export function ValeSalida({ open, onClose, items }) {
     setImg(prev => { if (prev) URL.revokeObjectURL(prev.url); return { file: f, url: URL.createObjectURL(f) } })
     setZoom(1); setMsg(null)
   }
+  useEffect(() => { if (open && inicial) setFilas(inicial) }, [open, inicial])
   useEffect(() => {
     if (!open) return
     const onPaste = (e) => {

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { Plus, ChevronRight, Trash2, Upload, X, Package, Image, AlertTriangle, MessageSquare, CheckCircle2, Clock, Pencil } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -9,7 +9,10 @@ import { supabase } from '../lib/supabase'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import {
   useBacklogs, useBacklogDetail, useCreateBacklog, useUpdateBacklog,
-  useAddRepuesto, useDeleteRepuesto, useUpdateRepuesto, useToggleRechazo, uploadFoto, deleteFoto, useDeleteBacklog } from '../hooks/useBacklogs'
+  useAddRepuesto, useDeleteRepuesto, useUpdateRepuesto, useToggleRechazo, uploadFoto, deleteFoto, useDeleteBacklog,
+  useRepuestosBacklogs, useSeguimiento } from '../hooks/useBacklogs'
+import { SegBadge, SegDetalle } from '../components/almacen/SeguimientoBacklog'
+import { DISPONIBLE } from '../lib/contraste'
 import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
@@ -219,6 +222,10 @@ function BacklogForm({ onClose, esDiverso = false }) {
 // ── Vista de detalle ───────────────────────────────────────────────────────
 function BacklogDetalle({ backlogId, onClose }) {
   const { data, isLoading, refetch } = useBacklogDetail(backlogId)
+  // ¿llegó cada repuesto? (SOLPED → guía → salida), solo informativo
+  const repsSeg = useMemo(() => data?.repuestos.filter(r => !r.rechazado).map(r => ({ ...r, equipo: data.equipo?.codigo, fecha: data.fecha })), [data])
+  const seg = useSeguimiento(repsSeg)
+  const [verSeg, setVerSeg] = useState(null)
   const update = useUpdateBacklog()
   const addRep = useAddRepuesto()
   const delRep = useDeleteRepuesto()
@@ -377,7 +384,8 @@ function BacklogDetalle({ backlogId, onClose }) {
           <p className="text-sm text-slate-500 py-2">Sin repuestos aún</p>
         )}
         {data.repuestos.map(r => (
-          <div key={r.id} className={`flex items-center justify-between py-2 border-b border-slate-100 last:border-0 ${r.rechazado ? 'line-through text-slate-400' : ''}`}>
+          <div key={r.id} className="border-b border-slate-100 last:border-0">
+          <div className={`flex items-center justify-between gap-2 py-2 ${r.rechazado ? 'line-through text-slate-400' : ''}`}>
             <div>
               {r.codigo && <span className={`text-xs font-mono px-1.5 py-0.5 rounded mr-2 ${r.rechazado ? 'bg-red-50' : 'bg-slate-100'}`}>{r.codigo}</span>}
               <span className={`text-sm ${r.rechazado ? '' : 'text-slate-700'}`}>{r.descripcion || '—'}</span>
@@ -385,6 +393,7 @@ function BacklogDetalle({ backlogId, onClose }) {
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-slate-500">x{r.cantidad}</span>
+              {!r.rechazado && <SegBadge s={seg?.get(r.id)} abierto={verSeg === r.id} onClick={() => setVerSeg(v => v === r.id ? null : r.id)} />}
               {gestion && (
                 <button onClick={() => rechazo.mutate({ id: r.id, backlog_id: backlogId, rechazado: !r.rechazado })}
                   title={r.rechazado ? 'Volver a aprobar' : 'No aprobado (tachar)'} aria-label={r.rechazado ? 'Volver a aprobar' : 'Marcar no aprobado'}
@@ -399,6 +408,8 @@ function BacklogDetalle({ backlogId, onClose }) {
                 </button>
               )}
             </div>
+          </div>
+          {verSeg === r.id && seg?.get(r.id) && <SegDetalle s={seg.get(r.id)} equipo={eq?.codigo} fecha={data.fecha} />}
           </div>
         ))}
       </div>
@@ -444,7 +455,7 @@ function BacklogDetalle({ backlogId, onClose }) {
 // ── Tarjeta de backlog en la lista ─────────────────────────────────────────
 const BORRABLE = (estado) => estado !== 'aprobado' && estado !== 'resuelto' // aprobados y resueltos quedan como histórico
 
-function BacklogCard({ bl, onClick }) {
+function BacklogCard({ bl, onClick, llegada }) {
   const borrar = useDeleteBacklog()
   const cls = BADGE_COLORS[bl.prioridad] ?? 'bg-slate-100 text-slate-600 border-slate-200'
   const borderCol = {
@@ -473,6 +484,12 @@ function BacklogCard({ bl, onClick }) {
           <div className="text-xs text-slate-500 mt-1 tabular-nums">
             {new Date(bl.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'})} · {bl.solicitante}
           </div>
+          {(llegada?.n > 0 || llegada?.entregado > 0) && (
+            <div className="flex flex-wrap gap-1 mt-1.5 text-[11px] font-semibold tabular-nums">
+              {llegada.n > 0 && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5">{llegada.n}/{llegada.total} repuestos disponibles</span>}
+              {llegada.entregado > 0 && <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5">{llegada.entregado} entregados</span>}
+            </div>
+          )}
         </div>
         <div className="flex flex-col items-end gap-2">
           <span className={`text-[12px] font-bold px-2 py-0.5 rounded-full border ${cls}`}>
@@ -500,6 +517,18 @@ const FILTROS = ['todos','pendiente','en_gestion','aprobado','resuelto','diverso
 
 export default function Backlogs() {
   const { data: backlogs = [], isLoading } = useBacklogs()
+  const repsTodos = useRepuestosBacklogs()
+  const segTodos = useSeguimiento(repsTodos)
+  const llegada = useMemo(() => {
+    const m = new Map()
+    for (const r of segTodos ? repsTodos : []) {
+      const x = m.get(r.backlog_id) ?? { n: 0, total: 0, entregado: 0 }
+      const e = segTodos.get(r.id)?.estado
+      x.total++; if (DISPONIBLE.has(e)) x.n++; if (e === 'entregado') x.entregado++
+      m.set(r.backlog_id, x)
+    }
+    return m
+  }, [repsTodos, segTodos])
   const [showForm, setShowForm] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const [filtro, setFiltro] = useState('pendiente')
@@ -569,7 +598,7 @@ export default function Backlogs() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {lista.map(bl => (
-          <BacklogCard key={bl.id} bl={bl} onClick={() => setSelectedId(bl.id)} />
+          <BacklogCard key={bl.id} bl={bl} llegada={llegada.get(bl.id)} onClick={() => setSelectedId(bl.id)} />
         ))}
       </div>
       </>}

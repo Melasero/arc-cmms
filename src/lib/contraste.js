@@ -102,3 +102,37 @@ export function conStock(items, idx) {
     return { ...it, stock: st?.stock ?? 0, stockDe: st, stockPosible: stockPosible && !!st }
   })
 }
+
+// ── Seguimiento de repuestos de backlog (solo lectura) ─────────────────
+// "ARC-019", "ARC-19", "ARC-06 / ARC-07" → números de equipo {19} / {6, 7}
+export const numsEquipo = (t) => new Set((String(t ?? '').toUpperCase().match(/ARC\s*-?\s*\d+/g) ?? []).map((x) => Number(x.replace(/\D/g, ''))))
+const menosDias = (f, d) => { const x = new Date(f + 'T00:00:00'); x.setDate(x.getDate() - d); return x.toLocaleDateString('sv-SE') }
+export const DISPONIBLE = new Set(['llego', 'parcial', 'almacen'])
+
+// reps: [{ id, codigo, descripcion, equipo: 'ARC-019', fecha }] (equipo y fecha del backlog) · solpeds: salida de asignar()
+// stock: Map codigo_norm → stock · salidas: filas de salidas_almacen
+// Busca el ítem de SOLPED del mismo equipo y mismo N. parte (o descripción → posible) pedido desde la fecha del backlog,
+// y si almacén ya le dio salida a ese código para ese equipo. Devuelve Map id → seguimiento.
+export function seguimiento(reps, solpeds, stock, salidas) {
+  const its = solpeds.flatMap((s) => s.items.filter((it) => it.estado !== 'anulado').map((it) => ({ s, it, eq: numsEquipo(it.equipo) })))
+    .sort((a, b) => (a.s.fecha ?? '').localeCompare(b.s.fecha ?? ''))
+  const sal = salidas.flatMap((v) => (v.items ?? []).map((l) => ({
+    vale: v.vale, fecha: v.fecha ?? v.created_at?.slice(0, 10) ?? '', cod: normCodigo(l.codigo_norm),
+    cantidad: (Number(l.despachado) || 0) - (Number(l.devuelto) || 0), eq: numsEquipo(l.equipo),
+  })))
+  return new Map(reps.map((r) => {
+    const eq = [...numsEquipo(r.equipo)][0]
+    const cod = codigoDe(r), w = palabras(r.descripcion)
+    // shortcut: acepta SOLPED hasta 15 días antes del backlog (a veces se registra después de pedir); ajustar si hay cruces falsos
+    const desde = r.fecha ? menosDias(r.fecha, 15) : ''
+    const entregas = cod ? sal.filter((x) => x.cod === cod && x.eq.has(eq) && x.fecha >= (r.fecha ?? '') && x.cantidad > 0) : []
+    const cand = its.filter((x) => x.eq.has(eq) && (x.s.fecha ?? '') >= desde)
+    let m = cod ? cand.find((x) => x.it.cod === cod) : null
+    const posible = !m
+    if (!m) m = cand.find((x) => parecido(w, x.it.w))
+    const st = cod ? stock.get(cod) ?? 0 : 0
+    const e = m?.it.estado
+    const estado = entregas.length ? 'entregado' : e === 'completo' ? 'llego' : e === 'parcial' ? 'parcial' : m ? 'pedido' : st > 0 ? 'almacen' : 'sin'
+    return [r.id, { estado, solped: m && { numero: m.s.numero, fecha: m.s.fecha, fuente: m.s.fuente }, it: m?.it, posible: !!m && posible, stock: st, entregas }]
+  }))
+}
