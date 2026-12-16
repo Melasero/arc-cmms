@@ -79,6 +79,11 @@ export function htmlPlanMensual(equipos, filas, ym, u = {}, hoy = new Date().toL
     ...cadaMes(eqs.filter(e => e.linea !== 'amarilla'), 'FR', FRENOS_INTERVALO, ult('fr'), ym, hoy), // línea amarilla no tiene programa de frenos
     ...cadaMes(eqs, 'EN', ENGRASE_INTERVALO, () => null, ym, hoy, e => e.prox_engrase && String(e.prox_engrase).slice(0, 10)),
   ], 'ÚLTIMO REGISTRO', 'MONÓXIDO', 'FRENOS', e => ddmm(ult('co')(e)), e => e.linea === 'amarilla' ? 'N/A' : ddmm(ult('fr')(e)))
+  const cab = `<div class="hd">
+  <img src="${new URL(logoArc, window.location.href).href}">
+  <h1>PROGRAMA DE MANTENIMIENTO PREVENTIVO - MENSUAL</h1>
+  <div class="mes">${MESES[m - 1]} ${y}<br>LÍNEA BLANCA Y AMARILLA</div>
+</div>`
   return `<!doctype html><html><head><meta charset="utf-8"><title> </title>
 <style>
 @page { size: letter landscape; margin: 0 }
@@ -99,13 +104,10 @@ td.pm { font-weight: bold; font-size: 5.5pt; padding: 0; line-height: 1 } td.pm 
 .pie table { width: auto; margin: 0 } .pie td, .pie th { padding: 0 5pt; text-align: left }
 .sw { width: 22pt; text-align: center !important; font-weight: bold }
 .nota { font-size: 6.5pt; color: #333; margin-top: 4pt }
-h2 { margin: 12pt 0 0; font-size: 9pt; background: #00b050; color: #fff; padding: 3pt 6pt; border: 1px solid #000; border-bottom: 0 } h2 + table { margin-top: 0 }
+.hoja2 { break-before: page; margin-top: 24pt } @media print { .hoja2 { margin-top: 0 } }
+h2 { margin: 6pt 0 0; font-size: 9pt; background: #00b050; color: #fff; padding: 3pt 6pt; border: 1px solid #000; border-bottom: 0 } h2 + table { margin-top: 0 }
 </style></head><body${autoPrint ? ' onload="window.print()"' : ''}>
-<div class="hd">
-  <img src="${new URL(logoArc, window.location.href).href}">
-  <h1>PROGRAMA DE MANTENIMIENTO PREVENTIVO - MENSUAL</h1>
-  <div class="mes">${MESES[m - 1]} ${y}<br>LÍNEA BLANCA Y AMARILLA</div>
-</div>
+${cab}
 ${tablaPM}
 <div class="pie">
   <table><tr><th colspan="2">CAMBIO DE ACEITE SEGÚN PM (blanca cada ${intervaloPM('blanca')} h · amarilla cada ${intervaloPM('amarilla')} h)</th></tr>
@@ -117,6 +119,7 @@ ${tablaPM}
     ${['PM1', 'PM2', 'PM3', 'PM4'].map(t => `<tr><td class="sw" style="background:${COLOR[t]}">${t}</td><td>${String(PM_HORAS[t]).replace('.', ',')} HORAS</td></tr>`).join('')}</table>
   <div class="nota">✓ = realizado · recuadro = vencido (se cuenta hoy)<br>Fechas por hacer estimadas desde el último horómetro: línea blanca 11 h/día, línea amarilla 8 h/día.</div>
 </div>
+<div class="hoja2">${cab}
 <h2>MONÓXIDO, REVISIÓN TÉCNICA, PRUEBA DE FRENOS Y ENGRASE</h2>
 ${tablaCtl}
 <div class="pie">
@@ -125,6 +128,7 @@ ${tablaCtl}
     <tr><td class="sw" style="background:${COLOR.RT}">RT</td><td>REVISIÓN TÉCNICA (cada ${RT_INTERVALO} días)</td></tr>
     <tr><td class="sw" style="background:${COLOR.FR}">FR</td><td>PRUEBA DE FRENOS (cada ${FRENOS_INTERVALO} días, solo línea blanca)</td></tr>
     <tr><td class="sw" style="background:${COLOR.EN}">EN</td><td>ENGRASE (cada ${ENGRASE_INTERVALO} días desde el próximo engrase del equipo)</td></tr></table>
+</div>
 </div>
 </body></html>`
 }
