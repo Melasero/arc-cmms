@@ -101,7 +101,7 @@ export function ValeSalida({ open, onClose, items }) {
   }
 
   return (
-    <Modal open={open} onClose={cerrar} title="Vale de salida de almacén" size="xl">
+    <Modal open={open} onClose={cerrar} title="Vale de salida de almacén" size="xl" safeClose>
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <label className="text-xs text-slate-600">N° de vale *<input value={vale} onChange={e => setVale(e.target.value)} placeholder="001148" className={`${IN} font-mono mt-1`} /></label>

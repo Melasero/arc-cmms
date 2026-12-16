@@ -147,7 +147,7 @@ export function Solped({ onClose, items, inicial }) {
   }
 
   return (
-    <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl">
+    <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
         <Input label="N° de solicitud *" value={h.numero} onChange={setHdr('numero')} placeholder="368" />
         <div className="md:col-span-2"><Input label="Solicitante" value={h.solicitante} onChange={setHdr('solicitante')} placeholder="ABEL ROQUE" /></div>

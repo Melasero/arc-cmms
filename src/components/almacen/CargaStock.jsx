@@ -60,7 +60,7 @@ export function CargaStock({ modo, onClose }) {
   }
 
   return (
-    <Modal open={!!modo} onClose={onClose} title={cfg ? `Cargar ${cfg.titulo}` : ''} size="lg">
+    <Modal open={!!modo} onClose={onClose} title={cfg ? `Cargar ${cfg.titulo}` : ''} size="lg" safeClose>
       <div className="flex flex-col gap-4">
         <p className="text-sm text-slate-600">{cfg?.ayuda}</p>
         <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 rounded-xl p-6 text-sm text-slate-600 cursor-pointer hover:border-emerald-500 hover:text-emerald-700">

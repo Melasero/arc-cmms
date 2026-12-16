@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -115,6 +115,7 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
         <Button variant="outline" onClick={() => setCarga('solpedHist')}><History size={16} />Historial de SOLPED</Button>
+        <Button variant="outline" onClick={() => setCarga('contraste')} className="border-violet-300 text-violet-700 hover:bg-violet-50"><Layers size={16} />Contraste</Button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
       {cargando ? <p className="text-sm text-slate-500 py-10 text-center">Cargando almacén…</p>
