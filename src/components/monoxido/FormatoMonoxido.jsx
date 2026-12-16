@@ -11,7 +11,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // La ventana de impresión es about:blank: las imágenes necesitan URL absoluta
 const abs = (u) => new URL(u, window.location.href).href
 
-export function htmlMonoxido(e, ym) {
+// lista = uno o varios equipos; cada uno sale en su propia hoja
+export function htmlMonoxido(lista, ym) {
   const [y, m] = ym.split('-').map(Number)
   const dias = new Date(y, m, 0).getDate()
   const campo = (k, v) => `<div class="f"><b>${k}</b><span>${esc(v)}</span></div>`
@@ -21,7 +22,7 @@ export function htmlMonoxido(e, ym) {
 <style>
 @page { size: letter portrait; margin: 0 }
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact }
-body { margin: 0; padding: 17mm 24mm 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 8pt }
+body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #000; font-size: 8pt }
 .hd { display: grid; grid-template-columns: 26% 1fr 18%; align-items: start }
 .hd .arc img { width: 102pt; display: block }
 .hd .arc div { font-weight: bold; font-size: 8pt; margin: 8pt 0 0 10pt }
@@ -35,8 +36,10 @@ th { background: #0070c0; color: #fff; font-size: 7.5pt; font-weight: bold; bord
 td { border: 1px solid #000; height: 15.5pt; font-size: 6pt; padding: 0 3pt }
 td.c { text-align: center; font-weight: bold } td.lu { font-weight: bold; font-family: 'Century Gothic', Arial, sans-serif; white-space: nowrap }
 .lmp { color: #e00; font-weight: bold; font-size: 6.5pt; margin-top: 2pt }
+.hoja { padding: 17mm 24mm 0; break-after: page } .hoja:last-child { break-after: auto }
 .vb { width: 150pt; margin: 26pt auto 0; border-top: 1px solid #000; text-align: center; font-weight: bold; font-size: 7.5pt; padding-top: 3pt }
 </style></head><body onload="window.print()">
+${lista.map(e => `<div class="hoja">
 <div class="hd">
   <div class="arc"><img src="${abs(logoArc)}"><div>ANDAYCHAGUA</div></div>
   <h1>CONTROL DE EMISION DE GASES<br>DE EQUIPOS DIESEL</h1>
@@ -53,18 +56,21 @@ td.c { text-align: center; font-weight: bold } td.lu { font-weight: bold; font-f
 </table>
 <div class="lmp">LMP: 500 PPM &nbsp;D.S. N° 024-2016-EM &nbsp;Art. 254 Inciso c)</div>
 <div class="vb">V° B° ENCARGADO DE MONITOREO</div>
+</div>`).join('')}
 </body></html>`
 }
 
 // Formato oficial de control de gases (solo impresión; no guarda nada)
 export function FormatoMonoxido({ open, onClose, equipos }) {
   const [id, setId] = useState('')
-  const [ym, setYm] = useState(new Date().toLocaleDateString('sv').slice(0, 7))
-  const e = equipos.find(x => x.id === id)
+  const [ym, setYm] = useState(() => { const d = new Date(); if (d.getDate() >= 20) d.setDate(32); return d.toLocaleDateString('sv').slice(0, 7) })
+  const operativos = equipos.filter(x => x.estado === 'operativo')
+  const lista = id === 'op' ? operativos : equipos.filter(x => x.id === id)
+  const e = lista.length === 1 ? lista[0] : null
   const imprimir = () => {
     const w = window.open('', '_blank', 'width=900,height=1000')
     if (!w) { alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.'); return }
-    w.document.write(htmlMonoxido(e, ym))
+    w.document.write(htmlMonoxido(lista, ym))
     w.document.close()
   }
   return (
@@ -72,13 +78,14 @@ export function FormatoMonoxido({ open, onClose, equipos }) {
       <div className="flex flex-col gap-3">
         <Select label="Equipo" value={id} onChange={ev => setId(ev.target.value)}>
           <option value="">Seleccionar...</option>
+          <option value="op">Todos los operativos ({operativos.length} hojas)</option>
           {equipos.map(x => <option key={x.id} value={x.id}>{x.codigo}{x.tipo ? ` · ${x.tipo}` : ''}</option>)}
         </Select>
         <Input label="Mes" type="month" value={ym} onChange={ev => ev.target.value && setYm(ev.target.value)} />
         {e && <p className="text-xs text-slate-500">Placa: {e.placa || 'N/A'} · Año: {e.anio ?? '—'}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose}>Cerrar</Button>
-          <Button onClick={imprimir} disabled={!e}><Printer size={14} /> Imprimir</Button>
+          <Button onClick={imprimir} disabled={!lista.length}><Printer size={14} /> Imprimir{lista.length > 1 ? ` ${lista.length} hojas` : ''}</Button>
         </div>
       </div>
     </Modal>
