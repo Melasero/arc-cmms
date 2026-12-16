@@ -17,6 +17,8 @@ import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
 import Observaciones from './Observaciones'
 
 const ESTADOS = ['pendiente', 'en_gestion', 'aprobado', 'resuelto', 'cancelado']
+// nombres en pantalla; en la base siguen 'pendiente' y 'en_gestion'
+const ESTADO_LABEL = { pendiente: 'Aún no definido', en_gestion: 'Solicitado', aprobado: 'Aprobado', resuelto: 'Resuelto', cancelado: 'Cancelado' }
 const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
 
 function imprimirBacklog(data) {
@@ -225,7 +227,7 @@ function BacklogDetalle({ backlogId, onClose }) {
             // shortcut: claves fijas en el navegador (filtro de rol, no seguridad real); si se necesita control fuerte, usar cuentas por rol en Supabase
             const clave = { en_gestion: 'RESIDENTE', aprobado: 'RESIDENTE', resuelto: 'SUPERVISOR' }[estado]
             if (clave) {
-              const t = window.prompt(`Contraseña de ${clave.toLowerCase()} para pasar a "${estado.replace('_', ' ')}":`)
+              const t = window.prompt(`Contraseña de ${clave.toLowerCase()} para pasar a "${ESTADO_LABEL[estado]}":`)
               if (t == null) return
               if (t.trim().toUpperCase() !== clave) return alert('Contraseña incorrecta. El estado no cambió.')
             }
@@ -233,7 +235,7 @@ function BacklogDetalle({ backlogId, onClose }) {
           }}
           className="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 cursor-pointer"
         >
-          {ESTADOS.map(s => <option key={s} value={s}>{s.replace('_',' ')}</option>)}
+          {ESTADOS.map(s => <option key={s} value={s}>{ESTADO_LABEL[s]}</option>)}
         </select>
       </div>
 
@@ -331,7 +333,7 @@ function BacklogDetalle({ backlogId, onClose }) {
             </div>
           </div>
         ))}
-        {!editable && <p className="text-xs text-slate-500 mt-2">Backlog {data.estado.replace('_', ' ')}: solo lectura.</p>}
+        {!editable && <p className="text-xs text-slate-500 mt-2">Backlog {ESTADO_LABEL[data.estado]?.toLowerCase()}: solo lectura.</p>}
       </div>
 
       {/* Fotos */}
@@ -456,7 +458,7 @@ export default function Backlogs() {
                 ? f === 'diversos' ? 'border-violet-600 text-slate-900' : 'border-sky-600 text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}>
-            {f === 'todos' ? 'Todos' : f === 'diversos' ? '🗂 Diversos' : f.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
+            {f === 'todos' ? 'Todos' : f === 'diversos' ? '🗂 Diversos' : ESTADO_LABEL[f]}
             <span className={`px-1.5 py-0.5 rounded-full text-xs ${
               filtro === f
                 ? f === 'diversos' ? 'bg-violet-100 text-violet-700' : 'bg-sky-100 text-sky-700'

@@ -461,8 +461,8 @@ function FormRegistro({ modo, e, nombre, onOk }) {
 
 // ── Repuestos pedidos (solo lectura: backlogs) ───────────────
 const ESTADO_BL = {
-  pendiente:  { l: 'Pendiente',  cls: 'bg-amber-50 text-amber-700' },
-  en_gestion: { l: 'En gestión', cls: 'bg-sky-50 text-sky-700' },
+  pendiente:  { l: 'Aún no definido', cls: 'bg-amber-50 text-amber-700' },
+  en_gestion: { l: 'Solicitado', cls: 'bg-sky-50 text-sky-700' },
   aprobado:   { l: 'Aprobado',   cls: 'bg-blue-50 text-blue-700' },
   resuelto:   { l: 'Resuelto',   cls: 'bg-emerald-50 text-emerald-700' },
   cancelado:  { l: 'Cancelado',  cls: 'bg-slate-100 text-slate-600' },
