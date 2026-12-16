@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { AlertTriangle, Plus, ShieldCheck, Clock, X, Search } from 'lucide-react'
+import { AlertTriangle, Plus, ShieldCheck, Clock, X, Search, Trash2 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import {
-  useRevisionesTecnicas, useHistorialRT, useRegistrarRT,
+  useRevisionesTecnicas, useHistorialRT, useRegistrarRT, useBorrarRT,
   RT_INTERVALO, estadoIntervalo, diasDesde,
 } from '../hooks/useMonoxidoRT'
 
@@ -104,6 +104,12 @@ function ModalRegistrar({ equipo, onClose }) {
 
 function ModalHistorial({ equipo, onClose }) {
   const { data: historial = [], isLoading } = useHistorialRT(equipo.id)
+  const borrar = useBorrarRT()
+  const fmt = f => new Date(f).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const eliminar = h => {
+    if (!confirm(`¿Eliminar la RT del ${fmt(h.fecha)} de ${equipo.codigo}?`)) return
+    borrar.mutate(h.id, { onError: e => alert('No se pudo eliminar: ' + e.message) })
+  }
   return (
     <Modal open onClose={onClose} title={`Historial RT — ${equipo.codigo}`}>
       <div className="flex flex-col gap-3">
@@ -120,6 +126,7 @@ function ModalHistorial({ equipo, onClose }) {
                   <th className="text-center px-3 py-2 font-medium">Resultado</th>
                   <th className="text-left px-3 py-2 font-medium">Técnico</th>
                   <th className="text-left px-3 py-2 font-medium">Observaciones</th>
+                  <th className="px-2 py-2"><span className="sr-only">Eliminar</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -133,6 +140,13 @@ function ModalHistorial({ equipo, onClose }) {
                     </td>
                     <td className="px-3 py-2.5 text-slate-500 text-xs">{h.tecnico || '—'}</td>
                     <td className="px-3 py-2.5 text-slate-500 text-xs truncate max-w-[180px]">{h.observaciones || '—'}</td>
+                    <td className="px-2 py-2.5 text-right">
+                      <button type="button" onClick={() => eliminar(h)} disabled={borrar.isPending}
+                        title="Eliminar esta RT" aria-label={`Eliminar RT del ${fmt(h.fecha)}`}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-40">
+                        <Trash2 size={15} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

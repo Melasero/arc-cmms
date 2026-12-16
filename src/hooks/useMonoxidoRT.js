@@ -165,6 +165,21 @@ export function useRegistrarRT() {
   })
 }
 
+export function useBorrarRT() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => {
+      const { data, error } = await supabase.from('revisiones_tecnicas').delete().eq('id', id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('la base no permitió borrar el registro')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['rt_registros'] })
+      qc.invalidateQueries({ queryKey: ['rt_historial'] })
+    },
+  })
+}
+
 // ── Frenos ───────────────────────────────────────────────────
 export const FRENOS_INTERVALO = 7
 
