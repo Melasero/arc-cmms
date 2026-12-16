@@ -172,7 +172,7 @@ export function datosGuia(texto) {
 // "Similares": repuestos con código inventado desde la descripción (creados por una guía sin código),
 // seguidos de los que comparten ≥2 palabras (≥60% de la descripción más corta) → candidatos a "Unir con…".
 // shortcut: comparación por palabras, no detecta sinónimos ni abreviaturas; mejorar si quedan duplicados sin listar.
-const palabras = (s) => new Set(String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3))
+export const palabras = (s) => new Set(String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3))
 export function similares(items) {
   const conFila = items.filter(f => f.fila).map(f => ({ f, w: palabras(f.descripcion) }))
   const out = new Map()

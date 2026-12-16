@@ -12,6 +12,7 @@ import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
 import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
 import { Solped, HistorialSolped } from '../components/almacen/Solped'
+import { Contraste } from '../components/almacen/Contraste'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
@@ -208,6 +209,7 @@ export default function Almacen() {
       <ValeSalida open={carga === 'salida'} onClose={() => setCarga(null)} items={items} />
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
       {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
+      {carga === 'contraste' && <Contraste onClose={() => setCarga(null)} items={items} />}
       {carga === 'solpedHist' && <HistorialSolped onClose={() => setCarga(null)} onEditar={(x) => { setSolpedEdit(x); setCarga('solped') }} />}
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}

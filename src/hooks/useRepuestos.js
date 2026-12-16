@@ -463,3 +463,19 @@ export function useBorrarSolped() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos', 'solpeds'] }),
   })
 }
+
+// Contraste: todas las guías cargadas (sin el límite de 50 del historial) y el histórico del Excel (solo lectura)
+export function useIngresosTodos() {
+  return useQuery({
+    queryKey: ['repuestos', 'ingresosTodos'],
+    queryFn: () => fetchAll(() => supabase.from('ingresos_almacen').select('guia,fecha,created_at,items').order('created_at')),
+  })
+}
+
+export function useSolpedHistorico() {
+  return useQuery({
+    queryKey: ['solped_historico'],
+    queryFn: () => fetchAll(() => supabase.from('solped_historico').select('*').order('id')),
+    staleTime: Infinity, retry: false,
+  })
+}
