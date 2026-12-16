@@ -1,11 +1,11 @@
 ﻿import { useState, useRef } from 'react'
-import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench } from 'lucide-react'
+import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { SURFACE, KpiCard } from '../components/ui/Card'
 import {
   usePlanPM, useHistorialPM, useRegistrarPM, useUpdateHorometro, useCorregirCicloPM, useEditarPM,
-  pmTipo, calcNextPM, pmVis,
+  pmTipo, calcNextPM, pmVis, planMes,
 } from '../hooks/useMantenimiento'
 
 const PM_STYLE = {
@@ -606,6 +606,68 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   )
 }
 
+const MES_ESTADO = {
+  hecho: { l: 'Realizado', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  pendiente: { l: 'Por hacer', cls: 'bg-slate-50 text-slate-700 border-slate-200' },
+  vencido: { l: 'Vencido', cls: 'bg-red-50 text-red-700 border-red-200' },
+}
+function PlanMensual({ equipos, hechos, pmCounts, pmBase, linea, busqueda }) {
+  const hoy = new Date().toLocaleDateString('sv') // fecha local (Perú), no UTC
+  const [ym, setYm] = useState(hoy.slice(0, 7))
+  const mover = d => { const [y, m] = ym.split('-').map(Number); const t = new Date(y, m - 1 + d, 1); setYm(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`) }
+  const eqs = equipos.filter(e => e.linea === linea && (!busqueda || e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase())))
+  const filas = planMes(eqs, hechos, pmCounts, pmBase, ym, hoy)
+  const hechosN = filas.filter(f => f.estado === 'hecho').length, total = filas.length
+  const pct = total ? Math.round(hechosN / total * 100) : 0
+  const titulo = new Date(ym + '-15T12:00:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white">
+          <button onClick={() => mover(-1)} aria-label="Mes anterior" className="p-2 hover:bg-slate-50 cursor-pointer"><ChevronLeft size={16} /></button>
+          <span className="px-3 text-sm font-semibold capitalize text-slate-800 min-w-36 text-center">{titulo}</span>
+          <button onClick={() => mover(1)} aria-label="Mes siguiente" className="p-2 hover:bg-slate-50 cursor-pointer"><ChevronRight size={16} /></button>
+        </div>
+        <div className="flex gap-4 text-sm">
+          <span>Programados: <b className="text-slate-900">{total}</b></span>
+          <span>Realizados: <b className="text-emerald-700">{hechosN}</b></span>
+          <span>Faltan: <b className="text-amber-700">{total - hechosN}</b></span>
+        </div>
+        <div className="flex items-center gap-2 min-w-48 flex-1 max-w-sm">
+          <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: pct + '%' }} /></div>
+          <span className="text-sm font-bold text-slate-700">{pct}%</span>
+        </div>
+      </div>
+      <div className={`${SURFACE} overflow-hidden overflow-x-auto`}>
+        <table className="w-full min-w-[700px] text-sm">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase tracking-wide">
+              <th className="text-left px-4 py-3 font-medium">Fecha</th>
+              <th className="text-left px-4 py-3 font-medium">Equipo</th>
+              <th className="text-left px-4 py-3 font-medium">PM</th>
+              <th className="text-center px-4 py-3 font-medium">Horómetro</th>
+              <th className="text-left px-4 py-3 font-medium">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f, i) => (
+              <tr key={i} className="border-b border-slate-100">
+                <td className="px-4 py-2.5 text-slate-700">{f.fecha.split('-').reverse().join('/')}{f.estado !== 'hecho' && <span className="ml-1 text-xs text-slate-400">(estimada)</span>}</td>
+                <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{f.equipo.codigo}</td>
+                <td className="px-4 py-2.5"><span className="mr-1.5 text-xs text-slate-500">#{f.num}</span><PmBadge tipo={f.tipo} /></td>
+                <td className="px-4 py-2.5 text-center text-slate-700">{f.horometro != null ? Number(f.horometro).toLocaleString('es-PE') + ' h' : '—'}</td>
+                <td className="px-4 py-2.5"><span className={`inline-flex px-2 py-0.5 rounded-full border text-xs font-semibold ${MES_ESTADO[f.estado].cls}`}>{MES_ESTADO[f.estado].l}</span></td>
+              </tr>
+            ))}
+            {!filas.length && <tr><td colSpan={5} className="text-center py-12 text-slate-500">No hay preventivos para este mes</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">Las fechas por hacer se estiman a 11 h/día desde el último horómetro registrado. Un PM vencido o atrasado se cuenta hoy.</p>
+    </div>
+  )
+}
+
 const TABS = [
   { val: 'blanca', label: 'Línea Blanca', Icon: Truck },
   { val: 'amarilla', label: 'Línea Amarilla', Icon: Construction },
@@ -616,7 +678,8 @@ export default function Mantenimiento() {
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
   const [busqueda, setBusqueda] = useState('')
   const [soloOp, setSoloOp] = useState(true)
-  const { equipos: todos, pmCounts, pmBase, isLoading, error } = usePlanPM()
+  const [mensual, setMensual] = useState(false)
+  const { equipos: todos, pmCounts, pmBase, pmHechos, isLoading, error } = usePlanPM()
   const equipos = soloOp ? todos.filter(e => e.estado === 'operativo') : todos
 
   const blancaCount = equipos.filter(e => e.linea === 'blanca').length
@@ -671,6 +734,10 @@ export default function Mantenimiento() {
             </button>
           ))}
         </div>
+        <button onClick={() => setMensual(m => !m)} aria-pressed={mensual}
+          className={`ml-2 mb-2 self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${mensual ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+          <CalendarDays size={14} /> Plan mensual
+        </button>
       </div>
         <div className="relative mb-2">
           <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -684,7 +751,10 @@ export default function Mantenimiento() {
       {isLoading && <p className="text-slate-500 text-sm py-8 text-center">Cargando plan de mantenimiento…</p>}
       {error && <p className="text-red-600 text-sm">{error.message}</p>}
 
-      {!isLoading && !error && (
+      {!isLoading && !error && mensual && (
+        <PlanMensual equipos={equipos} hechos={pmHechos} pmCounts={pmCounts} pmBase={pmBase} linea={linea} busqueda={busqueda} />
+      )}
+      {!isLoading && !error && !mensual && (
         <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} linea={linea} filtro={filtro} busqueda={busqueda} />
       )}
     </div>
