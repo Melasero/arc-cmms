@@ -463,6 +463,7 @@ function FormRegistro({ modo, e, nombre, onOk }) {
 const ESTADO_BL = {
   pendiente:  { l: 'Pendiente',  cls: 'bg-amber-50 text-amber-700' },
   en_gestion: { l: 'En gestión', cls: 'bg-sky-50 text-sky-700' },
+  aprobado:   { l: 'Aprobado',   cls: 'bg-blue-50 text-blue-700' },
   resuelto:   { l: 'Resuelto',   cls: 'bg-emerald-50 text-emerald-700' },
   cancelado:  { l: 'Cancelado',  cls: 'bg-slate-100 text-slate-600' },
 }
@@ -491,7 +492,7 @@ function Repuestos() {
   const [abierto, setAbierto] = useState(null)
   const term = q.trim().toLowerCase()
   const lista = backlogs.filter(b =>
-    (filtro === 'todos' || (filtro === 'activos' ? ['pendiente', 'en_gestion'].includes(b.estado) : b.estado === 'resuelto'))
+    (filtro === 'todos' || (filtro === 'activos' ? ['pendiente', 'en_gestion', 'aprobado'].includes(b.estado) : b.estado === 'resuelto'))
     && (!term || b.equipo?.codigo?.toLowerCase().includes(term)))
   return (
     <div className="flex flex-col gap-3">

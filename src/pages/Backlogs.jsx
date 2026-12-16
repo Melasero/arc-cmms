@@ -16,7 +16,7 @@ import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
 import Observaciones from './Observaciones'
 
-const ESTADOS = ['pendiente', 'en_gestion', 'resuelto', 'cancelado']
+const ESTADOS = ['pendiente', 'en_gestion', 'aprobado', 'resuelto', 'cancelado']
 const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
 
 function imprimirBacklog(data) {
@@ -83,6 +83,7 @@ function imprimirBacklog(data) {
 const ESTADO_ICON = {
   pendiente:   <Clock size={13} className="text-orange-500" />,
   en_gestion:  <AlertTriangle size={13} className="text-amber-500" />,
+  aprobado:    <CheckCircle2 size={13} className="text-blue-600" />,
   resuelto:    <CheckCircle2 size={13} className="text-emerald-500" />,
   cancelado:   <X size={13} className="text-slate-500" />,
 }
@@ -194,7 +195,7 @@ function BacklogDetalle({ backlogId, onClose }) {
   if (!data) return null
 
   const eq = data.equipo
-  // pendiente: todo editable · en gestión: se modifica y se tachan repuestos · resuelto/cancelado: solo lectura
+  // pendiente: todo editable · en gestión: se modifica y se tachan repuestos · aprobado (final, listo para imprimir)/resuelto/cancelado: solo lectura
   const editable = data.estado === 'pendiente' || data.estado === 'en_gestion'
   const gestion = data.estado === 'en_gestion'
   return (
@@ -222,7 +223,7 @@ function BacklogDetalle({ backlogId, onClose }) {
           onChange={e => {
             const estado = e.target.value
             // shortcut: claves fijas en el navegador (filtro de rol, no seguridad real); si se necesita control fuerte, usar cuentas por rol en Supabase
-            const clave = { en_gestion: 'RESIDENTE', resuelto: 'SUPERVISOR' }[estado]
+            const clave = { en_gestion: 'RESIDENTE', aprobado: 'RESIDENTE', resuelto: 'SUPERVISOR' }[estado]
             if (clave) {
               const t = window.prompt(`Contraseña de ${clave.toLowerCase()} para pasar a "${estado.replace('_', ' ')}":`)
               if (t == null) return
@@ -376,6 +377,7 @@ function BacklogCard({ bl, onClick }) {
   const borderCol = {
     pendiente: 'border-l-orange-400',
     en_gestion: 'border-l-amber-400',
+    aprobado: 'border-l-blue-500',
     resuelto: 'border-l-emerald-400',
     cancelado: 'border-l-slate-300',
   }[bl.estado] ?? 'border-l-slate-200'
@@ -410,7 +412,7 @@ function BacklogCard({ bl, onClick }) {
 }
 
 // ── Página principal ───────────────────────────────────────────────────────
-const FILTROS = ['todos','pendiente','en_gestion','resuelto','diversos']
+const FILTROS = ['todos','pendiente','en_gestion','aprobado','resuelto','diversos']
 
 // shortcut: clave fija en el navegador (filtro de rol, no seguridad real); si se necesita control fuerte, usar cuentas por rol en Supabase
 const ss = { get: () => { try { return sessionStorage.getItem('backlogs_ok') === '1' } catch { return false } },
@@ -453,7 +455,7 @@ function BacklogsContenido() {
   const base = filtro === 'diversos' ? diversos : normales
   const lista = (filtro === 'todos' || filtro === 'diversos') ? base : base.filter(b => b.estado === filtro)
   const counts = { todos: normales.length, diversos: diversos.length }
-  for (const f of ['pendiente','en_gestion','resuelto','cancelado']) {
+  for (const f of ['pendiente','en_gestion','aprobado','resuelto','cancelado']) {
     counts[f] = normales.filter(b => b.estado === f).length
   }
 
