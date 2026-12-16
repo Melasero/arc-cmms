@@ -26,7 +26,7 @@ const MODOS = {
   co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
   rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
   frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
-  repuestos: { label: 'Repuestos pedidos', icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
+  repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
 }
