@@ -752,7 +752,10 @@ export default function Campo() {
   const term = q.trim().toLowerCase()
   const lista = equipos.filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term))
   const resta = (e) => e.horas_uso == null ? Infinity : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e)).horasRest
-  if (modo === 'pm') lista.sort((a, b) => resta(a) - resta(b)) // lo más urgente arriba
+  // lo más urgente arriba: vencido → por vencer → al día → sin datos (en PM, además por horas que faltan)
+  const RANGO = { rojo: 0, ambar: 1, verde: 2, gris: 3 }
+  if (modo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
+  const inop = (e) => e.estado && e.estado !== 'operativo' && e.estado !== 'stand_by'
 
   const M = modo && MODOS[modo]
   const titulo = equipo ? equipo.codigo : M ? M.label : 'ARC Campo'
@@ -765,7 +768,7 @@ export default function Campo() {
         ) : <span className="w-3" />}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-bold">{titulo}</h1>
-          {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}</p>}
+          {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}{inop(equipo) && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 font-bold text-white">INOPERATIVO</span>}</p>}
         </div>
       </header>
 
@@ -818,7 +821,8 @@ export default function Campo() {
                     <button onClick={() => ir(modo, e.id)}
                       className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-left active:bg-slate-100">
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-900">{e.codigo} <span className="font-normal text-slate-500">· {e.tipo || e.nombre}</span></p>
+                        <p className="font-bold text-slate-900">{e.codigo} <span className="font-normal text-slate-500">· {e.tipo || e.nombre}</span>
+                          {inop(e) && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 align-middle text-[11px] font-bold text-white">INOPERATIVO</span>}</p>
                         <p className={`truncate text-sm font-medium tabular-nums ${TONO[i.c]}`}>{i.t}</p>
                       </div>
                       <ChevronRight size={20} className="shrink-0 text-slate-400" />
