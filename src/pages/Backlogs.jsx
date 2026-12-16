@@ -412,7 +412,36 @@ function BacklogCard({ bl, onClick }) {
 // ── Página principal ───────────────────────────────────────────────────────
 const FILTROS = ['todos','pendiente','en_gestion','resuelto','diversos']
 
+// shortcut: clave fija en el navegador (filtro de rol, no seguridad real); si se necesita control fuerte, usar cuentas por rol en Supabase
+const ss = { get: () => { try { return sessionStorage.getItem('backlogs_ok') === '1' } catch { return false } },
+             set: () => { try { sessionStorage.setItem('backlogs_ok', '1') } catch { /* sin storage: pide cada vez */ } } }
+
 export default function Backlogs() {
+  const [ok, setOk] = useState(ss.get)
+  const [clave, setClave] = useState('')
+  const [error, setError] = useState(false)
+  if (ok) return <BacklogsContenido />
+  const entrar = (e) => {
+    e.preventDefault()
+    if (clave.trim().toUpperCase() !== 'RESIDENTE') return setError(true)
+    ss.set(); setOk(true)
+  }
+  return (
+    <div className="p-4 md:p-5">
+      <PageHeader title="Backlogs de Repuestos" subtitle="Acceso solo para residente" />
+      <form onSubmit={entrar} className="max-w-sm bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <label htmlFor="clave-backlogs" className="block text-sm font-semibold text-slate-700">Contraseña de residente</label>
+        <input id="clave-backlogs" type="password" autoFocus value={clave}
+          onChange={e => { setClave(e.target.value); setError(false) }}
+          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" aria-invalid={error} aria-describedby={error ? 'clave-err' : undefined} />
+        {error && <p id="clave-err" className="text-sm text-red-600">Contraseña incorrecta.</p>}
+        <Button type="submit" disabled={!clave.trim()}>Entrar</Button>
+      </form>
+    </div>
+  )
+}
+
+function BacklogsContenido() {
   const { data: backlogs = [], isLoading } = useBacklogs()
   const [showForm, setShowForm] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
