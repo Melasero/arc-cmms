@@ -90,10 +90,60 @@ const ESTADO_ICON = {
   cancelado:   <X size={13} className="text-slate-500" />,
 }
 
+// ── Tabla editable de repuestos (crear y detalle) ─────────────────────────
+const FILA_VACIA = { codigo: '', descripcion: '', cantidad: 1 }
+function FilasRepuestos({ filas, setFilas }) {
+  const setFila = (i, k, v) => setFilas(fs => fs.map((f, j) => j === i ? { ...f, [k]: v } : f))
+  const delFila = (i) => setFilas(fs => fs.length > 1 ? fs.filter((_, j) => j !== i) : fs)
+  return (<>
+    <div className="p-2 border-b border-sky-200">
+      <BuscarRepuesto placeholder="Buscar en almacén GDS: código o descripción"
+        onAgregar={r => setFilas(fs => [...fs.filter(f => f.codigo.trim() || f.descripcion.trim()), { codigo: r.codigo_norm, descripcion: r.descripcion ?? '', cantidad: 1 }])} />
+    </div>
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="bg-sky-100 text-xs text-sky-700 uppercase tracking-wide">
+          <th className="text-left px-3 py-2 font-medium w-36">Código SAP</th>
+          <th className="text-left px-3 py-2 font-medium">Descripción</th>
+          <th className="text-center px-3 py-2 font-medium w-20">Cant.</th>
+          <th className="w-8" />
+        </tr>
+      </thead>
+      <tbody>
+        {filas.map((f, i) => (
+          <tr key={i} className="border-t border-sky-200">
+            <td className="px-2 py-1.5">
+              <input value={f.codigo} onChange={e => setFila(i,'codigo',e.target.value)}
+                placeholder="Ej: 23068345"
+                className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white font-mono" />
+            </td>
+            <td className="px-2 py-1.5">
+              <input value={f.descripcion} onChange={e => setFila(i,'descripcion',e.target.value)}
+                placeholder="Nombre del repuesto..."
+                className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
+            </td>
+            <td className="px-2 py-1.5">
+              <input type="number" min="1" value={f.cantidad} onChange={e => setFila(i,'cantidad',e.target.value)}
+                className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-center focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
+            </td>
+            <td className="px-1 py-1.5 text-center">
+              <button type="button" onClick={() => delFila(i)} className="text-slate-500 hover:text-red-500 transition-colors cursor-pointer">
+                <X size={13} />
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </>)
+}
+
 // ── Formulario rápido de creación ──────────────────────────────────────────
 function BacklogForm({ onClose, esDiverso = false }) {
   const { data: equipos = [] } = useEquiposSelect()
   const create = useCreateBacklog()
+  const addRep = useAddRepuesto()
+  const [filas, setFilas] = useState([FILA_VACIA])
   const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toISOString().slice(0,10), solicitante: '', descripcion: '', prioridad: 'media' })
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [err, setErr] = useState({})
@@ -108,11 +158,13 @@ function BacklogForm({ onClose, esDiverso = false }) {
     if (!form.descripcion.trim()) errs.descripcion = 'Requerido'
     if (Object.keys(errs).length) { setErr(errs); return }
     try {
-      await create.mutateAsync({
+      const bl = await create.mutateAsync({
         ...form,
         equipo_id: esDiverso ? null : form.equipo_id,
         es_diverso: esDiverso,
       })
+      for (const f of filas.filter(f => f.codigo.trim() || f.descripcion.trim()))
+        await addRep.mutateAsync({ backlog_id: bl.id, codigo: f.codigo, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 1 })
       onClose()
     } catch (ex) {
       setServerErr(ex?.message ?? 'Error al guardar. Recarga la página e intenta de nuevo.')
@@ -120,7 +172,8 @@ function BacklogForm({ onClose, esDiverso = false }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-col gap-4"
+      onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault() }}>
       {esDiverso
         ? <div className="flex items-center gap-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-sm text-violet-700">
             🗂 Solicitud diversa — sin equipo asignado (conos, EPP, herramientas generales, etc.)
@@ -141,11 +194,23 @@ function BacklogForm({ onClose, esDiverso = false }) {
       <Textarea label={`${esDiverso ? 'Qué se necesita *' : 'Descripción / necesidad'}`} value={form.descripcion} onChange={set('descripcion')}
         error={err.descripcion}
         placeholder={esDiverso ? 'Ej: 10 conos de seguridad, recarga gas aire acondicionado oficina' : '¿Qué falta o qué se necesita?'} rows={3} />
+      <div>
+        <div className="text-sm font-semibold text-slate-900 flex items-center gap-2 mb-2"><Package size={14} /> Repuestos / Materiales</div>
+        <div className="border border-sky-200 rounded-xl bg-sky-50">
+          <FilasRepuestos filas={filas} setFilas={setFilas} />
+          <div className="px-3 py-2 border-t border-sky-200">
+            <button type="button" onClick={() => setFilas(fs => [...fs, FILA_VACIA])}
+              className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 cursor-pointer transition-colors font-medium">
+              <Plus size={12} /> Agregar fila
+            </button>
+          </div>
+        </div>
+      </div>
       {serverErr && <p className="text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{serverErr}</p>}
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Creando...' : 'Crear Backlog'}
+        <Button type="submit" disabled={create.isPending || addRep.isPending}>
+          {create.isPending || addRep.isPending ? 'Creando...' : 'Crear Backlog'}
         </Button>
       </div>
     </form>
@@ -186,9 +251,7 @@ function BacklogDetalle({ backlogId, onClose }) {
 
   // filas multi-repuesto
   const [filas, setFilas] = useState([{ codigo: '', descripcion: '', cantidad: 1 }])
-  const setFila = (i, k, v) => setFilas(fs => fs.map((f, j) => j === i ? { ...f, [k]: v } : f))
   const addFila = () => setFilas(fs => [...fs, { codigo: '', descripcion: '', cantidad: 1 }])
-  const delFila = (i) => setFilas(fs => fs.length > 1 ? fs.filter((_, j) => j !== i) : fs)
 
   const handleAddRep = async () => {
     const validas = filas.filter(f => f.codigo.trim() || f.descripcion.trim())
@@ -249,45 +312,7 @@ function BacklogDetalle({ backlogId, onClose }) {
 
         {addingRep && (
           <div className="border border-sky-200 rounded-xl mb-3 bg-sky-50">
-            <div className="p-2 border-b border-sky-200">
-              <BuscarRepuesto placeholder="Buscar en almacén GDS: código o descripción"
-                onAgregar={r => setFilas(fs => [...fs.filter(f => f.codigo.trim() || f.descripcion.trim()), { codigo: r.codigo_norm, descripcion: r.descripcion ?? '', cantidad: 1 }])} />
-            </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-sky-100 text-xs text-sky-700 uppercase tracking-wide">
-                  <th className="text-left px-3 py-2 font-medium w-36">Código SAP</th>
-                  <th className="text-left px-3 py-2 font-medium">Descripción</th>
-                  <th className="text-center px-3 py-2 font-medium w-20">Cant.</th>
-                  <th className="w-8" />
-                </tr>
-              </thead>
-              <tbody>
-                {filas.map((f, i) => (
-                  <tr key={i} className="border-t border-sky-200">
-                    <td className="px-2 py-1.5">
-                      <input value={f.codigo} onChange={e => setFila(i,'codigo',e.target.value)}
-                        placeholder="Ej: 23068345"
-                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white font-mono" />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <input value={f.descripcion} onChange={e => setFila(i,'descripcion',e.target.value)}
-                        placeholder="Nombre del repuesto..."
-                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <input type="number" min="1" value={f.cantidad} onChange={e => setFila(i,'cantidad',e.target.value)}
-                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-center focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white" />
-                    </td>
-                    <td className="px-1 py-1.5 text-center">
-                      <button onClick={() => delFila(i)} className="text-slate-500 hover:text-red-500 transition-colors cursor-pointer">
-                        <X size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <FilasRepuestos filas={filas} setFilas={setFilas} />
             <div className="flex items-center gap-2 px-3 py-2 border-t border-sky-200">
               <button onClick={addFila}
                 className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 cursor-pointer transition-colors font-medium">
@@ -491,7 +516,7 @@ export default function Backlogs() {
 
       {/* Modal creación */}
       <Modal open={showForm} onClose={() => setShowForm(false)}
-        title={filtro === 'diversos' ? 'Nueva Solicitud Diversa' : 'Nuevo Backlog de Repuesto'} size="md">
+        title={filtro === 'diversos' ? 'Nueva Solicitud Diversa' : 'Nuevo Backlog de Repuesto'} size="lg">
         <BacklogForm esDiverso={filtro === 'diversos'} onClose={() => setShowForm(false)} />
       </Modal>
 
