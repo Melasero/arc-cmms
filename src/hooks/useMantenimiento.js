@@ -32,9 +32,12 @@ export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea) {
   return { nextHoras, horasRest, nextNum, tipo }
 }
 
-// Plan del mes: PM hechos (OT cerradas en el mes) + PM que faltan, proyectados a ~11 h/día desde el último horómetro.
+// Horas de trabajo por día para estimar fechas: blanca 8–14 h (prom. 11), amarilla 6–10 h (prom. 8)
+export const horasDia = (linea) => linea === 'amarilla' ? { min: 6, prom: 8, max: 10 } : { min: 8, prom: 11, max: 14 }
+
+// Plan del mes: PM hechos (OT cerradas en el mes) + PM que faltan, proyectados con el promedio de horas/día de su línea desde el último horómetro.
 // Un PM pendiente cuya fecha estimada ya pasó se cuenta hoy (atrasado). ym = 'AAAA-MM'.
-export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().toISOString().slice(0, 10), hDia = 11) {
+export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().toISOString().slice(0, 10)) {
   const ids = new Map(equipos.map(e => [e.id, e]))
   const fin = ym + '-31'
   const filas = hechos
@@ -47,7 +50,7 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
     const base = e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy
     for (let k = 0; k < 40; k++) {
       const d = new Date(base + 'T12:00:00')
-      d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * intervaloPM(e.linea)) / hDia))
+      d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * intervaloPM(e.linea)) / horasDia(e.linea).prom))
       const f = d.toISOString().slice(0, 10) < hoy ? hoy : d.toISOString().slice(0, 10)
       if (f > fin) break
       if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: pmTipo(nextNum + k, e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
