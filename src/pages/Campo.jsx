@@ -33,7 +33,6 @@ const MODOS = {
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true, oculto: true }, // oculto por ahora
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
-  ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
@@ -768,7 +767,7 @@ function GaleriaObs({ fuera }) {
 }
 
 // ── Buscador de almacén: código o descripción → ubicación grande ──
-function BuscarAlmacen({ editar = false }) {
+export function BuscarAlmacen({ editar = false }) {
   const [q, setQ] = useState('')
   const { data = [], isFetching, error } = useBuscarRepuesto(q)
   // primero lo que está en almacén, luego el catálogo
@@ -1084,7 +1083,6 @@ export default function Campo() {
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} />}
         {modo === 'almacen' && <BuscarAlmacen />}
-        {modo === 'ubicar' && <BuscarAlmacen editar />}
         {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => !inop(e))} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (

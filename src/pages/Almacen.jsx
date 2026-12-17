@@ -16,8 +16,8 @@ import { Contraste } from '../components/almacen/Contraste'
 import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBacklog'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
-import { useCriticos, useGdsDe, useImagenesRepuestos, useAlmacen, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
-import { cruzarCriticos, normCodigo } from '../lib/repuestos'
+import { useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
+import { normCodigo } from '../lib/repuestos'
 import { similares } from '../lib/stockAlmacen'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
@@ -37,10 +37,7 @@ const comparar = (col, dir) => (a, b) => {
 }
 
 export default function Almacen() {
-  const crit = useCriticos()
-  const criticos = crit.data ?? []
-  const gds = useGdsDe(criticos.map(c => c.part_number))
-  const alm = useAlmacen()
+  const { items, isLoading: cargando, error } = useItemsAlmacen()
   const subir = useSubirImagenCritico()
   const fileRef = useRef(null)
   const [subiendo, setSubiendo] = useState(null)
@@ -69,20 +66,6 @@ export default function Almacen() {
     )
   }
 
-  // Todo lo del almacén + los críticos que aún no tienen stock (para ver qué falta)
-  const items = useMemo(() => {
-    const porNorm = new Map()
-    for (const g of alm.data ?? []) {
-      const prev = porNorm.get(g.codigo_norm)
-      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, fila: { franquicia: g.franquicia, codigo: g.codigo }, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, minimo: g.stock_minimo, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
-    }
-    for (const c of cruzarCriticos(criticos, gds.data ?? [])) {
-      const it = porNorm.get(c.part_number)
-      if (it) Object.assign(it, { critico: c.part_number, imagen: c.imagen ?? it.imagen, gds: c.imagen ? null : it.gds })
-      else porNorm.set(c.part_number, { key: c.part_number, codigo: c.part_number, codigo_norm: c.part_number, descripcion: c.descripcion, stock: c.stock, ubicacion: c.ubicacion, imagen: c.imagen, critico: c.part_number, gds: null })
-    }
-    return [...porNorm.values()].sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.descripcion.localeCompare(b.descripcion))
-  }, [alm.data, criticos, gds.data])
 
   const conStock = items.filter(f => f.stock > 0).length
   const nCrit = items.filter(f => f.critico).length
@@ -107,8 +90,6 @@ export default function Almacen() {
     catch (err) { alert('No se pudo subir la imagen: ' + err.message) }
     finally { setSubiendo(null) }
   }
-  const cargando = crit.isLoading || gds.isLoading || alm.isLoading
-  const error = crit.error || gds.error || alm.error
 
   return (
     <div>

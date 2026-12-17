@@ -15,6 +15,7 @@ import Monoxido from './pages/Monoxido'
 import Frenos from './pages/Frenos'
 import RevisionesTecnicas from './pages/RevisionesTecnicas'
 import Campo from './pages/Campo'
+import AlmacenMovil from './pages/AlmacenMovil'
 import Observaciones from './pages/Observaciones'
 
 const queryClient = new QueryClient({
@@ -28,6 +29,7 @@ export default function App() {
       <BrowserRouter basename="/arc-cmms">
         <Routes>
           <Route path="campo" element={<Campo />} />
+          <Route path="almacen-movil" element={<AlmacenMovil />} />
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="equipos" element={<Equipos />} />

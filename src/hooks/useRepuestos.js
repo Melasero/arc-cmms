@@ -1,7 +1,8 @@
+import { useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
-import { normCodigo } from '../lib/repuestos'
+import { normCodigo, cruzarCriticos } from '../lib/repuestos'
 import { leerArchivo, juntar, planificar, claveAlterna, claveCodigo, datosGuia } from '../lib/stockAlmacen'
 import { comprimirImagen } from '../lib/imagen'
 import { textoAlias } from '../lib/salidas'
@@ -497,4 +498,27 @@ export function useGuardarSolpedControl() {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['solped_control'] }),
   })
+}
+
+// Listado del almacén (stock + críticos sin stock), compartido por Almacén PC y Almacén móvil
+export function useItemsAlmacen() {
+  const crit = useCriticos()
+  const criticos = crit.data ?? []
+  const gds = useGdsDe(criticos.map(c => c.part_number))
+  const alm = useAlmacen()
+  // Todo lo del almacén + los críticos que aún no tienen stock (para ver qué falta)
+  const items = useMemo(() => {
+    const porNorm = new Map()
+    for (const g of alm.data ?? []) {
+      const prev = porNorm.get(g.codigo_norm)
+      if (!prev || g.stock_gds > prev.stock) porNorm.set(g.codigo_norm, { key: `${g.franquicia}|${g.codigo}`, fila: { franquicia: g.franquicia, codigo: g.codigo }, codigo: g.codigo, codigo_norm: g.codigo_norm, descripcion: g.descripcion, stock: g.stock_gds ?? 0, minimo: g.stock_minimo, ubicacion: g.ubicacion, imagen: g.imagen, gds: { franquicia: g.franquicia, codigo: g.codigo } })
+    }
+    for (const c of cruzarCriticos(criticos, gds.data ?? [])) {
+      const it = porNorm.get(c.part_number)
+      if (it) Object.assign(it, { critico: c.part_number, imagen: c.imagen ?? it.imagen, gds: c.imagen ? null : it.gds })
+      else porNorm.set(c.part_number, { key: c.part_number, codigo: c.part_number, codigo_norm: c.part_number, descripcion: c.descripcion, stock: c.stock, ubicacion: c.ubicacion, imagen: c.imagen, critico: c.part_number, gds: null })
+    }
+    return [...porNorm.values()].sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.descripcion.localeCompare(b.descripcion))
+  }, [alm.data, criticos, gds.data])
+  return { items, isLoading: crit.isLoading || gds.isLoading || alm.isLoading, error: crit.error || gds.error || alm.error }
 }
