@@ -86,7 +86,8 @@ export function AlertasPanel() {
   const pm = porPM(usePlanPM())
   const rt = porIntervalo(useRevisionesTecnicas(), RT_INTERVALO)
   const co = porIntervalo(useMonoxido(), MONOXIDO_INTERVALO)
-  const fr = porIntervalo(useFrenosData(), FRENOS_INTERVALO)
+  const frD = useFrenosData()
+  const fr = porIntervalo({ ...frD, equipos: frD.equipos.filter(e => e.linea !== 'amarilla') }, FRENOS_INTERVALO) // línea amarilla no tiene programa de frenos
   const { data: ordenes = [] } = useOrdenes()
   const ot = {
     vencidos: ordenes.filter(o => o.estado === 'abierta').map(o => ({ cod: o.equipo?.codigo ?? '—', det: o.numero })),

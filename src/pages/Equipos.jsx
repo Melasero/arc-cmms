@@ -149,7 +149,7 @@ export function Equipos() {
   const equipos = base.map(e => ({ ...e,
     venc_revision_tecnica: vence(rt[e.id], RT_INTERVALO),
     venc_monoxido: vence(co[e.id], MONOXIDO_INTERVALO),
-    venc_frenos: vence(fr[e.id], FRENOS_INTERVALO),
+    venc_frenos: e.linea === 'amarilla' ? null : vence(fr[e.id], FRENOS_INTERVALO), // línea amarilla no tiene programa de frenos
     prox_engrase: proxEngrase(e, base), // proyectado, informativo
   }))
   const del = useDeleteEquipo()
