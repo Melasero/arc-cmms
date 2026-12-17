@@ -139,6 +139,12 @@ function EquipoCard({ equipo, ultimo }) {
         .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : null
 
+  // Ayuda visual: el día siguiente al vencimiento, aunque ya haya pasado
+  const fechaDeberiaStr = ultimo
+    ? new Date(new Date(ultimo.fecha).getTime() + (MONOXIDO_INTERVALO + 1) * 86400000)
+        .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : null
+
   const diasRestantes = dias !== null ? Math.round(MONOXIDO_INTERVALO - dias) : null
   const inop = equipo.estado !== 'operativo'
 
@@ -183,6 +189,13 @@ function EquipoCard({ equipo, ultimo }) {
               <AlertTriangle size={11} /> {Math.abs(diasRestantes)}d vencido
             </span>
           )}
+        </div>
+
+        {/* Debería realizarse el */}
+        <div className="w-32 shrink-0">
+          {fechaDeberiaStr
+            ? <p className="text-sm font-semibold text-slate-800 tabular-nums">{fechaDeberiaStr}</p>
+            : <p className="text-xs text-slate-500">—</p>}
         </div>
 
         {/* Resultado */}
@@ -294,6 +307,7 @@ export default function Monoxido() {
           <span className="w-28">Último control</span>
           <span className="w-28">Vence</span>
           <span className="flex-1">Estado</span>
+          <span className="w-32">Debería realizarse el</span>
           <span className="w-24 text-center">Resultado</span>
           <span className="shrink-0 w-32 text-right">Acciones</span>
         </div>
