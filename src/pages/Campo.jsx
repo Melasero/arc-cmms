@@ -38,7 +38,7 @@ const MODOS = {
   ficha:     { label: 'Ficha del equipo', icon: Truck, color: 'bg-slate-800', oculto: true },
 }
 // Link de Operaciones: solo ver + ingresar observaciones
-const OPS = ['equipos', 'galeria', 'obs_ops', 'co', 'rt', 'frenos']
+const OPS = ['equipos', 'obs_ops', 'co', 'rt', 'frenos'] // 'galeria' quitado por ahora
 const TURNOS = [
   { v: 'Día',   l: '☀️ Día',   on: 'border-amber-500 bg-amber-50 text-amber-800' },
   { v: 'Noche', l: '🌙 Noche', on: 'border-indigo-600 bg-indigo-50 text-indigo-800' },
@@ -383,7 +383,7 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
     const por = esOps ? [quien.trim(), turno && `Turno ${turno}`].filter(Boolean).join(' · ') : nombre
     await crear.mutateAsync({ equipoId: e.id, descripcion: desc.trim(), fotos, area: MODOS[modo].area, creadoPor: por })
     setDesc(''); setFotos([])
-    onOk(`${MODOS[modo].label.replace('Ingresar o', 'O')} guardada`)
+    onOk(esOps ? 'Gracias, tu observación la tiene el equipo de mantenimiento ARC.' : `${MODOS[modo].label.replace('Ingresar o', 'O')} guardada`)
   }
 
   // Tabs solo para obs_mec / obs_sol
