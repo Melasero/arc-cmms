@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, Images, LayoutGrid } from 'lucide-react'
 import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
@@ -29,6 +29,8 @@ const MODOS = {
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
+  equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
+  galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
@@ -488,7 +490,7 @@ function DetalleRepuestos({ id }) {
 
 function Repuestos() {
   const { data: backlogs = [], isLoading, error } = useBacklogs()
-  const [filtro, setFiltro] = useState('activos')
+  const [filtro, setFiltro] = useState('todos')
   const [q, setQ] = useState('')
   const [abierto, setAbierto] = useState(null)
   const term = q.trim().toLowerCase()
@@ -688,6 +690,148 @@ function RelevosLista() {
   )
 }
 
+// ── Galería visual de todas las observaciones ────────────────
+function GaleriaObs() {
+  const { data = [], isLoading } = useObservaciones(null)
+  const [dias, setDias] = useState(7)
+  const FILTROS = [{ v: 0, l: 'Hoy' }, { v: 7, l: '7 días' }, { v: 30, l: '30 días' }, { v: null, l: 'Todo' }]
+  const desde = dias === null ? null : dias === 0
+    ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d })()
+    : new Date(Date.now() - dias * 86400000)
+  const lista = desde ? data.filter(o => new Date(o.fecha) >= desde) : data
+  if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando…</p>
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+        {FILTROS.map(f => (
+          <button key={String(f.v)} onClick={() => setDias(f.v)}
+            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition-colors ${dias === f.v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+            {f.l}
+          </button>
+        ))}
+      </div>
+      {!lista.length && <p className="py-10 text-center text-slate-500">Sin observaciones en este período.</p>}
+      <ul className="flex flex-col gap-3">
+        {lista.map(o => {
+          const esMec = o.area === 'mecanica'
+          return (
+            <li key={o.id} className={`overflow-hidden rounded-2xl bg-white shadow-sm border-l-4 ${esMec ? 'border-l-slate-700 border border-slate-200' : 'border-l-amber-500 border border-amber-100'}`}>
+              <div className="px-4 pt-3 pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-3 py-0.5 text-xs font-bold text-white ${esMec ? 'bg-slate-700' : 'bg-amber-500'}`}>
+                    {o.equipo?.codigo ?? '—'}
+                  </span>
+                  <span className={`text-xs font-semibold ${esMec ? 'text-slate-500' : 'text-amber-600'}`}>
+                    {esMec ? 'Mecánica' : 'Soldadura'}
+                  </span>
+                  {o.levantada && (
+                    <span className="ml-auto flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                      <CheckCheck size={11} /> Levantada
+                    </span>
+                  )}
+                </div>
+                {o.descripcion && <p className="mt-2 text-sm leading-snug text-slate-800">{o.descripcion}</p>}
+                <p className="mt-1 text-xs text-slate-400">{fmtF(o.fecha)}{o.creado_por && ` · ${o.creado_por}`}</p>
+              </div>
+              {o.fotos?.length > 0 && (
+                <div className={`grid gap-0.5 ${o.fotos.length === 1 ? 'grid-cols-1' : o.fotos.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                  {o.fotos.map(u => (
+                    <a key={u} href={u} target="_blank" rel="noreferrer">
+                      <img src={u} alt="" loading="lazy" className={`w-full object-cover ${o.fotos.length === 1 ? 'aspect-video' : 'aspect-square'}`} />
+                    </a>
+                  ))}
+                </div>
+              )}
+              {!o.fotos?.length && <div className="pb-1" />}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+// ── Vista de estado de todos los equipos ─────────────────────
+function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
+  const [q, setQ] = useState('')
+  const DOT  = { rojo: 'bg-red-500', ambar: 'bg-amber-400', verde: 'bg-emerald-500', gris: 'bg-slate-300' }
+  const PILL = {
+    rojo:  'bg-red-50 text-red-700 border border-red-200',
+    ambar: 'bg-amber-50 text-amber-700 border border-amber-200',
+    verde: 'bg-emerald-50 text-emerald-700 border border-emerald-100',
+    gris:  'bg-slate-100 text-slate-500',
+  }
+  const stInterval = (ultimos, id, intervalo) => {
+    const u = ultimos[id]
+    if (!u) return { c: 'gris', t: '—' }
+    const est = estadoIntervalo(diasDesde(u.fecha), intervalo)
+    return { c: { vencido: 'rojo', proximo: 'ambar', ok: 'verde' }[est] ?? 'gris', t: fmtF(u.fecha) }
+  }
+  const stPm = (e) => {
+    if (e.horas_uso == null) return { c: 'gris', t: 'Sin h' }
+    const done = e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
+    const { horasRest } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
+    if (horasRest <= 0)   return { c: 'rojo',  t: `+${num(-horasRest)}h` }
+    if (horasRest <= 150) return { c: 'ambar', t: `${num(horasRest)}h` }
+    return { c: 'verde', t: `${num(horasRest)}h` }
+  }
+  const stNeu = (e) => {
+    const r = neu.find(x => x.equipo_id === e.id)
+    const m = r && minRowNeu(r)
+    if (m == null) return { c: 'gris', t: '—' }
+    return { c: { retiro: 'rojo', alerta: 'ambar', ok: 'verde' }[cocadaStatus(m)] ?? 'gris', t: `${m}mm` }
+  }
+  const RANGO = { rojo: 0, ambar: 1, verde: 2, gris: 3 }
+  const score = (e) => {
+    const ss = [
+      stInterval(reg.co.ultimos, e.id, MONOXIDO_INTERVALO),
+      stInterval(reg.rt.ultimos, e.id, RT_INTERVALO),
+      ...(e.linea !== 'amarilla' ? [stInterval(reg.frenos.ultimos, e.id, FRENOS_INTERVALO)] : []),
+      stPm(e), stNeu(e),
+    ]
+    return Math.min(...ss.map(s => RANGO[s.c]))
+  }
+  const term = q.trim().toLowerCase()
+  const lista = equipos
+    .filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term))
+    .sort((a, b) => score(a) - score(b))
+  const BORDE = { 0: 'border-l-red-500', 1: 'border-l-amber-400', 2: 'border-l-emerald-400', 3: 'border-l-slate-200' }
+  const Pill = ({ label, s }) => (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${PILL[s.c]}`}>
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[s.c]}`} />{label} {s.t}
+    </span>
+  )
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="relative">
+        <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input type="search" value={q} onChange={ev => setQ(ev.target.value)} placeholder="Buscar equipo…" className={`${inputCls} pl-11`} />
+      </div>
+      <ul className="flex flex-col gap-2">
+        {lista.map(e => {
+          const sc = score(e)
+          return (
+            <li key={e.id} className={`rounded-xl border border-slate-200 bg-white px-4 py-3 border-l-4 ${BORDE[sc] ?? BORDE[3]}`}>
+              <div className="flex items-baseline gap-2 mb-2">
+                <span className="text-base font-bold text-slate-900">{e.codigo}</span>
+                <span className="text-sm text-slate-500">{e.tipo || e.nombre}</span>
+                {e.horas_uso != null && <span className="ml-auto text-xs tabular-nums text-slate-400">{num(e.horas_uso)} h</span>}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Pill label="CO" s={stInterval(reg.co.ultimos, e.id, MONOXIDO_INTERVALO)} />
+                <Pill label="RT" s={stInterval(reg.rt.ultimos, e.id, RT_INTERVALO)} />
+                {e.linea !== 'amarilla' && <Pill label="Frenos" s={stInterval(reg.frenos.ultimos, e.id, FRENOS_INTERVALO)} />}
+                <Pill label="PM" s={stPm(e)} />
+                <Pill label="Neu" s={stNeu(e)} />
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function HerramientasLista() {
   const { data = [], isLoading } = useHerramientas()
   const resolver = useResolverHerramienta()
@@ -824,6 +968,8 @@ export default function Campo() {
         {modo === 'relevos' && <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>}
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
+        {modo === 'galeria' && <GaleriaObs />}
+        {modo === 'equipos' && <VistaEquipos equipos={equipos} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
           <div className="flex flex-col gap-3">
