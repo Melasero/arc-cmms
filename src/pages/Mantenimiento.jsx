@@ -1,6 +1,8 @@
-﻿import { useState, useRef } from 'react'
-import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package } from 'lucide-react'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
+import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml } from '../components/mantenimiento/formatoCartilla'
+import { cartillaDe } from '../data/cartillasPM'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -236,6 +238,12 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, base
         </div>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          {cartillaDe(equipo, tipo) && (
+            <button onClick={() => abrirHtml(htmlCartilla(equipo, tipo, { pmNum: pmVis(nextNum, base), horometro, fecha }))}
+              className="mr-auto px-4 py-2 text-sm text-sky-700 bg-white border border-sky-300 rounded-lg hover:bg-sky-50 transition-colors cursor-pointer flex items-center gap-2">
+              <ClipboardList size={14} /> Imprimir cartilla {tipo}
+            </button>
+          )}
           <button onClick={onClose}
             className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">
             Cancelar
@@ -615,6 +623,58 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   )
 }
 
+// Repuestos para los PM proyectados entre dos fechas (solo cálculo; no lee ni toca almacén)
+function RepuestosPM({ equipos, hechos, pmCounts, pmBase, hoy, ym }) {
+  const finMes = (m) => { const [y, mm] = m.split('-').map(Number); return `${m}-${String(new Date(y, mm, 0).getDate()).padStart(2, '0')}` }
+  const [desde, setDesde] = useState(ym === hoy.slice(0, 7) ? hoy : ym + '-01')
+  const [hasta, setHasta] = useState(finMes(ym))
+  const pms = []
+  for (let m = desde.slice(0, 7); m <= hasta.slice(0, 7); ) {
+    for (const f of planMes(equipos, hechos, pmCounts, pmBase, m, hoy)) if (f.estado !== 'hecho' && f.fecha >= desde && f.fecha <= hasta) pms.push(f)
+    const [y, mm] = m.split('-').map(Number); const t = new Date(y, mm, 1); m = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`
+  }
+  const { filas, sinCartilla } = sumarRepuestos(pms)
+  const rango = (d, h) => { setDesde(d); setHasta(h) }
+  const sem = (() => { const t = new Date(hoy + 'T12:00:00'); t.setDate(t.getDate() + 6); return t.toLocaleDateString('sv') })()
+  const inp = 'px-2 py-1.5 border border-slate-300 rounded-lg text-sm'
+  return (
+    <div>
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+        <label className="text-xs font-medium text-slate-600">Desde<input type="date" value={desde} onChange={e => e.target.value && setDesde(e.target.value)} className={`block ${inp}`} /></label>
+        <label className="text-xs font-medium text-slate-600">Hasta<input type="date" value={hasta} min={desde} onChange={e => e.target.value && setHasta(e.target.value)} className={`block ${inp}`} /></label>
+        {[['Hoy', hoy, hoy], ['Próximos 7 días', hoy, sem], ['Resto del mes', hoy, finMes(hoy.slice(0, 7))], ['Mes completo', ym + '-01', finMes(ym)]].map(([l, d, h]) => (
+          <button key={l} onClick={() => rango(d, h)} className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${desde === d && hasta === h ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{l}</button>
+        ))}
+        <button onClick={() => abrirHtml(htmlRepuestos(pms, desde, hasta))} disabled={!pms.length}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"><Printer size={14} /> Imprimir solicitud</button>
+      </div>
+      <p className="text-sm text-slate-600 mb-3"><b className="text-slate-900">{pms.length}</b> PM en el rango · <b className="text-slate-900">{filas.length}</b> repuestos/lubricantes
+        {sinCartilla.length > 0 && <span className="text-amber-700"> · Sin cartilla (no sumados): {sinCartilla.join(', ')}</span>}</p>
+      <div className={`${SURFACE} overflow-x-auto mb-4`}>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase"><tr><th className="px-3 py-2">Código</th><th className="px-3 py-2">Descripción</th><th className="px-3 py-2">Und</th><th className="px-3 py-2 text-right">Cantidad</th><th className="px-3 py-2">Para</th></tr></thead>
+          <tbody>
+            {filas.map(r => (
+              <tr key={(r.c || r.d) + r.u} className="border-t border-slate-100">
+                <td className="px-3 py-2 font-mono font-semibold text-slate-900">{r.c || '—'}</td>
+                <td className="px-3 py-2 text-slate-700">{r.d}</td>
+                <td className="px-3 py-2 text-slate-500">{r.u}</td>
+                <td className="px-3 py-2 text-right font-bold text-slate-900">{r.n}</td>
+                <td className="px-3 py-2 text-xs text-slate-500">{r.para.join(', ')}</td>
+              </tr>
+            ))}
+            {!filas.length && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">No hay PM proyectados en ese rango.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {pms.length > 0 && <div className="flex flex-wrap gap-2">{pms.map((p, i) => (
+        <span key={i} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs">
+          <b>{p.equipo.codigo}</b> <PmBadge tipo={p.tipo} /> {p.fecha.split('-').reverse().slice(0, 2).join('/')}{p.estado === 'vencido' && <span className="text-red-600 font-semibold">vencido</span>}
+        </span>))}</div>}
+    </div>
+  )
+}
+
 // Proyectado del mes: el formato imprimible (blanca y amarilla juntas) mostrado en la página
 function PlanMensual({ equipos, hechos, pmCounts, pmBase, busqueda }) {
   const hoy = new Date().toLocaleDateString('sv') // fecha local (Perú), no UTC
@@ -628,8 +688,19 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, busqueda }) {
   const { ultimos: rt } = useRevisionesTecnicas(), { ultimos: co } = useMonoxido(), { ultimos: fr } = useFrenosData()
   const titulo = new Date(ym + '-15T12:00:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
   const ajustar = () => { const d = frame.current?.contentDocument; if (d) frame.current.style.height = d.documentElement.scrollHeight + 'px' }
+  const [vista, setVista] = useState('programa')
+  const tabsVista = (
+    <div role="group" aria-label="Vista del proyectado" className="inline-flex rounded-lg border border-slate-200 overflow-hidden mb-4">
+      {[['programa', 'Programa', CalendarDays], ['repuestos', 'Repuestos a pedir', Package]].map(([v, l, I], i) => (
+        <button key={v} onClick={() => setVista(v)} aria-pressed={vista === v}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold cursor-pointer ${i ? 'border-l border-slate-200' : ''} ${vista === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}><I size={14} /> {l}</button>
+      ))}
+    </div>
+  )
+  if (vista === 'repuestos') return <div>{tabsVista}<RepuestosPM equipos={eqs} hechos={hechos} pmCounts={pmCounts} pmBase={pmBase} hoy={hoy} ym={ym} /></div>
   return (
     <div>
+      {tabsVista}
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white">
           <button onClick={() => mover(-1)} aria-label="Mes anterior" className="p-2 hover:bg-slate-50 cursor-pointer"><ChevronLeft size={16} /></button>
