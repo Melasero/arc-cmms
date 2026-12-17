@@ -23,6 +23,17 @@ export function useRelevos() {
   })
 }
 
+export function useMarcarRelevo() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, realizado }) => {
+      const { error } = await supabase.from('relevos').update({ realizado }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
 export function useCrearRelevo() {
   const qc = useQueryClient()
   return useMutation({

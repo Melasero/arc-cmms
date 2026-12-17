@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus } from 'lucide-react'
-import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
+import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
@@ -38,7 +38,7 @@ const MODOS = {
   ficha:     { label: 'Ficha del equipo', icon: Truck, color: 'bg-slate-800', oculto: true },
 }
 // Link de Operaciones: solo ver + ingresar observaciones
-const OPS = ['equipos', 'obs_ops', 'co', 'rt', 'frenos'] // 'galeria' quitado por ahora
+const OPS = ['equipos', 'relevos', 'obs_ops', 'co', 'rt', 'frenos'] // 'galeria' quitado por ahora
 const TURNOS = [
   { v: 'Día',   l: '☀️ Día',   on: 'border-amber-500 bg-amber-50 text-amber-800' },
   { v: 'Noche', l: '🌙 Noche', on: 'border-indigo-600 bg-indigo-50 text-indigo-800' },
@@ -717,8 +717,9 @@ function Historico({ e }) {
   )
 }
 
-function RelevosLista() {
+function RelevosLista({ soloVer }) {
   const { data = [], isLoading } = useRelevos()
+  const marcar = useMarcarRelevo()
   const hm = (d) => new Date(d).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
   if (isLoading) return null
   const T = {
@@ -738,14 +739,25 @@ function RelevosLista() {
             </h2>
             <ul className="flex flex-col gap-2">
               {rs.map(r => (
-                <li key={r.id} className={`rounded-xl border-l-4 ${T[t].borde} bg-white px-4 py-3 shadow-sm`}>
-                  <p className="font-bold text-slate-900">{r.equipo_codigo || 'General'}</p>
-                  <p className="whitespace-pre-line text-slate-800">{r.nota}</p>
+                <li key={r.id} className={`rounded-xl border-l-4 ${r.realizado ? 'border-emerald-400 bg-emerald-50/60' : `${T[t].borde} bg-white`} px-4 py-3 shadow-sm`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className={`font-bold ${r.realizado ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{r.equipo_codigo || 'General'}</p>
+                    {r.realizado && <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCheck size={13} /> Realizado</span>}
+                  </div>
+                  <p className={`whitespace-pre-line ${r.realizado ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{r.nota}</p>
                   <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`} · se borra a las {hm(r.expira)}</p>
                   {r.fotos?.length > 0 && (
                     <div className="mt-2 grid grid-cols-4 gap-1.5">
                       {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
                     </div>
+                  )}
+                  {!soloVer && (
+                    <button type="button" disabled={marcar.isPending}
+                      onClick={() => marcar.mutate({ id: r.id, realizado: !r.realizado }, { onError: e => alert('No se pudo marcar: ' + e.message) })}
+                      className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-60 ${
+                        r.realizado ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700'}`}>
+                      {r.realizado ? <><AlertTriangle size={13} /> Marcar pendiente</> : <><CheckCheck size={13} /> Marcar realizado</>}
+                    </button>
                   )}
                 </li>
               ))}
@@ -1182,7 +1194,7 @@ export default function Campo({ perfil }) {
         )}
 
         {/* Elegir equipo */}
-        {modo === 'relevos' && <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>}
+        {modo === 'relevos' && (ops ? <RelevosLista soloVer /> : <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>)}
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => ops || o.area !== 'operaciones'} />}
