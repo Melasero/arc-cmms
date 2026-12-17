@@ -94,7 +94,7 @@ export default function Horometros() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Horómetros" subtitle="Carga los horómetros a mano o desde Excel. Se actualiza en Plan de Mantenimiento, Dashboard, Neumáticos y Modo Campo." />
+      <PageHeader title="Horómetros" subtitle="Carga los horómetros a mano o desde Excel. Se actualiza en Plan de Mantenimiento, Dashboard, Neumáticos y Mantenimiento Taller." />
 
       <div className={`${SURFACE} p-4 flex flex-wrap items-end gap-3`}>
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">

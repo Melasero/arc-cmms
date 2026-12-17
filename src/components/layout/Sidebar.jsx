@@ -29,7 +29,7 @@ const GRUPOS = [
     { to: '/revisiones-tecnicas', icon: ShieldCheck, label: 'Revisiones Técnicas' },
   ]],
   ['Sistema', [
-    { to: '/campo', icon: Smartphone, label: 'Modo Campo (celular)' },
+    { to: '/campo', icon: Smartphone, label: 'Mantenimiento Taller (celular)' },
   ]],
 ]
 

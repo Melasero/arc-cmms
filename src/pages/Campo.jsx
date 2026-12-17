@@ -1114,7 +1114,7 @@ export default function Campo({ perfil }) {
   if (modo && !MODOS[modo].sinEquipo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
 
   const M = modo && MODOS[modo]
-  const titulo = equipo ? equipo.codigo : M ? M.label : ops ? 'ARC Operaciones' : 'ARC Campo'
+  const titulo = equipo ? equipo.codigo : M ? M.label : ops ? 'ARC Operaciones' : 'Mantenimiento Taller'
 
   return (
     <div className="min-h-dvh bg-slate-50">
