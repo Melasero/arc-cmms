@@ -6,7 +6,7 @@ import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, 
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, intervaloPM, pmVis, useUpdateHorometro } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
@@ -950,19 +950,26 @@ function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
     verde: 'bg-emerald-50 text-emerald-700 border border-emerald-100',
     gris:  'bg-slate-100 text-slate-500',
   }
+  // Solo visual: fecha en que vence (último + intervalo) y cuánto falta; el color sigue la lógica de siempre
+  const hoy0 = new Date(); hoy0.setHours(12, 0, 0, 0)
+  const faltan = (d) => { const n = Math.round((d - hoy0) / 86400000); return n < 0 ? `vencido hace ${-n} d` : n === 0 ? 'vence hoy' : `faltan ${n} d` }
   const stInterval = (ultimos, id, intervalo) => {
     const u = ultimos[id]
-    if (!u) return { c: 'gris', t: '—' }
+    if (!u) return { c: 'gris', t: 'Sin registro' }
     const est = estadoIntervalo(diasDesde(u.fecha), intervalo)
-    return { c: { vencido: 'rojo', proximo: 'ambar', ok: 'verde' }[est] ?? 'gris', t: fmtF(u.fecha) }
+    const v = new Date(String(u.fecha).length === 10 ? u.fecha + 'T12:00:00' : u.fecha); v.setHours(12, 0, 0, 0); v.setDate(v.getDate() + intervalo)
+    return { c: { vencido: 'rojo', proximo: 'ambar', ok: 'verde' }[est] ?? 'gris', t: `Vence ${fmtF(v.toISOString())}`, f: faltan(v) }
   }
   const stPm = (e) => {
-    if (e.horas_uso == null) return { c: 'gris', t: 'Sin h' }
+    if (e.horas_uso == null) return { c: 'gris', t: 'Sin horómetro' }
     const done = e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
-    const { horasRest } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
-    if (horasRest <= 0)   return { c: 'rojo',  t: `+${num(-horasRest)}h` }
-    if (horasRest <= 150) return { c: 'ambar', t: `${num(horasRest)}h` }
-    return { c: 'verde', t: `${num(horasRest)}h` }
+    const { horasRest, nextNum } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
+    const d = new Date((e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy0.toLocaleDateString('sv')) + 'T12:00:00')
+    d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest) / horasDia(e.linea).prom))
+    const fecha = d < hoy0 ? 'hoy' : fmtF(d.toISOString())
+    const t = `${pmTipo(nextNum, e.linea)} ~${fecha}`
+    if (horasRest <= 0)   return { c: 'rojo',  t, f: `pasado ${num(-horasRest)} h` }
+    return { c: horasRest <= 150 ? 'ambar' : 'verde', t, f: `faltan ${num(horasRest)} h` }
   }
   const stNeu = (e) => {
     const r = neu.find(x => x.equipo_id === e.id)
@@ -985,10 +992,12 @@ function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
     .filter(e => !term || e.codigo?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term))
     .sort((a, b) => score(a) - score(b))
   const BORDE = { 0: 'border-l-red-500', 1: 'border-l-amber-400', 2: 'border-l-emerald-400', 3: 'border-l-slate-200' }
-  const Pill = ({ label, s }) => (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${PILL[s.c]}`}>
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[s.c]}`} />{label} {s.t}
-    </span>
+  const Caja = ({ label, s }) => (
+    <div className={`rounded-lg px-2.5 py-1.5 ${PILL[s.c]}`}>
+      <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide opacity-80"><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[s.c]}`} />{label}</p>
+      <p className="text-sm font-bold tabular-nums leading-tight">{s.t}</p>
+      {s.f && <p className="text-xs tabular-nums">{s.f}</p>}
+    </div>
   )
   return (
     <div className="flex flex-col gap-3">
@@ -1006,12 +1015,12 @@ function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
                 <span className="text-sm text-slate-500">{e.tipo || e.nombre}</span>
                 {e.horas_uso != null && <span className="ml-auto text-xs tabular-nums text-slate-400">{num(e.horas_uso)} h</span>}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Pill label="CO" s={stInterval(reg.co.ultimos, e.id, MONOXIDO_INTERVALO)} />
-                <Pill label="RT" s={stInterval(reg.rt.ultimos, e.id, RT_INTERVALO)} />
-                {e.linea !== 'amarilla' && <Pill label="Frenos" s={stInterval(reg.frenos.ultimos, e.id, FRENOS_INTERVALO)} />}
-                <Pill label="PM" s={stPm(e)} />
-                <Pill label="Neu" s={stNeu(e)} />
+              <div className="grid grid-cols-2 gap-1.5">
+                <Caja label="Preventivo" s={stPm(e)} />
+                <Caja label="Monóxido CO" s={stInterval(reg.co.ultimos, e.id, MONOXIDO_INTERVALO)} />
+                <Caja label="Revisión técnica" s={stInterval(reg.rt.ultimos, e.id, RT_INTERVALO)} />
+                {e.linea !== 'amarilla' && <Caja label="Frenos" s={stInterval(reg.frenos.ultimos, e.id, FRENOS_INTERVALO)} />}
+                <Caja label="Neumáticos" s={stNeu(e)} />
               </div>
             </li>
           )
