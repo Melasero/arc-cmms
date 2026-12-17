@@ -693,14 +693,14 @@ function RelevosLista() {
 }
 
 // ── Galería visual de todas las observaciones ────────────────
-function GaleriaObs() {
+function GaleriaObs({ fuera }) {
   const { data = [], isLoading } = useObservaciones(null)
   const [dias, setDias] = useState(7)
   const FILTROS = [{ v: 0, l: 'Hoy' }, { v: 7, l: '7 días' }, { v: 30, l: '30 días' }, { v: null, l: 'Todo' }]
   const desde = dias === null ? null : dias === 0
     ? (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d })()
     : new Date(Date.now() - dias * 86400000)
-  const lista = desde ? data.filter(o => new Date(o.fecha) >= desde) : data
+  const lista = data.filter(o => !fuera.has(o.equipo_id) && (!desde || new Date(o.fecha) >= desde))
   if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando…</p>
   return (
     <div className="flex flex-col gap-4">
@@ -1029,9 +1029,9 @@ export default function Campo() {
         {modo === 'relevos' && <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>}
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
-        {modo === 'galeria' && <GaleriaObs />}
+        {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} />}
         {modo === 'almacen' && <BuscarAlmacen />}
-        {modo === 'equipos' && <VistaEquipos equipos={equipos} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
+        {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => !inop(e))} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
           <div className="flex flex-col gap-3">
