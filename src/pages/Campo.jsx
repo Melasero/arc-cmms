@@ -10,7 +10,7 @@ import { usePlanPM, calcNextPM, intervaloPM, pmVis, useUpdateHorometro } from '.
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
-  useMonoxido, useRevisionesTecnicas, useFrenosData,
+  useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
   estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
 } from '../hooks/useMonoxidoRT'
 import { SISTEMAS } from '../components/ordenes/OTForm'
@@ -429,7 +429,43 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
   )
 }
 
-// Monóxido / RT / Frenos: solo lectura, mismo estilo que VistaPM. Estado = misma regla que la PC.
+function FormRegistro({ modo, e, nombre, onOk }) {
+  const co = useRegistrarMonoxido(), rt = useRegistrarRT(), fr = useRegistrarFrenosData()
+  const mut = { co, rt, frenos: fr }[modo]
+  const [f, setF] = useState({ fecha: hoy(), resultado: 'aprobado', aprobado: true, nivel_co: '', observaciones: '' })
+  const set = (k) => (v) => setF(s => ({ ...s, [k]: v?.target ? v.target.value : v }))
+  const submit = async (ev) => {
+    ev.preventDefault()
+    const base = { equipoId: e.id, fecha: f.fecha, tecnico: nombre, observaciones: f.observaciones }
+    await mut.mutateAsync(modo === 'co' ? { ...base, aprobado: f.aprobado, nivel_co: f.nivel_co } : { ...base, resultado: f.resultado })
+    onOk(`${MODOS[modo].label} registrado`)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4">
+      <p className="text-base font-bold text-slate-900">Registrar nueva prueba</p>
+      {modo === 'co' ? (
+        <>
+          <Campo_ label="Resultado">
+            <Opciones value={f.aprobado} onChange={set('aprobado')} opciones={[
+              { v: true,  l: 'Aprobado',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
+              { v: false, l: 'Rechazado', on: 'border-red-600 bg-red-50 text-red-700' },
+            ]} />
+          </Campo_>
+          <Campo_ label="Nivel CO (ppm, opcional)">
+            <input inputMode="decimal" type="number" step="0.1" min="0" value={f.nivel_co} onChange={set('nivel_co')} className={inputCls} />
+          </Campo_>
+        </>
+      ) : (
+        <Campo_ label="Resultado"><Opciones value={f.resultado} onChange={set('resultado')} opciones={RESULTADOS} /></Campo_>
+      )}
+      <Campo_ label="Fecha"><input type="date" value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+      <Campo_ label="Observaciones (opcional)"><textarea rows={2} value={f.observaciones} onChange={set('observaciones')} className={`${inputCls} py-3`} /></Campo_>
+      <BotonGuardar busy={mut.isPending} error={mut.error} />
+    </form>
+  )
+}
+
+// Monóxido / RT / Frenos: estado, mismo estilo que VistaPM. Estado = misma regla que la PC.
 function VistaRegistro({ modo, e, u }) {
   const iv = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }[modo]
   if (!u) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene registro de {MODOS[modo].label}.</p>
@@ -1122,7 +1158,7 @@ export default function Campo() {
           : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
-          : <VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />
+          : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} /><FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} /></>
         )}
       </main>
     </div>
