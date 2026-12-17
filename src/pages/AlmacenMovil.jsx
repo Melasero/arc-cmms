@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3 } from 'lucide-react'
+import { ChevronLeft, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search } from 'lucide-react'
 import { BuscarAlmacen } from './Campo'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { ValeSalida } from '../components/almacen/ValeSalida'
@@ -13,6 +13,7 @@ import { useItemsAlmacen } from '../hooks/useRepuestos'
 // Link solo para almacén: lo mismo que la PC, en botones grandes para el celular
 const MODOS = {
   ubicar:     { label: 'Foto y ubicación', icon: ImagePlus, color: 'bg-sky-700' },
+  buscar:     { label: 'Buscar repuesto', icon: Search, color: 'bg-blue-700' },
   ingreso:    { label: 'Ingresar guía', icon: PackagePlus, color: 'bg-emerald-700' },
   salida:     { label: 'Vale de salida', icon: PackageMinus, color: 'bg-orange-600' },
   entregar:   { label: 'Por entregar a backlogs', icon: PackageCheck, color: 'bg-green-700' },
@@ -47,7 +48,7 @@ export default function AlmacenMovil() {
       <main className="mx-auto w-full max-w-md px-4 pb-8 pt-4">
         {error && <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Sin conexión con la base de datos: {error.message}</p>}
 
-        {modo !== 'ubicar' && (
+        {modo !== 'ubicar' && modo !== 'buscar' && (
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(MODOS).map(([k, m]) => (
               <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste')}
@@ -63,6 +64,7 @@ export default function AlmacenMovil() {
         )}
 
         {modo === 'ubicar' && <BuscarAlmacen editar />}
+        {modo === 'buscar' && <BuscarAlmacen />}
       </main>
 
       {/* Las mismas ventanas de la PC */}
