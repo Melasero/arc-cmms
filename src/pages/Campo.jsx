@@ -4,6 +4,7 @@ import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, Che
 import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
+import { useBuscarRepuesto, useImagenesRepuestos } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
@@ -30,6 +31,7 @@ const MODOS = {
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
+  almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
 }
 
@@ -751,6 +753,65 @@ function GaleriaObs() {
   )
 }
 
+// ── Buscador de almacén: código o descripción → ubicación grande ──
+function BuscarAlmacen() {
+  const [q, setQ] = useState('')
+  const { data = [], isFetching, error } = useBuscarRepuesto(q)
+  // primero lo que está en almacén, luego el catálogo
+  const lista = [...data].sort((a, b) => (b.en_almacen ? 1 : 0) - (a.en_almacen ? 1 : 0))
+  const { data: urls = {} } = useImagenesRepuestos(lista.map(r => r.imagen))
+  const [foto, setFoto] = useState(null)
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="relative">
+        <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input type="search" autoFocus value={q} onChange={ev => setQ(ev.target.value)}
+          placeholder="Código o descripción (ej. faro, 22935409)" className={`${inputCls} pl-12 text-lg`} />
+      </div>
+      {q.trim().length < 2 && <p className="py-8 text-center text-slate-500">Escribe al menos 2 letras o números.</p>}
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se pudo buscar: {error.message}</p>}
+      {isFetching && <p className="text-center text-sm text-slate-500">Buscando…</p>}
+      {q.trim().length >= 2 && !isFetching && !lista.length && <p className="py-8 text-center text-slate-500">No se encontró “{q}”.</p>}
+      <ul className="flex flex-col gap-3">
+        {lista.map(r => {
+          const url = urls[r.imagen]
+          const stock = r.stock_gds ?? 0
+          return (
+            <li key={`${r.franquicia}|${r.codigo}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex gap-3 p-3">
+                {url
+                  ? <button type="button" onClick={() => setFoto(url)} aria-label={`Ver foto de ${r.descripcion}`} className="shrink-0">
+                      <img src={url} alt="" loading="lazy" className="h-24 w-24 rounded-xl border border-slate-200 object-cover" />
+                    </button>
+                  : <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                      <Camera size={22} /><span className="mt-1 text-[11px]">Sin foto</span>
+                    </div>}
+                <div className="min-w-0 flex-1">
+                  <p className="break-all font-mono text-base font-bold text-slate-900">{r.codigo}</p>
+                  <p className="line-clamp-2 text-sm text-slate-700">{r.descripcion || '—'}</p>
+                  <p className={`mt-1 text-sm font-bold tabular-nums ${stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                    Stock: {num(stock)}{!r.en_almacen && <span className="ml-2 font-normal text-slate-400">(no está en almacén)</span>}
+                  </p>
+                </div>
+              </div>
+              <div className={`px-4 py-3 text-center ${r.ubicacion ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                <p className="text-[11px] font-semibold uppercase tracking-widest opacity-80">Ubicación</p>
+                <p className={r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}>{r.ubicacion || 'Sin ubicación'}</p>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {foto && (
+        <button type="button" onClick={() => setFoto(null)} aria-label="Cerrar foto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
+          <img src={foto} alt="" className="max-h-full max-w-full rounded-lg object-contain" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 // ── Vista de estado de todos los equipos ─────────────────────
 function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
   const [q, setQ] = useState('')
@@ -969,6 +1030,7 @@ export default function Campo() {
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs />}
+        {modo === 'almacen' && <BuscarAlmacen />}
         {modo === 'equipos' && <VistaEquipos equipos={equipos} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (

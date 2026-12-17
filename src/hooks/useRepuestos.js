@@ -46,7 +46,7 @@ export function useBuscarRepuesto(q) {
     queryFn: async () => {
       const cod = normCodigo(limpio)
       const { data, error } = await supabase.from('repuestos_gds')
-        .select('codigo,codigo_norm,descripcion,stock_gds,precio_usd,franquicia')
+        .select('codigo,codigo_norm,descripcion,stock_gds,precio_usd,franquicia,ubicacion,imagen,en_almacen')
         .or(`codigo_norm.ilike.%${cod}%,descripcion.ilike.%${limpio}%`)
         .order('stock_gds', { ascending: false })
         .limit(20)
