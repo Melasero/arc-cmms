@@ -20,6 +20,7 @@ const MODOS = {
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
   galeria:  { label: 'Observaciones', icon: AlertTriangle, color: 'bg-purple-700', sinEquipo: true, brilla: true },
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
+  almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   obs_mec:   { label: 'Ingresar observación mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
   obs_sol:   { label: 'Ingresar observación soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
@@ -32,7 +33,6 @@ const MODOS = {
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
-  almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
 }
 
