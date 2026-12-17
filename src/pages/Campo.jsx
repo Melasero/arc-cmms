@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, Images, LayoutGrid } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid } from 'lucide-react'
 import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
@@ -17,10 +17,11 @@ import { SISTEMAS } from '../components/ordenes/OTForm'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 
 const MODOS = {
+  equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
+  galeria:  { label: 'Observaciones', icon: AlertTriangle, color: 'bg-purple-700', sinEquipo: true, brilla: true },
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
-  galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
-  obs_mec:   { label: 'Observación Mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
-  obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
+  obs_mec:   { label: 'Ingresar observación mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
+  obs_sol:   { label: 'Ingresar observación soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
   horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
   pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
@@ -31,7 +32,6 @@ const MODOS = {
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
-  equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
   almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
 }
@@ -370,7 +370,7 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
     if (!desc.trim() && !fotos.length) return
     await crear.mutateAsync({ equipoId: e.id, descripcion: desc.trim(), fotos, area: MODOS[modo].area, creadoPor: nombre })
     setDesc(''); setFotos([])
-    onOk(`${MODOS[modo].label} guardada`)
+    onOk(`${MODOS[modo].label.replace('Ingresar o', 'O')} guardada`)
   }
 
   // Tabs solo para obs_mec / obs_sol
@@ -1068,8 +1068,8 @@ export default function Campo() {
             <div className="grid grid-cols-2 gap-3">
               {Object.entries(MODOS).map(([k, m]) => (
                 <button key={k} onClick={() => ir(k)}
-                  style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : undefined}
-                  className={`${m.parpadea ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
+                  style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : m.brilla ? { animation: 'obs-brillo 1.4s ease-in-out infinite' } : undefined}
+                  className={`${m.parpadea || m.brilla ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
                   <m.icon size={34} />
                   <span className="text-center text-base font-bold leading-tight">{m.label}</span>
                 </button>

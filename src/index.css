@@ -52,4 +52,8 @@
   0%, 100% { filter: brightness(1); }
   50% { filter: brightness(1.45); }
 }
+@keyframes obs-brillo {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(250 204 21 / 0); }
+  50% { box-shadow: 0 0 14px 3px rgb(250 204 21 / 0.7); }
+}
 @media (prefers-reduced-motion: reduce) { .relevo-parpadeo { animation: none !important; } }
