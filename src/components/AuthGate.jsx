@@ -4,12 +4,19 @@ import { supabase } from '../lib/supabase'
 
 // Una sola cuenta compartida en Supabase Auth; el usuario solo escribe la contraseña.
 const CUENTA = 'arc@arc.local'
+// Links de celular: entran solos con una cuenta aparte; la contraseña de la PC no viaja en el código.
+// shortcut: esta clave queda visible en el JS público y da el mismo acceso a datos que la PC; si hace falta separar permisos, usar RLS por usuario.
+const MOVIL = 'movil@arc.local'
+const MOVIL_PASS = 'EcCrCZ6T5rIXCNm_'
+const esMovil = () => /\/(campo|almacen-movil|operaciones-movil)\/?$/.test(window.location.pathname)
 
 export function AuthGate({ children }) {
   const [session, setSession] = useState(undefined)
   const [pass, setPass] = useState('')
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
+  const [autoFallo, setAutoFallo] = useState(false)
+  const movil = esMovil()
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -17,8 +24,15 @@ export function AuthGate({ children }) {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  useEffect(() => {
+    if (session !== null || !movil || autoFallo) return
+    supabase.auth.signInWithPassword({ email: MOVIL, password: MOVIL_PASS }).then(({ error }) => error && setAutoFallo(true))
+  }, [session, movil, autoFallo])
+
   if (session === undefined) return null
-  if (session) return children
+  // la cuenta del celular no abre la PC
+  if (session && (movil || session.user?.email !== MOVIL)) return children
+  if (!session && movil && !autoFallo) return null
 
   const entrar = async (ev) => {
     ev.preventDefault()
