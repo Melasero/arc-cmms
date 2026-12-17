@@ -21,7 +21,7 @@ const Posible = () => <span className="ml-1 rounded bg-amber-100 text-amber-800 
 export function Contraste({ onClose, items }) {
   const app = useSolpeds(), ing = useIngresosTodos(), hist = useSolpedHistorico(), ctl = useSolpedControl()
   const guardar = useGuardarSolpedControl()
-  const [edit, setEdit] = useState(null) // { i, cantidad, guia, fecha }
+  const [edit, setEdit] = useState(null) // por ítem: [{ cantidad, guia, fecha }] mientras se edita la SOLPED
   const [q, setQ] = useState('')
   const [filtro, setFiltro] = useState('pend')
   const [sel, setSel] = useState(null)
@@ -42,10 +42,26 @@ export function Contraste({ onClose, items }) {
   // guarda en solped_control conservando lo que ya tenía esa SOLPED
   const fila = (numero) => (ctl.data ?? []).find((c) => String(c.numero) === String(numero)) ?? { numero, cerrada: false, cerrada_at: null, manual: {} }
   const onErr = { onError: (e) => alert(`No se guardó: ${e.message}`) }
+  const hoy = new Date().toLocaleDateString('sv-SE')
+  // lo que falta de cada ítem sin contar lo manual (para proponer la cantidad al poner la guía)
+  const falta = (x) => Math.max(0, x.cantidad - (x.recibido - (Number(x.manual?.cantidad) || 0)))
+  const editar = () => setEdit(detalle.map((x) => ({ cantidad: x.manual?.cantidad ?? '', guia: x.manual?.guia ?? '', fecha: x.manual?.fecha || hoy })))
+  // Escribir la guía (o la fecha) en un ítem la copia a los demás que estén vacíos o tenían la misma
+  const cambiar = (i, campo, v) => setEdit((ed) => ed.map((e, j) => {
+    if (detalle[j].estado === 'anulado') return e
+    const copia = j === i || ((campo === 'guia' || campo === 'fecha') && (e[campo] === '' || e[campo] === ed[i][campo] || (campo === 'fecha' && !e.guia)))
+    if (!copia) return e
+    const n = { ...e, [campo]: v }
+    if (campo === 'guia' && v.trim() && n.cantidad === '') n.cantidad = falta(detalle[j]) || ''
+    return n
+  }))
   const guardarManual = () => {
-    const c = fila(actual.numero), manual = { ...c.manual }
-    if (Number(edit.cantidad) > 0) manual[edit.i] = { cantidad: Number(edit.cantidad), guia: edit.guia.trim().toUpperCase(), fecha: edit.fecha }
-    else delete manual[edit.i] // 0 o vacío = quitar lo registrado a mano
+    const c = fila(actual.numero), manual = {}
+    detalle.forEach((x, i) => {
+      if (x.estado === 'anulado') { if (c.manual?.[i]) manual[i] = c.manual[i]; return }
+      const e = edit[i], cant = Number(e.cantidad) || 0, guia = e.guia.trim().toUpperCase()
+      if (cant > 0 || guia) manual[i] = { cantidad: cant, guia, fecha: e.fecha }
+    })
     guardar.mutate({ ...c, manual }, { ...onErr, onSuccess: () => setEdit(null) })
   }
   const cerrar = (cerrada) => guardar.mutate({ ...fila(actual.numero), cerrada, cerrada_at: cerrada ? new Date().toISOString() : null }, onErr)
@@ -66,7 +82,8 @@ export function Contraste({ onClose, items }) {
             <span className="font-mono font-semibold text-slate-900">SOLPED N° {actual.numero}</span>
             <span className="text-sm text-slate-500">{fmt(actual.fecha)} · {actual.fuente === 'app' ? 'Creada en la app' : 'Histórico Excel'}</span>
             {actual.cerrada && <><Cerrada />{actual.cerradaAt && <span className="text-xs text-slate-500">el {new Date(actual.cerradaAt).toLocaleDateString('es-PE')}</span>}</>}
-            <span className="flex gap-1 ml-auto">{['completo', 'parcial', 'pendiente'].map((e) => <Pill key={e} e={e} n={detalle.filter((x) => x.estado === e).length} />)}</span>
+            {!edit && <Button variant="outline" onClick={editar} disabled={!!ctl.error} className="ml-auto"><Pencil size={14} aria-hidden />Editar guía y recibido</Button>}
+            <span className={`flex gap-1 ${edit ? 'ml-auto' : ''}`}>{['completo', 'parcial', 'pendiente'].map((e) => <Pill key={e} e={e} n={detalle.filter((x) => x.estado === e).length} />)}</span>
           </div>
           <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
             <table className="w-full min-w-[900px] text-sm">
@@ -82,7 +99,14 @@ export function Contraste({ onClose, items }) {
                       <div className="text-[11px] text-slate-500">{x.cod && <span className="font-mono">{x.cod}</span>}{x.cod && x.equipo && ' · '}{x.equipo}</div>
                     </td>
                     <td className="px-2 py-2 tabular-nums whitespace-nowrap">{x.cantidad} {x.um}</td>
-                    <td className="px-2 py-2 text-xs text-slate-700">{x.guias.length ? x.guias.map((g, j) => (
+                    <td className="px-2 py-2 text-xs text-slate-700">{edit && x.estado !== 'anulado' && (
+                      <div className="flex flex-wrap gap-1 mb-1">
+                        <input value={edit[i].guia} onChange={(e) => cambiar(i, 'guia', e.target.value)} placeholder="N° guía" aria-label={`Guía de ${x.descripcion}`}
+                          className="w-28 border border-slate-300 rounded px-2 py-1 font-mono focus:border-violet-500 outline-none" />
+                        <input type="date" value={edit[i].fecha} onChange={(e) => cambiar(i, 'fecha', e.target.value)} aria-label={`Fecha de guía de ${x.descripcion}`}
+                          className="border border-slate-300 rounded px-1 py-1 focus:border-violet-500 outline-none" />
+                      </div>
+                    )}{(edit ? x.guias.filter((g) => g.origen !== 'manual') : x.guias).length ? (edit ? x.guias.filter((g) => g.origen !== 'manual') : x.guias).map((g, j) => (
                       <div key={j} className="flex flex-wrap items-center gap-1 mb-0.5">
                         <span className="font-mono">{g.guia}</span>
                         {g.fecha && <span className="text-slate-500">{fmt(g.fecha)}</span>}
@@ -93,43 +117,31 @@ export function Contraste({ onClose, items }) {
                           : <span className="rounded bg-slate-100 text-slate-500 text-[10px] font-semibold px-1 py-0.5" title="Anotada en el Excel de logística">Excel</span>}
                         {g.posible && <Posible />}
                       </div>
-                    )) : <span className="text-slate-400">—</span>}</td>
-                    <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">{x.recibido}
-                      {x.estado !== 'anulado' && <button type="button" aria-label={`Registrar a mano lo recibido de ${x.descripcion}`} title="Registrar a mano"
-                        onClick={() => setEdit({ i, cantidad: x.manual?.cantidad ?? '', guia: x.manual?.guia ?? '', fecha: x.manual?.fecha ?? new Date().toLocaleDateString('sv-SE') })}
-                        className="ml-2 inline-flex p-1 rounded text-slate-400 hover:text-violet-700 hover:bg-violet-50 cursor-pointer"><Pencil size={13} /></button>}
+                    )) : !edit && <span className="text-slate-400">—</span>}</td>
+                    <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
+                      {edit && x.estado !== 'anulado'
+                        ? <>{x.recibido - (Number(x.manual?.cantidad) || 0) > 0 && <span className="text-slate-500 mr-1">{x.recibido - (Number(x.manual?.cantidad) || 0)} +</span>}
+                          <input type="number" min="0" step="any" value={edit[i].cantidad} onChange={(e) => cambiar(i, 'cantidad', e.target.value)} aria-label={`Cantidad recibida de ${x.descripcion}`}
+                            className="w-20 border border-slate-300 rounded px-2 py-1 text-right focus:border-violet-500 outline-none" /></>
+                        : <>{x.recibido}{x.estado !== 'anulado' && !edit && <button type="button" aria-label={`Editar guía y recibido de ${x.descripcion}`} title="Editar guía y recibido"
+                          onClick={editar} disabled={!!ctl.error}
+                          className="ml-2 inline-flex p-1 rounded text-slate-400 hover:text-violet-700 hover:bg-violet-50 cursor-pointer"><Pencil size={13} /></button>}</>}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums" title={x.stockDe ? `${x.stockDe.codigo_norm} - ${x.stockDe.descripcion}` : 'No está en el almacén'}>
                       <span className={x.stock > 0 ? 'font-semibold text-emerald-700' : 'text-slate-400'}>{x.stock}</span>{x.stockPosible && <Posible />}
                     </td>
                     <td className="px-2 py-2"><Pill e={x.estado} /></td>
                   </tr>
-                  {edit?.i === i && (
-                    <tr className="bg-violet-50/60"><td colSpan={6} className="px-2 py-2">
-                      <div className="flex flex-wrap items-end gap-3 text-xs text-slate-600">
-                        <span className="font-medium text-slate-800 self-center">Registrar a mano:</span>
-                        <label className="flex flex-col gap-1">Cantidad recibida
-                          <input type="number" min="0" step="any" autoFocus value={edit.cantidad} onChange={(e) => setEdit({ ...edit, cantidad: e.target.value })}
-                            className="w-24 border border-slate-300 rounded px-2 py-1 text-sm text-right" /></label>
-                        <label className="flex flex-col gap-1">N° de guía
-                          <input value={edit.guia} onChange={(e) => setEdit({ ...edit, guia: e.target.value })} placeholder="T001-7290"
-                            className="w-32 border border-slate-300 rounded px-2 py-1 text-sm font-mono" /></label>
-                        <label className="flex flex-col gap-1">Fecha
-                          <input type="date" value={edit.fecha} onChange={(e) => setEdit({ ...edit, fecha: e.target.value })}
-                            className="border border-slate-300 rounded px-2 py-1 text-sm" /></label>
-                        <Button onClick={guardarManual} disabled={guardar.isPending}>{guardar.isPending ? 'Guardando…' : 'Guardar'}</Button>
-                        <Button variant="outline" onClick={() => setEdit(null)}>Cancelar</Button>
-                        <span className="text-slate-500 self-center">Se suma a lo que llegó en guías. Cantidad 0 quita el registro manual.</span>
-                      </div>
-                    </td></tr>
-                  )}
                 </Fragment>))}
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-slate-500">Cada guía cargada se asigna una sola vez, a la SOLPED más antigua que la espera. Se cruza por N. parte; si no hay código, por descripción (¿posible?: revísalo). Con el lápiz registras a mano lo recibido (no cambia stock ni guías).</p>
-          <div className="mt-3 flex justify-end">
-            {actual.cerrada
+          <p className="mt-2 text-xs text-slate-500">Cada guía cargada se asigna una sola vez, a la SOLPED más antigua que la espera. Se cruza por N. parte; si no hay código, por descripción (¿posible?: revísalo). Con el lápiz registras a mano la guía y lo recibido: la guía que escribes en un ítem se copia a los demás (no cambia stock ni guías).</p>
+          <div className="mt-3 flex justify-end gap-2">
+            {edit ? <>
+              <Button variant="outline" onClick={() => setEdit(null)}>Cancelar</Button>
+              <Button onClick={guardarManual} disabled={guardar.isPending}>{guardar.isPending ? 'Guardando…' : 'Guardar cambios'}</Button>
+            </> : actual.cerrada
               ? <Button variant="outline" onClick={() => cerrar(false)} disabled={guardar.isPending}>Reabrir SOLPED</Button>
               : <Button onClick={() => cerrar(true)} disabled={guardar.isPending || !!ctl.error}><Lock size={15} aria-hidden />CONFIRMAR PARA CERRAR</Button>}
           </div>
