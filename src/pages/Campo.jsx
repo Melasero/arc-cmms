@@ -18,6 +18,7 @@ import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 
 const MODOS = {
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
+  galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
   obs_mec:   { label: 'Observación Mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
   obs_sol:   { label: 'Observación Soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
@@ -33,7 +34,6 @@ const MODOS = {
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
   almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
-  galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
 }
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
