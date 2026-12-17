@@ -6,7 +6,6 @@ import Dashboard from './pages/Dashboard'
 import { Equipos } from './pages/Equipos'
 import { OrdenesTrabajo } from './pages/OrdenesTrabajo'
 import Mantenimiento from './pages/Mantenimiento'
-import Reportes from './pages/Reportes'
 import Backlogs from './pages/Backlogs'
 import Almacen from './pages/Almacen'
 import Horometros from './pages/Horometros'
@@ -46,7 +45,7 @@ export default function App() {
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
             <Route path="observaciones" element={<Observaciones />} />
             <Route path="operaciones" element={<Operaciones />} />
-            <Route path="reportes" element={<Reportes />} />
+            <Route path="reportes" element={<Navigate to="/" replace />} />
             <Route path="disponibilidad" element={<Navigate to="/" replace />} />
             <Route path="repuestos" element={<Navigate to="/backlogs" replace />} />
           </Route>

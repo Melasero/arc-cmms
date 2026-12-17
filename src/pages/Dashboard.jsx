@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Activity, AlertTriangle, LayoutDashboard, ScanLine, Clock, TrendingUp, Wrench, AlertCircle, OctagonX, ClipboardList, CheckCircle2 } from 'lucide-react'
+import { Activity, AlertTriangle, LayoutDashboard, ScanLine, Clock, TrendingUp, Wrench, AlertCircle, OctagonX, ClipboardList, CheckCircle2, BarChart3 } from 'lucide-react'
 import {
   BarChart, Bar, LineChart, Line, CartesianGrid,
   XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, ReferenceLine,
@@ -11,6 +11,7 @@ import { Card, CardHeader, KpiCard, EmptyState, SURFACE } from '../components/ui
 import { PeriodoSelect } from '../components/ui/PeriodoSelect'
 import { useKpis, mesActual } from '../hooks/useKpis'
 import Disponibilidad, { DmOpsUltimoDia } from './Disponibilidad'
+import Reportes from './Reportes'
 
 export const TT = {
   contentStyle: { background: '#0f172a', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12 },
@@ -88,7 +89,7 @@ export default function Dashboard() {
   const [vista, setVista] = useState('resumen')
   const tabs = (
     <div className="flex flex-wrap gap-2">
-      {[['resumen', 'Resumen', LayoutDashboard], ['disponibilidad', 'Disponibilidad Ops', ScanLine]].map(([v, l, Icon]) => (
+      {[['resumen', 'Resumen', LayoutDashboard], ['disponibilidad', 'Disponibilidad Ops', ScanLine], ['reportes', 'Reportes', BarChart3]].map(([v, l, Icon]) => (
         <button key={v} onClick={() => setVista(v)}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors ${vista === v ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
           <Icon size={15} aria-hidden /> {l}
@@ -97,6 +98,7 @@ export default function Dashboard() {
     </div>
   )
   if (vista === 'resumen') return <Resumen tabs={tabs} />
+  if (vista === 'reportes') return <Reportes tabs={tabs} />
   return (
     <div className={PAGINA}>
       <PageHeader title="Dashboard Ejecutivo" subtitle="Conciliación del reporte diario de Operaciones vs OTs del CMMS" />

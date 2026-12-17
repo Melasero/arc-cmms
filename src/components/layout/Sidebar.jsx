@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
   Activity, Wrench, ClipboardList, CalendarClock,
-  Truck, BarChart3, CircleDot, PackageSearch,
+  Truck, CircleDot, PackageSearch,
   Wind, ShieldCheck, Gauge, Smartphone, LogOut, MessageSquare, Boxes, Timer, Users
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
@@ -11,7 +11,6 @@ const GRUPOS = [
   ['Principal', [
     { to: '/', icon: Activity, label: 'Disponibilidad' },
     { to: '/equipos', icon: Truck, label: 'Equipos' },
-    { to: '/reportes', icon: BarChart3, label: 'Reportes' },
   ]],
   ['Operaciones', [
     { to: '/ordenes', icon: ClipboardList, label: 'Órdenes de Trabajo' },

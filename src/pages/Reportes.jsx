@@ -62,7 +62,7 @@ function PartesTurno() {
   )
 }
 
-export default function Reportes() {
+export default function Reportes({ tabs }) {
   const [mes, setMes] = useState(mesActual())
   const { globales: g, equipos, sistemas, periodo, meses, isLoading } = useKpis(mes)
   const meta = g.dm_meta ?? 88
@@ -80,6 +80,7 @@ export default function Reportes() {
             </Button>
           </div>
         } />
+      {tabs}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
         <KpiCard icon={Gauge} label="DM flota" value={isLoading ? '…' : `${fmt(g.dm_global)} %`} sub={`${g.cumplen_meta ?? 0}/${g.total_equipos ?? 0} equipos cumplen ${meta}%`}
