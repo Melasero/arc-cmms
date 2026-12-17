@@ -489,9 +489,7 @@ function VistaRegistro({ modo, e, u }) {
   const dias = diasDesde(u.fecha)
   const resta = Math.round(iv - dias)
   const est = { vencido: ['VENCIDO', 'bg-red-600'], proximo: ['PRÓXIMO', 'bg-amber-500'], ok: ['AL DÍA', 'bg-emerald-600'] }[estadoIntervalo(dias, iv)]
-  const esRT = modo === 'rt'
-  // CO y Frenos: el día siguiente al vencimiento (ayuda visual); RT: fecha de vencimiento
-  const fecha = new Date(new Date(u.fecha).getTime() + (esRT ? iv : iv + 1) * 86400000)
+  const fecha = new Date(new Date(u.fecha).getTime() + iv * 86400000)
     .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
   const avance = Math.min(100, Math.max(0, (dias / iv) * 100))
   const res = modo === 'co' ? (u.aprobado ? 'aprobado' : 'rechazado') : u.resultado
@@ -505,7 +503,7 @@ function VistaRegistro({ modo, e, u }) {
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{esRT ? 'Fecha de vencimiento' : 'Debería realizarse el'}</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Fecha de vencimiento</p>
         <p className="text-3xl font-bold tabular-nums text-slate-900">{fecha}</p>
         <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={Math.round(avance)} aria-valuemin={0} aria-valuemax={100} aria-label={`Avance del intervalo de ${iv} días`}>
           <div className={`h-full ${est[1]}`} style={{ width: `${avance}%` }} />
@@ -1096,7 +1094,7 @@ export default function Campo({ perfil }) {
     const u = reg[modo].ultimos[e.id]
     const est = estadoIntervalo(diasDesde(u?.fecha), INTERVALOS[modo])
     return {
-      t: u ? `Último ${fmtF(u.fecha)} · ${{ vencido: 'VENCIDO', proximo: 'por vencer', ok: 'al día' }[est]}` : 'Sin registro',
+      t: u ? `Vence ${new Date(new Date(u.fecha).getTime() + INTERVALOS[modo] * 86400000).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${{ vencido: 'VENCIDO', proximo: 'por vencer', ok: 'al día' }[est]}` : 'Sin registro',
       c: { vencido: 'rojo', proximo: 'ambar', ok: 'verde' }[est] ?? 'gris',
     }
   }

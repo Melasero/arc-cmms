@@ -129,9 +129,9 @@ function EquipoCard({ equipo, ultimo }) {
     ? new Date(ultimo.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : null
   const diasRestantes = dias !== null ? Math.round(FRENOS_INTERVALO - dias) : null
-  // Ayuda visual: el día siguiente al vencimiento, aunque ya haya pasado
-  const fechaDeberiaStr = ultimo
-    ? new Date(new Date(ultimo.fecha).getTime() + (FRENOS_INTERVALO + 1) * 86400000)
+  // Fecha de vencimiento (como en RT), aunque ya haya pasado
+  const fechaVenceStr = ultimo
+    ? new Date(new Date(ultimo.fecha).getTime() + FRENOS_INTERVALO * 86400000)
         .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : null
 
@@ -164,8 +164,8 @@ function EquipoCard({ equipo, ultimo }) {
           )}
         </div>
         <div className="w-32 shrink-0">
-          {fechaDeberiaStr
-            ? <p className="text-sm font-semibold text-slate-800 tabular-nums">{fechaDeberiaStr}</p>
+          {fechaVenceStr
+            ? <p className="text-sm font-semibold text-slate-800 tabular-nums">{fechaVenceStr}</p>
             : <p className="text-xs text-slate-500">—</p>}
         </div>
         <div className="flex gap-1 shrink-0">
@@ -263,7 +263,7 @@ export default function Frenos() {
           <span className="w-36">Última revisión</span>
           <span className="w-28">Resultado</span>
           <span className="flex-1">Estado</span>
-          <span className="w-32">Debería realizarse el</span>
+          <span className="w-32">Fecha de vencimiento</span>
           <span className="shrink-0 w-32 text-right">Acciones</span>
         </div>
 
