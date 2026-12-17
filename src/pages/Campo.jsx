@@ -4,7 +4,7 @@ import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, Che
 import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
-import { useBuscarRepuesto, useImagenesRepuestos } from '../hooks/useRepuestos'
+import { useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
@@ -773,34 +773,7 @@ function BuscarAlmacen() {
       {isFetching && <p className="text-center text-sm text-slate-500">Buscando…</p>}
       {q.trim().length >= 2 && !isFetching && !lista.length && <p className="py-8 text-center text-slate-500">No se encontró “{q}”.</p>}
       <ul className="flex flex-col gap-3">
-        {lista.map(r => {
-          const url = urls[r.imagen]
-          const stock = r.stock_gds ?? 0
-          return (
-            <li key={`${r.franquicia}|${r.codigo}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="flex gap-3 p-3">
-                {url
-                  ? <button type="button" onClick={() => setFoto(url)} aria-label={`Ver foto de ${r.descripcion}`} className="shrink-0">
-                      <img src={url} alt="" loading="lazy" className="h-24 w-24 rounded-xl border border-slate-200 object-cover" />
-                    </button>
-                  : <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-100 text-slate-400">
-                      <Camera size={22} /><span className="mt-1 text-[11px]">Sin foto</span>
-                    </div>}
-                <div className="min-w-0 flex-1">
-                  <p className="break-all font-mono text-base font-bold text-slate-900">{r.codigo}</p>
-                  <p className="line-clamp-2 text-sm text-slate-700">{r.descripcion || '—'}</p>
-                  <p className={`mt-1 text-sm font-bold tabular-nums ${stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                    Stock: {num(stock)}{!r.en_almacen && <span className="ml-2 font-normal text-slate-400">(no está en almacén)</span>}
-                  </p>
-                </div>
-              </div>
-              <div className={`px-4 py-3 text-center ${r.ubicacion ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                <p className="text-[11px] font-semibold uppercase tracking-widest opacity-80">Ubicación</p>
-                <p className={r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}>{r.ubicacion || 'Sin ubicación'}</p>
-              </div>
-            </li>
-          )
-        })}
+        {lista.map(r => <TarjetaRepuesto key={`${r.franquicia}|${r.codigo}`} r={r} url={urls[r.imagen]} onVer={setFoto} />)}
       </ul>
       {foto && (
         <button type="button" onClick={() => setFoto(null)} aria-label="Cerrar foto"
@@ -809,6 +782,72 @@ function BuscarAlmacen() {
         </button>
       )}
     </div>
+  )
+}
+
+// Tarjeta del buscador: foto y ubicación se guardan directo en el almacén (repuestos_gds)
+function TarjetaRepuesto({ r, url, onVer }) {
+  const subir = useSubirImagenCritico(), guardar = useGuardarUbicaciones()
+  const [editUb, setEditUb] = useState(false)
+  const [ub, setUb] = useState('')
+  const [err, setErr] = useState('')
+  const stock = r.stock_gds ?? 0
+  const alFoto = async (files) => {
+    const file = files?.[0]
+    if (!file) return
+    setErr('')
+    try { await subir.mutateAsync({ part_number: r.codigo_norm, gds: { franquicia: r.franquicia, codigo: r.codigo }, file }) }
+    catch (e) { setErr('No se pudo subir la foto: ' + e.message) }
+  }
+  const guardarUb = () => {
+    const ubicacion = ub.trim().toUpperCase()
+    if (!ubicacion) return
+    setErr('')
+    guardar.mutate([{ codigo_norm: r.codigo_norm, ubicacion }], {
+      onSuccess: () => setEditUb(false),
+      onError: e => setErr('No se pudo guardar la ubicación: ' + e.message),
+    })
+  }
+  return (
+    <li className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex gap-3 p-3">
+        {url
+          ? <button type="button" onClick={() => onVer(url)} aria-label={`Ver foto de ${r.descripcion}`} className="shrink-0">
+              <img src={url} alt="" loading="lazy" className="h-24 w-24 rounded-xl border border-slate-200 object-cover" />
+            </button>
+          : <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+              <Camera size={22} /><span className="mt-1 text-[11px]">Sin foto</span>
+            </div>}
+        <div className="min-w-0 flex-1">
+          <p className="break-all font-mono text-base font-bold text-slate-900">{r.codigo}</p>
+          <p className="line-clamp-2 text-sm text-slate-700">{r.descripcion || '—'}</p>
+          <p className={`mt-1 text-sm font-bold tabular-nums ${stock > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+            Stock: {num(stock)}{!r.en_almacen && <span className="ml-2 font-normal text-slate-400">(no está en almacén)</span>}
+          </p>
+        </div>
+      </div>
+      <div className="px-3 pb-3">
+        <p className="mb-1 text-xs font-semibold text-slate-500">{url ? 'Cambiar foto' : 'Agregar foto'}</p>
+        <Botonesfoto subiendo={subir.isPending} onFiles={alFoto} />
+      </div>
+      {editUb ? (
+        <div className="flex gap-2 bg-slate-100 p-3">
+          <input autoFocus value={ub} onChange={e => setUb(e.target.value)} onKeyDown={e => e.key === 'Enter' && guardarUb()}
+            placeholder="Ej. A-3-2" aria-label={`Ubicación de ${r.codigo}`} className={`${inputCls} flex-1 uppercase`} />
+          <button type="button" onClick={guardarUb} disabled={guardar.isPending || !ub.trim()}
+            className="min-h-12 rounded-xl bg-blue-700 px-4 font-bold text-white disabled:opacity-50">{guardar.isPending ? '…' : 'Guardar'}</button>
+          <button type="button" onClick={() => setEditUb(false)} aria-label="Cancelar" className="min-h-12 rounded-xl px-2 text-slate-500"><X size={22} /></button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => { setUb(r.ubicacion || ''); setEditUb(true) }}
+          className={`relative block w-full px-4 py-3 text-center ${r.ubicacion ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-500'}`}>
+          <Pencil size={18} className="absolute right-4 top-3 opacity-70" />
+          <span className="block text-[11px] font-semibold uppercase tracking-widest opacity-80">Ubicación</span>
+          <span className={`block ${r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}`}>{r.ubicacion || 'Sin ubicación · tocar para escribir'}</span>
+        </button>
+      )}
+      {err && <p className="bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+    </li>
   )
 }
 
