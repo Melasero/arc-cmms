@@ -23,7 +23,7 @@ function FotoThumb({ url }) {
   )
 }
 
-function ObsCard({ obs }) {
+export function ObsCard({ obs }) {
   const levantar = useLevantarObservacion()
   const eliminar = useEliminarObservacion()
   const levantada = !!obs.levantada
@@ -40,15 +40,15 @@ function ObsCard({ obs }) {
             ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-100 rounded-full px-2 py-0.5"><CheckCheck size={12} /> Levantada{obs.levantada_en ? ` ${new Date(obs.levantada_en).toLocaleDateString('es-PE', {day:'2-digit',month:'2-digit',year:'2-digit'})}` : ''}</span>
             : <span className="flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-100 rounded-full px-2 py-0.5"><AlertTriangle size={12} /> Pendiente</span>}
           {obs.area && (
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-200 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>
-              {obs.area === 'soldadura' ? 'SOLDADURA' : 'MECÁNICA'}
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${obs.area === 'soldadura' ? 'bg-amber-200 text-amber-800' : obs.area === 'operaciones' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'}`}>
+              {obs.area === 'soldadura' ? 'SOLDADURA' : obs.area === 'operaciones' ? 'OPERACIONES' : 'MECÁNICA'}
             </span>
           )}
         </div>
         <span className="text-xs text-slate-500 tabular-nums">{fecha}{obs.creado_por ? ` · ${obs.creado_por}` : ''}</span>
       </div>
       {obs.descripcion && (
-        <p className={`text-sm leading-relaxed whitespace-pre-wrap ${levantada ? 'text-slate-500' : 'text-slate-700'}`}>{obs.descripcion}</p>
+        <p className={`text-sm leading-relaxed whitespace-pre-wrap ${levantada ? 'text-slate-500 line-through' : 'text-slate-700'}`}>{obs.descripcion}</p>
       )}
       {fotos.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -148,7 +148,8 @@ function NuevaObsForm({ equipoId, onDone }) {
 }
 
 function EquipoPanel({ equipo, onBack }) {
-  const { data: obs = [], isLoading } = useObservaciones(equipo.id)
+  const { data: obsAll = [], isLoading } = useObservaciones(equipo.id)
+  const obs = obsAll.filter(o => o.area !== 'operaciones')
   const [showForm, setShowForm] = useState(false)
 
   return (
@@ -248,7 +249,8 @@ function EquipoCard({ e, pend, onClick }) {
 
 export default function Observaciones({ embebido = false }) {
   const { data: equipos = [], isLoading } = useEquipos()
-  const { data: todas = [] } = useObservaciones(null)
+  const { data: todasAll = [] } = useObservaciones(null)
+  const todas = todasAll.filter(o => o.area !== 'operaciones')
   const [selected, setSelected] = useState(null)
   const [search, setSearch] = useState('')
   const [soloObs, setSoloObs] = useState(false)

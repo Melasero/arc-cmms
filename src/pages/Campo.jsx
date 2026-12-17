@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus } from 'lucide-react'
 import { useRelevos, useCrearRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
@@ -33,7 +33,15 @@ const MODOS = {
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true, oculto: true }, // oculto por ahora
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
+  obs_ops:   { label: 'Ingresar observaciones', icon: MessageSquarePlus, color: 'bg-amber-600', area: 'operaciones', soloOps: true },
+  ficha:     { label: 'Ficha del equipo', icon: Truck, color: 'bg-slate-800', oculto: true },
 }
+// Link de Operaciones: solo ver + ingresar observaciones
+const OPS = ['equipos', 'galeria', 'obs_ops', 'co', 'rt', 'frenos']
+const TURNOS = [
+  { v: 'Día',   l: '☀️ Día',   on: 'border-amber-500 bg-amber-50 text-amber-800' },
+  { v: 'Noche', l: '🌙 Noche', on: 'border-indigo-600 bg-indigo-50 text-indigo-800' },
+]
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD en hora local
 const horaAhora = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) // HH:MM
@@ -249,7 +257,7 @@ function Botonesfoto({ subiendo, onFiles }) {
 }
 
 // Historial de observaciones del equipo con check de levantamiento y editar
-function HistorialObs({ e, area }) {
+function HistorialObs({ e, area, soloVer = false }) {
   const { data = [], isLoading } = useObservaciones(e.id)
   const actualizar = useActualizarObservacion()
   const levantar = useLevantarObservacion()
@@ -292,7 +300,7 @@ function HistorialObs({ e, area }) {
                 </div>
               </form>
             ) : (
-              <p className={`whitespace-pre-line text-sm ${levantada ? 'text-slate-500 line-through-none' : 'text-slate-800'}`}>{o.descripcion}</p>
+              <p className={`whitespace-pre-line text-sm ${levantada ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{o.descripcion}</p>
             )}
             {o.fotos?.length > 0 && (
               <div className="mt-2 grid grid-cols-3 gap-1.5">
@@ -300,7 +308,7 @@ function HistorialObs({ e, area }) {
               </div>
             )}
             {/* Acciones */}
-            {editId !== o.id && (
+            {editId !== o.id && !soloVer && (
               <div className="mt-2 flex gap-2">
                 <button type="button" disabled={levantar.isPending}
                   onClick={() => levantar.mutate({ id: o.id, levantada: !levantada })}
@@ -334,6 +342,9 @@ function HistorialObs({ e, area }) {
 function FormObs({ modo, e, equipos, nombre, onOk }) {
   const esHerr = modo === 'herramientas', esRel = modo === 'relevos'
   const esObs = !esHerr && !esRel
+  const esOps = MODOS[modo]?.area === 'operaciones'
+  const [quien, setQuien] = useState(nombre)
+  const [turno, setTurno] = useState('')
   const crearObs = useCrearObservacion(), crearHerr = useCrearHerramienta(), crearRel = useCrearRelevo()
   const crear = esRel ? crearRel : esHerr ? crearHerr : crearObs
   const [tab, setTab] = useState('nueva') // 'nueva' | 'historial'
@@ -367,7 +378,9 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
       return onOk('Herramienta reportada')
     }
     if (!desc.trim() && !fotos.length) return
-    await crear.mutateAsync({ equipoId: e.id, descripcion: desc.trim(), fotos, area: MODOS[modo].area, creadoPor: nombre })
+    if (esOps) guardarNombre(quien)
+    const por = esOps ? [quien.trim(), turno && `Turno ${turno}`].filter(Boolean).join(' · ') : nombre
+    await crear.mutateAsync({ equipoId: e.id, descripcion: desc.trim(), fotos, area: MODOS[modo].area, creadoPor: por })
     setDesc(''); setFotos([])
     onOk(`${MODOS[modo].label.replace('Ingresar o', 'O')} guardada`)
   }
@@ -402,6 +415,10 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
               <input required value={herr} onChange={ev => setHerr(ev.target.value)} className={inputCls} placeholder="Ej. Esmeril 4½″, llave de impacto" />
             </Campo_>
           )}
+          {esOps && <>
+            <Campo_ label="Tu nombre (opcional)"><input value={quien} onChange={ev => setQuien(ev.target.value)} className={inputCls} placeholder="Ej. Juan Pérez" /></Campo_>
+            <Campo_ label="Turno (opcional)"><Opciones value={turno} onChange={v => setTurno(t => t === v ? '' : v)} opciones={TURNOS} /></Campo_>
+          </>}
           <Botonesfoto subiendo={subiendo} onFiles={agregar} />
           {errFoto && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se subió la foto: {errFoto}</p>}
           {fotos.length > 0 && (
@@ -423,7 +440,7 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
       )}
 
       {conTabs && tab === 'historial' && e && (
-        <HistorialObs e={e} area={MODOS[modo].area} />
+        <HistorialObs e={e} area={MODOS[modo].area} soloVer={esOps} />
       )}
     </div>
   )
@@ -741,6 +758,27 @@ function RelevosLista() {
   )
 }
 
+// ── Todo sobre un equipo, solo lectura ───────────────────────
+function FichaEquipo({ e, reg, neu, pmDone, base }) {
+  const r = neu.find(x => x.equipo_id === e.id)
+  const m = r && minRowNeu(r)
+  const Sec = ({ t, children }) => <section className="flex flex-col gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-slate-600">{t}</h2>{children}</section>
+  return (
+    <div className="flex flex-col gap-6">
+      <Sec t="Preventivo (PM)"><VistaPM e={e} pmDone={pmDone} base={base} /></Sec>
+      <Sec t="Monóxido CO"><VistaRegistro modo="co" e={e} u={reg.co.ultimos[e.id]} /></Sec>
+      <Sec t="Revisión técnica"><VistaRegistro modo="rt" e={e} u={reg.rt.ultimos[e.id]} /></Sec>
+      {e.linea !== 'amarilla' && <Sec t="Frenos"><VistaRegistro modo="frenos" e={e} u={reg.frenos.ultimos[e.id]} /></Sec>}
+      <Sec t="Neumáticos">
+        <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-lg font-bold text-slate-900">
+          {m == null ? 'Sin medición' : <>Cocada mínima {m} mm <span className="text-sm font-normal text-slate-500">· {fmtF(r.fecha)}</span></>}
+        </p>
+      </Sec>
+      <Sec t="Observaciones"><HistorialObs e={e} soloVer /></Sec>
+    </div>
+  )
+}
+
 // ── Galería visual de todas las observaciones ────────────────
 function GaleriaObs({ fuera }) {
   const { data = [], isLoading } = useObservaciones(null)
@@ -764,16 +802,19 @@ function GaleriaObs({ fuera }) {
       {!lista.length && <p className="py-10 text-center text-slate-500">Sin observaciones en este período.</p>}
       <ul className="flex flex-col gap-3">
         {lista.map(o => {
-          const esMec = o.area === 'mecanica'
+          const A = {
+            mecanica:    ['border-l-slate-700 border border-slate-200', 'bg-slate-700', 'text-slate-500', 'Mecánica'],
+            operaciones: ['border-l-sky-600 border border-sky-100', 'bg-sky-600', 'text-sky-700', 'Operaciones'],
+          }[o.area] ?? ['border-l-amber-500 border border-amber-100', 'bg-amber-500', 'text-amber-600', 'Soldadura']
           return (
-            <li key={o.id} className={`overflow-hidden rounded-2xl bg-white shadow-sm border-l-4 ${esMec ? 'border-l-slate-700 border border-slate-200' : 'border-l-amber-500 border border-amber-100'}`}>
+            <li key={o.id} className={`overflow-hidden rounded-2xl bg-white shadow-sm border-l-4 ${A[0]}`}>
               <div className="px-4 pt-3 pb-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className={`rounded-full px-3 py-0.5 text-xs font-bold text-white ${esMec ? 'bg-slate-700' : 'bg-amber-500'}`}>
+                  <span className={`rounded-full px-3 py-0.5 text-xs font-bold text-white ${A[1]}`}>
                     {o.equipo?.codigo ?? '—'}
                   </span>
-                  <span className={`text-xs font-semibold ${esMec ? 'text-slate-500' : 'text-amber-600'}`}>
-                    {esMec ? 'Mecánica' : 'Soldadura'}
+                  <span className={`text-xs font-semibold ${A[2]}`}>
+                    {A[3]}
                   </span>
                   {o.levantada && (
                     <span className="ml-auto flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">
@@ -781,7 +822,7 @@ function GaleriaObs({ fuera }) {
                     </span>
                   )}
                 </div>
-                {o.descripcion && <p className="mt-2 text-sm leading-snug text-slate-800">{o.descripcion}</p>}
+                {o.descripcion && <p className={`mt-2 text-sm leading-snug ${o.levantada ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{o.descripcion}</p>}
                 <p className="mt-1 text-xs text-slate-400">{fmtF(o.fecha)}{o.creado_por && ` · ${o.creado_por}`}</p>
               </div>
               {o.fotos?.length > 0 && (
@@ -1013,9 +1054,11 @@ function HerramientasLista() {
 }
 
 // ── Página ───────────────────────────────────────────────────
-export default function Campo() {
+export default function Campo({ perfil }) {
+  const ops = perfil === 'operaciones'
   const [params, setParams] = useSearchParams()
-  const modo = MODOS[params.get('m')] ? params.get('m') : null
+  const pm_ = params.get('m')
+  const modo = MODOS[pm_] && (ops ? OPS.includes(pm_) || pm_ === 'ficha' : !MODOS[pm_].soloOps) ? pm_ : null
   const equipoId = params.get('e')
   const [q, setQ] = useState('')
   const [ok, setOk] = useState('')
@@ -1049,7 +1092,7 @@ export default function Campo() {
       if (m == null) return { t: 'Sin medición', c: 'gris' }
       return { t: `Mín ${m} mm · ${fmtF(r.fecha)}`, c: { retiro: 'rojo', alerta: 'ambar', ok: 'verde' }[cocadaStatus(m)] ?? 'gris' }
     }
-    if (modo === 'historico' || MODOS[modo].area) return { t: e.nombre || '—', c: 'gris' }
+    if (modo === 'historico' || modo === 'ficha' || MODOS[modo].area) return { t: e.nombre || '—', c: 'gris' }
     const u = reg[modo].ultimos[e.id]
     const est = estadoIntervalo(diasDesde(u?.fecha), INTERVALOS[modo])
     return {
@@ -1071,7 +1114,7 @@ export default function Campo() {
   if (modo && !MODOS[modo].sinEquipo) lista.sort((a, b) => (RANGO[info(a).c] - RANGO[info(b).c]) || (modo === 'pm' ? resta(a) - resta(b) : 0))
 
   const M = modo && MODOS[modo]
-  const titulo = equipo ? equipo.codigo : M ? M.label : 'ARC Campo'
+  const titulo = equipo ? equipo.codigo : M ? M.label : ops ? 'ARC Operaciones' : 'ARC Campo'
 
   return (
     <div className="min-h-dvh bg-slate-50">
@@ -1096,12 +1139,29 @@ export default function Campo() {
         {/* Inicio: secciones */}
         {!modo && (
           <div className="flex flex-col gap-4">
+            {ops ? (
+              <div className="flex flex-col gap-2">
+                <div className="relative">
+                  <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input type="search" value={q} onChange={ev => setQ(ev.target.value)} placeholder="Buscar tu equipo (ej. 027)" aria-label="Buscar equipo" className={`${inputCls} pl-12`} />
+                </div>
+                {term && lista.slice(0, 8).map(e => (
+                  <button key={e.id} onClick={() => { setQ(''); ir('ficha', e.id) }}
+                    className="flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 text-left active:bg-slate-100">
+                    <span className="font-bold text-slate-900">{e.codigo}</span><span className="truncate text-slate-500">{e.tipo || e.nombre}</span>
+                    <ChevronRight size={20} className="ml-auto shrink-0 text-slate-400" />
+                  </button>
+                ))}
+                {term && !lista.length && <p className="py-3 text-center text-slate-500">No hay equipos con “{q}”.</p>}
+              </div>
+            ) : (
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-semibold text-slate-700">Tu nombre (queda en cada registro)</span>
               <input value={nombre} onChange={ev => { setNombre(ev.target.value); guardarNombre(ev.target.value) }} className={inputCls} placeholder="Ej. Juan Pérez" />
             </label>
+            )}
             <div className="grid grid-cols-2 gap-3">
-              {Object.entries(MODOS).filter(([, m]) => !m.oculto).map(([k, m]) => (
+              {Object.entries(MODOS).filter(([k, m]) => ops ? OPS.includes(k) : !m.oculto && !m.soloOps).map(([k, m]) => (
                 <button key={k} onClick={() => ir(k)}
                   style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : m.brilla ? { animation: 'obs-brillo 1.4s ease-in-out infinite' } : undefined}
                   className={`${m.parpadea || m.brilla ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
@@ -1154,11 +1214,12 @@ export default function Campo() {
         {modo && equipo && !M.sinEquipo && (
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
           : modo === 'historico' ? <Historico e={equipo} />
+          : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
           : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
-          : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} /><FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} /></>
+          : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />{!ops && <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />}</>
         )}
       </main>
     </div>

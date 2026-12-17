@@ -17,6 +17,7 @@ import RevisionesTecnicas from './pages/RevisionesTecnicas'
 import Campo from './pages/Campo'
 import AlmacenMovil from './pages/AlmacenMovil'
 import Observaciones from './pages/Observaciones'
+import Operaciones from './pages/Operaciones'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 1000 * 60 * 2, retry: 1 } },
@@ -30,6 +31,7 @@ export default function App() {
         <Routes>
           <Route path="campo" element={<Campo />} />
           <Route path="almacen-movil" element={<AlmacenMovil />} />
+          <Route path="operaciones-movil" element={<Campo perfil="operaciones" />} />
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="equipos" element={<Equipos />} />
@@ -43,6 +45,7 @@ export default function App() {
             <Route path="frenos" element={<Frenos />} />
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
             <Route path="observaciones" element={<Observaciones />} />
+            <Route path="operaciones" element={<Operaciones />} />
             <Route path="reportes" element={<Reportes />} />
             <Route path="disponibilidad" element={<Navigate to="/" replace />} />
             <Route path="repuestos" element={<Navigate to="/backlogs" replace />} />
