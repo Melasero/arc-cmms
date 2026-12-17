@@ -10,7 +10,7 @@ import { usePlanPM, calcNextPM, intervaloPM, pmVis, useUpdateHorometro } from '.
 import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
-  useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
+  useMonoxido, useRevisionesTecnicas, useFrenosData,
   estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
 } from '../hooks/useMonoxidoRT'
 import { SISTEMAS } from '../components/ordenes/OTForm'
@@ -32,6 +32,7 @@ const MODOS = {
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
   almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
+  ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
   galeria:  { label: 'Fotos / Observaciones', icon: Images, color: 'bg-purple-700', sinEquipo: true },
 }
 
@@ -429,38 +430,51 @@ function FormObs({ modo, e, equipos, nombre, onOk }) {
   )
 }
 
-function FormRegistro({ modo, e, nombre, onOk }) {
-  const co = useRegistrarMonoxido(), rt = useRegistrarRT(), fr = useRegistrarFrenosData()
-  const mut = { co, rt, frenos: fr }[modo]
-  const [f, setF] = useState({ fecha: hoy(), resultado: 'aprobado', aprobado: true, nivel_co: '', observaciones: '' })
-  const set = (k) => (v) => setF(s => ({ ...s, [k]: v?.target ? v.target.value : v }))
-  const submit = async (ev) => {
-    ev.preventDefault()
-    const base = { equipoId: e.id, fecha: f.fecha, tecnico: nombre, observaciones: f.observaciones }
-    await mut.mutateAsync(modo === 'co' ? { ...base, aprobado: f.aprobado, nivel_co: f.nivel_co } : { ...base, resultado: f.resultado })
-    onOk(`${MODOS[modo].label} registrado`)
-  }
+// Monóxido / RT / Frenos: solo lectura, mismo estilo que VistaPM. Estado = misma regla que la PC.
+function VistaRegistro({ modo, e, u }) {
+  const iv = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }[modo]
+  if (!u) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene registro de {MODOS[modo].label}.</p>
+  const dias = diasDesde(u.fecha)
+  const resta = Math.round(iv - dias)
+  const est = { vencido: ['VENCIDO', 'bg-red-600'], proximo: ['PRÓXIMO', 'bg-amber-500'], ok: ['AL DÍA', 'bg-emerald-600'] }[estadoIntervalo(dias, iv)]
+  const esRT = modo === 'rt'
+  // CO y Frenos: el día siguiente al vencimiento (ayuda visual); RT: fecha de vencimiento
+  const fecha = new Date(new Date(u.fecha).getTime() + (esRT ? iv : iv + 1) * 86400000)
+    .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const avance = Math.min(100, Math.max(0, (dias / iv) * 100))
+  const res = modo === 'co' ? (u.aprobado ? 'aprobado' : 'rechazado') : u.resultado
+  const resInfo = RESULTADOS.find(x => x.v === res)
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      {modo === 'co' ? (
-        <>
-          <Campo_ label="Resultado">
-            <Opciones value={f.aprobado} onChange={set('aprobado')} opciones={[
-              { v: true,  l: 'Aprobado',  on: 'border-emerald-600 bg-emerald-50 text-emerald-700' },
-              { v: false, l: 'Rechazado', on: 'border-red-600 bg-red-50 text-red-700' },
-            ]} />
-          </Campo_>
-          <Campo_ label="Nivel CO (ppm, opcional)">
-            <input inputMode="decimal" type="number" step="0.1" min="0" value={f.nivel_co} onChange={set('nivel_co')} className={inputCls} />
-          </Campo_>
-        </>
-      ) : (
-        <Campo_ label="Resultado"><Opciones value={f.resultado} onChange={set('resultado')} opciones={RESULTADOS} /></Campo_>
-      )}
-      <Campo_ label="Fecha"><input type="date" value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
-      <Campo_ label="Observaciones (opcional)"><textarea rows={2} value={f.observaciones} onChange={set('observaciones')} className={`${inputCls} py-3`} /></Campo_>
-      <BotonGuardar busy={mut.isPending} error={mut.error} />
-    </form>
+    <div className="flex flex-col gap-4">
+      <div className={`rounded-2xl ${est[1]} px-5 py-5 text-white shadow-sm`}>
+        <p className="text-sm font-bold tracking-wide text-white/90">{est[0]}</p>
+        <p className="mt-1 text-4xl font-extrabold tabular-nums">{resta < 0 ? `+${-resta}` : resta} {Math.abs(resta) === 1 ? 'día' : 'días'}</p>
+        <p className="text-base font-semibold text-white/90">{resta < 0 ? 'pasado de su vencimiento' : 'faltan para vencer'}</p>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{esRT ? 'Fecha de vencimiento' : 'Debería realizarse el'}</p>
+        <p className="text-3xl font-bold tabular-nums text-slate-900">{fecha}</p>
+        <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={Math.round(avance)} aria-valuemin={0} aria-valuemax={100} aria-label={`Avance del intervalo de ${iv} días`}>
+          <div className={`h-full ${est[1]}`} style={{ width: `${avance}%` }} />
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Intervalo de {iv} días</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <p className="text-xs text-slate-500">Última prueba</p>
+          <p className="text-xl font-bold tabular-nums text-slate-900">{fmtF(u.fecha)}</p>
+          <p className="text-xs text-slate-500">{u.tecnico || '—'}</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <p className="text-xs text-slate-500">Resultado</p>
+          <p className={`text-xl font-bold ${res === 'aprobado' ? 'text-emerald-700' : res === 'rechazado' ? 'text-red-600' : 'text-amber-600'}`}>{resInfo?.l ?? res ?? '—'}</p>
+          {modo === 'co' && u.nivel_co != null && <p className="text-xs text-slate-500">{num(u.nivel_co)} ppm</p>}
+        </div>
+      </div>
+      {u.observaciones && <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">{u.observaciones}</p>}
+    </div>
   )
 }
 
@@ -754,7 +768,7 @@ function GaleriaObs({ fuera }) {
 }
 
 // ── Buscador de almacén: código o descripción → ubicación grande ──
-function BuscarAlmacen() {
+function BuscarAlmacen({ editar = false }) {
   const [q, setQ] = useState('')
   const { data = [], isFetching, error } = useBuscarRepuesto(q)
   // primero lo que está en almacén, luego el catálogo
@@ -773,7 +787,7 @@ function BuscarAlmacen() {
       {isFetching && <p className="text-center text-sm text-slate-500">Buscando…</p>}
       {q.trim().length >= 2 && !isFetching && !lista.length && <p className="py-8 text-center text-slate-500">No se encontró “{q}”.</p>}
       <ul className="flex flex-col gap-3">
-        {lista.map(r => <TarjetaRepuesto key={`${r.franquicia}|${r.codigo}`} r={r} url={urls[r.imagen]} onVer={setFoto} />)}
+        {lista.map(r => <TarjetaRepuesto key={`${r.franquicia}|${r.codigo}`} r={r} url={urls[r.imagen]} onVer={setFoto} editar={editar} />)}
       </ul>
       {foto && (
         <button type="button" onClick={() => setFoto(null)} aria-label="Cerrar foto"
@@ -786,7 +800,7 @@ function BuscarAlmacen() {
 }
 
 // Tarjeta del buscador: foto y ubicación se guardan directo en el almacén (repuestos_gds)
-function TarjetaRepuesto({ r, url, onVer }) {
+function TarjetaRepuesto({ r, url, onVer, editar }) {
   const subir = useSubirImagenCritico(), guardar = useGuardarUbicaciones()
   const [editUb, setEditUb] = useState(false)
   const [ub, setUb] = useState('')
@@ -826,10 +840,10 @@ function TarjetaRepuesto({ r, url, onVer }) {
           </p>
         </div>
       </div>
-      <div className="px-3 pb-3">
+      {editar && <div className="px-3 pb-3">
         <p className="mb-1 text-xs font-semibold text-slate-500">{url ? 'Cambiar foto' : 'Agregar foto'}</p>
         <Botonesfoto subiendo={subir.isPending} onFiles={alFoto} />
-      </div>
+      </div>}
       {editUb ? (
         <div className="flex gap-2 bg-slate-100 p-3">
           <input autoFocus value={ub} onChange={e => setUb(e.target.value)} onKeyDown={e => e.key === 'Enter' && guardarUb()}
@@ -839,11 +853,11 @@ function TarjetaRepuesto({ r, url, onVer }) {
           <button type="button" onClick={() => setEditUb(false)} aria-label="Cancelar" className="min-h-12 rounded-xl px-2 text-slate-500"><X size={22} /></button>
         </div>
       ) : (
-        <button type="button" onClick={() => { setUb(r.ubicacion || ''); setEditUb(true) }}
+        <button type="button" disabled={!editar} onClick={() => { setUb(r.ubicacion || ''); setEditUb(true) }}
           className={`relative block w-full px-4 py-3 text-center ${r.ubicacion ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-500'}`}>
-          <Pencil size={18} className="absolute right-4 top-3 opacity-70" />
+          {editar && <Pencil size={18} className="absolute right-4 top-3 opacity-70" />}
           <span className="block text-[11px] font-semibold uppercase tracking-widest opacity-80">Ubicación</span>
-          <span className={`block ${r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}`}>{r.ubicacion || 'Sin ubicación · tocar para escribir'}</span>
+          <span className={`block ${r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}`}>{r.ubicacion || (editar ? 'Sin ubicación · tocar para escribir' : 'Sin ubicación')}</span>
         </button>
       )}
       {err && <p className="bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
@@ -1070,6 +1084,7 @@ export default function Campo() {
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} />}
         {modo === 'almacen' && <BuscarAlmacen />}
+        {modo === 'ubicar' && <BuscarAlmacen editar />}
         {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => !inop(e))} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
@@ -1109,7 +1124,7 @@ export default function Campo() {
           : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
-          : <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
+          : <VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />
         )}
       </main>
     </div>
