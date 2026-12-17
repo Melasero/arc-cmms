@@ -2,16 +2,60 @@ import { useMemo, useState } from 'react'
 import { Upload, Pencil } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { prepararCarga, guiaCargada, useAplicarCarga } from '../../hooks/useRepuestos'
+import { prepararCarga, guiaCargada, useAplicarCarga, useAlmacen } from '../../hooks/useRepuestos'
 import { Input } from '../ui/Input'
 import { useRepuestosBacklogs } from '../../hooks/useBacklogs'
 import { normCodigo } from '../../lib/repuestos'
+import { codigoCorto, buscarStock } from '../../lib/stockAlmacen'
 
 export const MODOS = {
-  reemplazo: { titulo: 'Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
-  ingreso: { titulo: 'Ingresos', ayuda: 'La cantidad de cada fila se suma al stock actual del repuesto; si el código no existe, se crea.' },
+  reemplazo: { titulo: 'Cargar Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
+  ingreso: { titulo: 'Ingresar guía', ayuda: 'La cantidad de cada fila se suma al stock actual del repuesto. Si un repuesto es nuevo, búscalo por nombre en el stock o crea un código corto.' },
 }
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
+const clave = (f) => `${f.franquicia}|${f.codigo}`
+
+// Código de un repuesto nuevo: buscar por nombre en el stock (→ suma al existente) o crear un código corto
+function CodigoNuevo({ f, almacen, filas, onCambio }) {
+  const [q, setQ] = useState('')
+  const usados = new Set([...almacen, ...filas.filter(x => x !== f)].map(x => x.codigo))
+  const sugerido = codigoCorto(f.descripcion, usados)
+  const res = buscarStock(almacen, q)
+  const otraFila = (k) => filas.some(x => x !== f && !x.excluir && clave(x) === k)
+  const elegir = (r) => {
+    if (otraFila(clave(r))) return alert(`${r.codigo} ya está en otra fila de esta guía`)
+    Object.assign(f, { franquicia: r.franquicia, codigo: r.codigo, codigo_norm: r.codigo_norm, descripcion: r.descripcion,
+      ubicacion: r.ubicacion ?? null, antes: r.stock_gds ?? 0, stock_gds: (r.stock_gds ?? 0) + f.cantidad, editCod: false })
+    onCambio()
+  }
+  const crear = (cod) => {
+    cod = normCodigo(cod).toUpperCase()
+    if (!cod) return
+    const ex = almacen.find(r => r.franquicia === '' && normCodigo(r.codigo).toUpperCase() === cod)
+    if (ex) return elegir(ex) // ya existe: suma a ese
+    if (otraFila(`|${cod}`)) return alert(`${cod} ya está en otra fila de esta guía`)
+    Object.assign(f, { franquicia: '', codigo: cod, codigo_norm: cod, editCod: false })
+    onCambio()
+  }
+  return (
+    <div className="flex flex-col gap-1 min-w-[18rem]">
+      <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && crear(q)}
+        placeholder="Buscar por nombre o escribir código…" aria-label={`Código para ${f.descripcion}`}
+        className="border border-slate-300 rounded px-2 py-1 font-sans text-xs focus:border-emerald-500 outline-none" />
+      {res.map(r => (
+        <button key={clave(r)} type="button" onClick={() => elegir(r)}
+          className="text-left rounded px-2 py-1 bg-slate-50 hover:bg-emerald-50 border border-slate-200 font-sans">
+          <b className="font-mono">{r.codigo}</b> · {r.descripcion} <span className="text-slate-500">({nf(r.stock_gds)})</span>
+        </button>
+      ))}
+      {q.trim() && !res.length && <p className="text-slate-500 font-sans">No está en el stock. Enter crea el código {normCodigo(q).toUpperCase()}.</p>}
+      <button type="button" onClick={() => crear(sugerido)}
+        className="self-start rounded px-2 py-0.5 border border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-sans">
+        Crear código <b className="font-mono">{sugerido}</b>
+      </button>
+    </div>
+  )
+}
 
 export function CargaStock({ modo, onClose }) {
   const [plan, setPlan] = useState(null)
@@ -42,6 +86,8 @@ export function CargaStock({ modo, onClose }) {
       const p = await prepararCarga(file, modo)
       // víveres y similares vienen en la misma guía pero no son stock de almacén: se proponen excluidos
       for (const f of [...p.actualizar, ...p.nuevos]) f.excluir = /rancho|v[ií]veres|alimento/i.test(f.descripcion ?? '')
+      // sin código en la guía: el código queda en blanco hasta buscarlo en el stock o crear uno corto
+      for (const f of p.nuevos) { f.orig = { ...f }; f.editCod = modo === 'ingreso' && f.sinCodigo }
       setPlan(p)
       setRepetida(p.guia ? await guiaCargada(p.guia) : null)
     } catch (err) { setError(err.message) } finally { setCargando(false) }
@@ -50,7 +96,16 @@ export function CargaStock({ modo, onClose }) {
     setPlan(p => ({ ...p, guia }))
     setRepetida(guia.trim() ? await guiaCargada(guia).catch(() => null) : null)
   }
-  const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida)
+  const almacen = useAlmacen().data ?? []
+  const sinCod = plan ? plan.nuevos.filter(f => f.editCod && !f.excluir) : []
+  const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida || sinCod.length > 0)
+  const refrescar = () => setPlan(p => ({ ...p }))
+  const deshacer = (f) => { Object.assign(f, f.orig, { editCod: true, excluir: f.excluir }); if (!('antes' in f.orig)) delete f.antes; refrescar() }
+  const usarSugeridos = () => {
+    const usados = new Set([...almacen, ...plan.actualizar, ...plan.nuevos.filter(f => !f.editCod)].map(x => x.codigo))
+    for (const f of sinCod) { const c = codigoCorto(f.descripcion, usados); usados.add(c); Object.assign(f, { codigo: c, codigo_norm: c, editCod: false }) }
+    refrescar()
+  }
   const confirmar = () => aplicar.mutate({ ...plan, actualizar: plan.actualizar.filter(f => !f.excluir), nuevos: plan.nuevos.filter(f => !f.excluir) }, { onSuccess: siguiente, onError: (err) => setError(err.message) })
   const filas = plan ? [...plan.actualizar, ...plan.nuevos] : []
   // Aviso: repuestos de la guía que esperan backlogs abiertos (cruce por N. parte)
@@ -69,7 +124,7 @@ export function CargaStock({ modo, onClose }) {
   }
 
   return (
-    <Modal open={!!modo} onClose={onClose} title={cfg ? `Cargar ${cfg.titulo}` : ''} size="lg" safeClose>
+    <Modal open={!!modo} onClose={onClose} title={cfg?.titulo ?? ''} size="xl" safeClose>
       <div className="flex flex-col gap-4">
         <p className="text-sm text-slate-600">{cfg?.ayuda}</p>
         <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 rounded-xl p-6 text-sm text-slate-600 cursor-pointer hover:border-emerald-500 hover:text-emerald-700">
@@ -105,7 +160,13 @@ export function CargaStock({ modo, onClose }) {
               {excluidos > 0 && <> · <b className="text-slate-500">{nf(excluidos)}</b> no se suman</>}
               {plan.aCero.length > 0 && <> · <b className="text-red-600">{nf(plan.aCero.length)}</b> pasan a 0</>}
             </p>
-            <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
+            {sinCod.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <span>Faltan <b>{nf(sinCod.length)}</b> códigos nuevos: búscalos por nombre en el stock o crea uno corto.</span>
+                <Button variant="outline" onClick={usarSugeridos}>Usar códigos sugeridos en los vacíos</Button>
+              </div>
+            )}
+            <div className="max-h-[55vh] overflow-y-auto border border-slate-200 rounded-lg">
               <table className="w-full text-xs tabular-nums">
                 <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr>
                   <th className="p-2 w-8"><span className="sr-only">Sumar</span></th>
@@ -117,8 +178,15 @@ export function CargaStock({ modo, onClose }) {
                     <tr key={i} className={`border-t border-slate-100 ${f.excluir ? 'opacity-40 line-through' : ''}`}>
                       <td className="p-2"><input type="checkbox" checked={!f.excluir} aria-label={`Sumar ${f.descripcion}`}
                         onChange={() => { f.excluir = !f.excluir; setPlan(p => ({ ...p })) }} /></td>
-                      <td className="p-2 font-mono">{f.codigo}{!('antes' in f) && <span className="ml-1 text-emerald-600">nuevo</span>}</td>
-                      <td className="p-2 text-slate-600 max-w-[16rem] truncate">{f.descripcion}</td>
+                      <td className="p-2 font-mono align-top">
+                        {f.editCod ? <CodigoNuevo f={f} almacen={almacen} filas={filas} onCambio={refrescar} /> : <>
+                          {f.codigo}
+                          {!('antes' in f) ? <span className="ml-1 text-emerald-600 font-sans">nuevo</span> : f.orig && <span className="ml-1 text-sky-600 font-sans">existente</span>}
+                          {f.orig && <button type="button" onClick={() => { if (f.sinCodigo) deshacer(f); else { f.editCod = true; refrescar() } }}
+                            className="ml-2 text-slate-500 hover:text-emerald-700 underline font-sans">cambiar</button>}
+                        </>}
+                      </td>
+                      <td className="p-2 text-slate-600 max-w-[28rem] align-top" title={f.descripcion}>{f.descripcion}</td>
                       <td className="p-2 text-right">{nf(f.antes ?? 0)}</td>
                       <td className="p-2 text-right whitespace-nowrap">
                         {!f.cilindro ? nf(f.cantidad) : editando === i

@@ -147,7 +147,7 @@ export function planificar(filas, existentes, modo, alias = new Map()) {
       const k = claveCodigo(f)
       const prev = nuevosPorNorm.get(k)
       if (prev) { prev.cantidad += f.cantidad; prev.cilindro ||= f.cilindro; prev.stock_gds = prev.cantidad }
-      else nuevosPorNorm.set(k, { franquicia: '', codigo: f.codigo || k, codigo_norm: k, descripcion: f.descripcion, stock_gds: f.cantidad, ubicacion: f.ubicacion || null, cantidad: f.cantidad, cilindro: f.cilindro })
+      else nuevosPorNorm.set(k, { sinCodigo: !f.codigo, franquicia: '', codigo: f.codigo || k, codigo_norm: k, descripcion: f.descripcion, stock_gds: f.cantidad, ubicacion: f.ubicacion || null, cantidad: f.cantidad, cilindro: f.cilindro })
     }
   }
   const actualizar = [...porFila.values()], nuevos = [...nuevosPorNorm.values()], usados = new Set(porFila.keys())
@@ -155,6 +155,27 @@ export function planificar(filas, existentes, modo, alias = new Map()) {
     ? existentes.filter(e => !usados.has(e) && e.stock_gds !== 0).map(e => ({ ...e, stock_gds: 0, antes: e.stock_gds }))
     : []
   return { actualizar, nuevos, aCero }
+}
+
+// Código corto sugerido para un repuesto sin código: 2 letras de hasta 3 palabras + el primer número
+// "FARO PIRATA" → FAPI · "LUNA RECTANGULAR OSCURA N.13" → LUREOS13. Si choca con `usados`, se agrega -2, -3…
+const RELLENO = new Set(['PARA', 'CON', 'DEL', 'LOS', 'LAS', 'TIPO', 'INCLUYE', 'MEDIANA', 'COMPLETO', 'COMPLETA'])
+export function codigoCorto(descripcion, usados = new Set()) {
+  const t = String(descripcion ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean)
+  const letras = t.filter(w => /^[A-Z]{3,}$/.test(w) && !RELLENO.has(w)).slice(0, 2).map(w => w.slice(0, 2)).join('')
+  const num = (t.find(w => /\d/.test(w)) ?? '').replace(/\D/g, '').slice(0, 3)
+  const base = (letras + num) || 'REP'
+  let c = base
+  for (let i = 2; usados.has(c); i++) c = `${base}-${i}`
+  return c
+}
+
+// Busca en el stock por palabras (todas deben estar en código o descripción): "faro" o "pirata" → FARO PIRATA
+export function buscarStock(lista, texto, max = 6) {
+  const ws = String(texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter(Boolean)
+  if (!ws.length) return []
+  const sin = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  return lista.filter(r => { const h = sin(r.codigo) + ' ' + sin(r.descripcion); return ws.every(w => h.includes(w)) }).slice(0, max)
 }
 
 // N° de guía (T001-7287) y fecha de emisión que traen las guías de remisión electrónicas
