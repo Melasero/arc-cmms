@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useMemo } from 'react'
 import { comprimirImagen } from '../lib/imagen'
 import { fetchAll } from './useKpis'
-import { useSolpeds, useSolpedHistorico, useIngresosTodos, useAlmacen, useSalidas } from './useRepuestos'
+import { useSolpeds, useSolpedHistorico, useIngresosTodos, useAlmacen, useSalidas, useSolpedControl } from './useRepuestos'
 import { asignar, lineasGuia, seguimiento, solpedsApp, solpedsHistoricas, unirSolpeds } from '../lib/contraste'
 
 export function useBacklogs() {
@@ -165,10 +165,10 @@ export function useRepuestosBacklogs() {
 
 // reps: [{ id, codigo, descripcion, equipo, fecha }] memorizado por quien llama → Map id → seguimiento (o null mientras carga)
 export function useSeguimiento(reps) {
-  const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), alm = useAlmacen(), sal = useSalidas()
+  const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), alm = useAlmacen(), sal = useSalidas(), ctl = useSolpedControl()
   const solpeds = useMemo(() => app.data && ing.data && (hist.data || hist.error)
-    ? asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data)) : null,
-  [app.data, hist.data, hist.error, ing.data])
+    ? asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? []) : null,
+  [app.data, hist.data, hist.error, ing.data, ctl.data])
   return useMemo(() => {
     if (!reps || !solpeds || !alm.data || !sal.data) return null
     const stock = new Map()

@@ -54,3 +54,12 @@ console.log('ok')
   assert.equal(s2.get(1).estado, 'entregado')
 }
 console.log('ok seguimiento')
+// registro manual y cierre (solped_control)
+{
+  const r2 = asignar(todas, lineasGuia(ingresos), [{ numero: '365', cerrada: true, manual: { 0: { cantidad: 1, guia: 'T001-9999', fecha: '2026-12-16' } } }])
+  const s365 = r2.find((s) => s.numero === '365')
+  assert.equal(s365.cerrada, true)
+  assert.deepEqual([s365.items[0].estado, s365.items[0].recibido, s365.items[0].guias[0].origen], ['completo', 1, 'manual'])
+  assert.equal(r2.find((s) => s.numero === '364').cerrada, false)
+  console.log('ok manual')
+}

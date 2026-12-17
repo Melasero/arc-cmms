@@ -47,16 +47,27 @@ export function lineasGuia(ingresos) {
 
 // Reparte cada línea de guía UNA sola vez: primero a la SOLPED más antigua que la espera (FIFO),
 // primero por código y luego por descripción. Así una guía nunca atiende dos pedidos con la misma unidad.
-export function asignar(solpeds, lineas) {
+// control: filas de solped_control { numero, cerrada, manual: { "<n° ítem>": { cantidad, guia, fecha } } }
+export function asignar(solpeds, lineas, control = []) {
+  const ctl = new Map(control.map((c) => [String(c.numero), c]))
   const ls = lineas.map((l) => ({ ...l, resto: l.cantidad }))
   const porGuia = new Map()
   for (const l of ls) porGuia.set(l.guia, [...(porGuia.get(l.guia) ?? []), l])
-  const out = solpeds.map((s) => ({
-    ...s, items: s.items.map((it) => ({
-      ...it, cod: codigoDe(it), w: palabras(it.descripcion), recibido: it.recibidoExcel ?? 0, reservado: 0,
-      guias: it.gr ? [{ guia: it.gr, cantidad: it.recibidoExcel ?? 0, origen: 'excel' }] : [],
-    })),
-  }))
+  const out = solpeds.map((s) => {
+    const c = ctl.get(String(s.numero))
+    return {
+      ...s, cerrada: !!c?.cerrada, cerradaAt: c?.cerrada_at, items: s.items.map((it, i) => {
+        // shortcut: lo manual se guarda por posición del ítem; si la SOLPED cambia de orden, revisar
+        const m = c?.manual?.[i]
+        const man = Number(m?.cantidad) || 0
+        return {
+          ...it, cod: codigoDe(it), w: palabras(it.descripcion), recibido: (it.recibidoExcel ?? 0) + man, reservado: 0, manual: m ?? null,
+          guias: [...(it.gr ? [{ guia: it.gr, cantidad: it.recibidoExcel ?? 0, origen: 'excel' }] : []),
+            ...(m ? [{ guia: m.guia || '', fecha: m.fecha || '', cantidad: man, origen: 'manual' }] : [])],
+        }
+      }),
+    }
+  })
   const orden = out.flatMap((s) => s.items.map((it) => ({ s, it })))
     .sort((a, b) => (a.s.fecha ?? '').localeCompare(b.s.fecha ?? '') || (Number(a.s.numero) || 0) - (Number(b.s.numero) || 0))
   const coincide = (it, l, porCod) => (porCod ? it.cod && l.cod === it.cod : parecido(it.w, l.w))

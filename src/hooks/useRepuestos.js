@@ -479,3 +479,22 @@ export function useSolpedHistorico() {
     staleTime: Infinity, retry: false,
   })
 }
+
+// Contraste: recibido registrado a mano y cierre de cada SOLPED (tabla solped_control)
+export function useSolpedControl() {
+  return useQuery({
+    queryKey: ['solped_control'],
+    queryFn: async () => { const { data, error } = await supabase.from('solped_control').select('*'); if (error) throw error; return data },
+    retry: false,
+  })
+}
+export function useGuardarSolpedControl() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (fila) => {
+      const { error } = await supabase.from('solped_control').upsert({ ...fila, updated_at: new Date().toISOString() }, { onConflict: 'numero' })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['solped_control'] }),
+  })
+}
