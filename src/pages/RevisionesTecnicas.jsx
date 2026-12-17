@@ -169,6 +169,10 @@ function EquipoCard({ equipo, ultimo }) {
     ? new Date(ultimo.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : null
   const diasRestantes = dias !== null ? Math.round(RT_INTERVALO - dias) : null
+  const fechaVencStr = ultimo
+    ? new Date(new Date(ultimo.fecha).getTime() + RT_INTERVALO * 86400000)
+        .toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : null
 
   return (
     <>
@@ -201,6 +205,12 @@ function EquipoCard({ equipo, ultimo }) {
               <AlertTriangle size={11} /> Vencido {Math.abs(diasRestantes)} día{Math.abs(diasRestantes) !== 1 ? 's' : ''}
             </span>
           )}
+        </div>
+
+        <div className="w-32 shrink-0">
+          {fechaVencStr
+            ? <p className={`text-sm font-semibold tabular-nums ${estado === 'vencido' ? 'text-red-600' : estado === 'proximo' ? 'text-amber-600' : 'text-slate-800'}`}>{fechaVencStr}</p>
+            : <p className="text-xs text-slate-500">—</p>}
         </div>
 
         <div className="flex gap-1 shrink-0">
@@ -303,6 +313,7 @@ export default function RevisionesTecnicas() {
           <span className="w-36">Última RT</span>
           <span className="w-28">Resultado</span>
           <span className="flex-1">Estado</span>
+          <span className="w-32">Fecha de vencimiento</span>
           <span className="shrink-0 w-32 text-right">Acciones</span>
         </div>
 
