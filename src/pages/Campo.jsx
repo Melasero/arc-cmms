@@ -30,7 +30,7 @@ const MODOS = {
   co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
   rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
   frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
-  repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
+  repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true, oculto: true }, // oculto por ahora
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
   ubicar:   { label: 'Foto y ubicación (almacén)', icon: ImagePlus, color: 'bg-sky-700', sinEquipo: true },
@@ -1066,7 +1066,7 @@ export default function Campo() {
               <input value={nombre} onChange={ev => { setNombre(ev.target.value); guardarNombre(ev.target.value) }} className={inputCls} placeholder="Ej. Juan Pérez" />
             </label>
             <div className="grid grid-cols-2 gap-3">
-              {Object.entries(MODOS).map(([k, m]) => (
+              {Object.entries(MODOS).filter(([, m]) => !m.oculto).map(([k, m]) => (
                 <button key={k} onClick={() => ir(k)}
                   style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : m.brilla ? { animation: 'obs-brillo 1.4s ease-in-out infinite' } : undefined}
                   className={`${m.parpadea || m.brilla ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
