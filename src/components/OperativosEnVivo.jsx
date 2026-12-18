@@ -96,13 +96,24 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   })
   const opciones = ['operativo', 'en_mantenimiento', 'inoperativo'].filter(x => x !== e.estado)
 
-  const abrirEdit = () => { setMotivoEdit(e.motivo_inop || ''); setTecnicoEdit(e.tecnico_inop || ''); setEditando(true); setTimeout(() => inpRef.current?.focus(), 50) }
-  const cancelarEdit = () => setEditando(false)
+  const camEditRef = useRef()
+  const [fotosEdit, setFotosEdit] = useState([])
+  const [subiendoEdit, setSubiendoEdit] = useState(false)
+  const subirFotoEdit = async (files) => {
+    if (!files?.length) return
+    setSubiendoEdit(true)
+    try { const urls = await Promise.all([...files].map(uploadFotoObs)); setFotosEdit(f => [...f, ...urls]) }
+    catch { /* silencioso */ } finally { setSubiendoEdit(false) }
+  }
+  const abrirEdit = () => { setMotivoEdit(e.motivo_inop || ''); setTecnicoEdit(e.tecnico_inop || ''); setFotosEdit([]); setEditando(true); setTimeout(() => inpRef.current?.focus(), 50) }
+  const cancelarEdit = () => { setEditando(false); setFotosEdit([]) }
   const guardarEdit = async () => {
     setGuardando(true)
     await supabase.from('equipos').update({ motivo_inop: motivoEdit.trim() || null, tecnico_inop: tecnicoEdit.trim() || null }).eq('id', e.id)
+    // si tomó fotos, las guarda como relevo adjunto
+    if (fotosEdit.length) crearRelevo.mutate({ equipoCodigo: e.codigo, nota: motivoEdit.trim() || 'Foto adjunta', fotos: fotosEdit })
     qc.invalidateQueries({ queryKey: ['equipos'] })
-    setGuardando(false); setEditando(false)
+    setGuardando(false); setEditando(false); setFotosEdit([])
   }
 
   return (
@@ -137,11 +148,30 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
       )}
       {parado && editando && (
         <div className="mt-1 flex flex-col gap-2 rounded-xl bg-white p-3">
+          <input ref={camEditRef} type="file" accept="image/*" capture="environment" className="hidden"
+            onChange={ev => subirFotoEdit(ev.target.files)} />
           <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
             Descripción / motivo
-            <input ref={inpRef} value={motivoEdit} onChange={ev => setMotivoEdit(ev.target.value)} placeholder="Ej. falla en dirección"
-              className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+            <div className="flex gap-2">
+              <input ref={inpRef} value={motivoEdit} onChange={ev => setMotivoEdit(ev.target.value)} placeholder="Ej. falla en dirección"
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+              <button type="button" disabled={subiendoEdit} onClick={() => camEditRef.current?.click()}
+                className="shrink-0 rounded-lg border border-slate-300 p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+                {subiendoEdit ? <span className="text-xs">…</span> : <Camera size={18} />}
+              </button>
+            </div>
           </label>
+          {fotosEdit.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {fotosEdit.map((u, i) => (
+                <div key={u} className="relative">
+                  <img src={u} alt="" className="h-16 w-16 rounded-lg object-cover border border-slate-200" />
+                  <button type="button" onClick={() => setFotosEdit(f => f.filter((_, j) => j !== i))}
+                    className="absolute -right-1 -top-1 rounded-full bg-red-500 p-0.5 text-white"><X size={10} /></button>
+                </div>
+              ))}
+            </div>
+          )}
           <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
             Técnico responsable
             <input value={tecnicoEdit} onChange={ev => setTecnicoEdit(ev.target.value)} placeholder="Nombre del técnico"
