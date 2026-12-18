@@ -12,6 +12,11 @@ export function pmTipo(n, linea) {
   return c[(n - 1) % c.length]
 }
 
+// Línea amarilla: el tipo lo manda la hora máquina objetivo (múltiplo de 250 h más cercano: 500→PM2, 1000→PM3, 2000→PM4).
+// Línea blanca: sigue el contador de PM hechos.
+export const tipoPM = (num, horas, linea) => linea === 'amarilla' && horas != null
+  ? pmTipo(Math.max(1, Math.round(horas / intervaloPM(linea))), linea) : pmTipo(num, linea)
+
 // Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
 export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 10 }
 
@@ -48,7 +53,7 @@ export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea) {
   }
   const horasRest = nextHoras - horasActual
   const nextNum = pmDone + 1
-  const tipo = pmTipo(nextNum, linea)
+  const tipo = tipoPM(nextNum, nextHoras, linea)
   return { nextHoras, horasRest, nextNum, tipo }
 }
 
@@ -73,7 +78,7 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
       d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * intervaloPM(e.linea)) / horasDia(e.linea).prom))
       const f = d.toISOString().slice(0, 10) < hoy ? hoy : d.toISOString().slice(0, 10)
       if (f > fin) break
-      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: pmTipo(nextNum + k, e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
+      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: tipoPM(nextNum + k, nextHoras + k * intervaloPM(e.linea), e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
         fecha: f, horometro: nextHoras + k * intervaloPM(e.linea), estado: k === 0 && horasRest < 0 ? 'vencido' : 'pendiente' })
     }
   }
@@ -107,7 +112,7 @@ export function usePlanPM() {
         counts[ot.equipo_id] = (counts[ot.equipo_id] ?? 0) + 1
         const n = Number(ot.titulo?.match(/PM#(\d+)/)?.[1])
         if (n && ot.horometro_cierre != null) base[ot.equipo_id] = Math.min(base[ot.equipo_id] ?? n, n)
-        if (n && ot.fecha_cierre) (fechas[ot.equipo_id] ??= {})[n] = String(ot.fecha_cierre).slice(0, 10)
+        if (n) (fechas[ot.equipo_id] ??= {})[n] = { f: ot.fecha_cierre ? String(ot.fecha_cierre).slice(0, 10) : '', t: ot.titulo.match(/PM#\d+\D+(PM\d)/)?.[1] }
       }
       return { counts, base, fechas, lista: data ?? [] }
     },

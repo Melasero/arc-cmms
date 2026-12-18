@@ -156,7 +156,7 @@ function VistaPM({ e, pmDone, base, fechas }) {
         <p className="mt-1 text-xs text-slate-500">Intervalo de {iv} h</p>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Ciclo de preventivos</p>
         <div className="mt-2 flex justify-center">
-          <CicloPM pmDone={pmDone} nextNum={nextNum} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas} />
+          <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas} />
         </div>
       </div>
 
@@ -1107,11 +1107,11 @@ function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
   const stPm = (e) => {
     if (e.horas_uso == null) return { c: 'gris', t: 'Sin horómetro' }
     const done = e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
-    const { horasRest, nextNum } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
+    const { horasRest, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
     const d = new Date((e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy0.toLocaleDateString('sv')) + 'T12:00:00')
     d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest) / horasDia(e.linea).prom))
     const fecha = d < hoy0 ? 'hoy' : fmtF(d.toISOString())
-    const t = `${pmTipo(nextNum, e.linea)} ~${fecha}`
+    const t = `${tipo} ~${fecha}`
     if (horasRest <= 0)   return { c: 'rojo',  t, f: `pasado ${num(-horasRest)} h` }
     return { c: horasRest <= 150 ? 'ambar' : 'verde', t, f: `faltan ${num(horasRest)} h` }
   }

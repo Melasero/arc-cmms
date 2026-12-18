@@ -425,7 +425,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <PmBadge tipo={pmTipo(pmDone, equipo.linea)} />
+              <PmBadge tipo={fechas?.[pmDone]?.t ?? pmTipo(pmDone, equipo.linea)} />
               {equipo.placa && <span className="text-xs font-semibold text-slate-600">{equipo.placa}</span>}
               {lapiz}
             </div>
@@ -442,7 +442,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
