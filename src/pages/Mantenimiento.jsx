@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package } from 'lucide-react'
+import CicloPM from '../components/mantenimiento/CicloPM'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
 import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml, claveStock } from '../components/mantenimiento/formatoCartilla'
 import { useGdsDe } from '../hooks/useRepuestos'
@@ -59,34 +60,6 @@ function HorasStatus({ horasRest, horas, linea }) {
 }
 
 // Stepper: nodos unidos por una línea; el paso actual lleva anillo del color de urgencia
-function CicloPM({ pmDone, nextNum, nivel, base, linea }) {
-  const start = Math.max(1, nextNum - 2)
-  const items = Array.from({ length: 5 }, (_, i) => start + i)
-  const ring = NIVELES[nivel ?? 'ok'].ring
-  return (
-    <div className="relative flex items-center gap-3">
-      <div className="absolute left-6 right-6 top-1/2 h-0.5 -translate-y-1/2 bg-slate-300" aria-hidden />
-      {items.map(n => {
-        const done = n <= pmDone
-        const isNext = n === nextNum
-        const tipo = pmTipo(n, linea)
-        const cls = isNext
-          ? `bg-white text-slate-900 border-slate-400 ring-2 ring-offset-2 ${ring}`
-          : done
-          ? 'bg-slate-200 text-slate-600 border-slate-300'
-          : 'bg-white text-slate-500 border-slate-300'
-        return (
-          <span key={n}
-            title={`PM#${pmVis(n, base)} — ${tipo}${done ? ' ✓' : isNext ? ' ← próximo' : ''}`}
-            className={`relative z-10 inline-flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full border text-[11px] leading-none font-bold ${cls}`}>
-            <span className="text-[10px] font-medium opacity-80">#{pmVis(n, base)}</span>
-            <span>{done ? '✓' : tipo}</span>
-          </span>
-        )
-      })}
-    </div>
-  )
-}
 
 // Celda de horómetro editable inline
 function HorometroCell({ equipo }) {
@@ -421,7 +394,7 @@ function ModalCorregirCiclo({ equipo, pmDone, base, onClose }) {
   )
 }
 
-function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
+function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
   const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
@@ -469,7 +442,7 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} nivel={nivel} base={base} linea={equipo.linea} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
@@ -507,7 +480,7 @@ function EquipoRow({ equipo, pmDone, base, onHistorial, onRegistrar }) {
   )
 }
 
-function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
+function TablaLinea({ equipos, pmCounts, pmBase, pmFechas, linea, filtro, busqueda }) {
   const [modalRegistrar, setModalRegistrar] = useState(null) // { equipo, nextNum, tipo }
   const [modalHistorial, setModalHistorial] = useState(null) // { equipo, pmDone }
 
@@ -575,6 +548,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
                 equipo={e}
                 pmDone={done(e)}
                 base={pmBase[e.id]}
+                fechas={pmFechas[e.id]}
                 onHistorial={(eq, done) => setModalHistorial({ equipo: eq, pmDone: done })}
                 onRegistrar={(eq, nextNum, tipo, nextHoras) => setModalRegistrar({ equipo: eq, nextNum, tipo, nextHoras })}
               />
@@ -749,7 +723,7 @@ export default function Mantenimiento() {
   const [busqueda, setBusqueda] = useState('')
   const [estadoF, setEstadoF] = useState('todos') // 'operativo' | 'inoperativo' | 'todos'
   const [mensual, setMensual] = useState(false)
-  const { equipos: todos, pmCounts, pmBase, pmHechos, isLoading, error } = usePlanPM()
+  const { equipos: todos, pmCounts, pmBase, pmFechas, pmHechos, isLoading, error } = usePlanPM()
   // fuera_servicio siempre oculto; el resto se muestra todos por defecto (En vivo no afecta PM)
   const base = todos.filter(e => e.estado !== 'fuera_servicio')
   const equipos = estadoF === 'todos' ? base : base.filter(e => (e.estado === 'operativo') === (estadoF === 'operativo'))
@@ -827,7 +801,7 @@ export default function Mantenimiento() {
         <PlanMensual equipos={equipos} hechos={pmHechos} pmCounts={pmCounts} pmBase={pmBase} busqueda={busqueda} />
       )}
       {!isLoading && !error && !mensual && (
-        <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} linea={linea} filtro={filtro} busqueda={busqueda} />
+        <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
       )}
     </div>
   )

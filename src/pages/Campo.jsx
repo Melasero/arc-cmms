@@ -18,6 +18,7 @@ import OperativosEnVivo from '../components/OperativosEnVivo'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 import { cartillaDe } from '../data/cartillasPM'
 import { claveStock } from '../components/mantenimiento/formatoCartilla'
+import CicloPM from '../components/mantenimiento/CicloPM'
 
 const MODOS = {
   vivo:     { label: 'OPERATIVOS EN VIVO', icon: Radio, color: 'bg-emerald-600', sinEquipo: true, vivo: true },
@@ -127,7 +128,7 @@ function FormHorometro({ e, onOk }) {
 }
 
 // Solo lectura: el mecánico ve qué PM le toca y cuánto falta. El registro se hace en PC.
-function VistaPM({ e, pmDone, base }) {
+function VistaPM({ e, pmDone, base, fechas }) {
   if (e.horas_uso == null) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene horómetro registrado.</p>
   const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone, e.linea)
   const est = horasRest <= 0 ? ['VENCIDO', 'bg-red-600', 'bg-red-600']
@@ -153,6 +154,10 @@ function VistaPM({ e, pmDone, base }) {
           <div className={`h-full ${est[2]}`} style={{ width: `${avance}%` }} />
         </div>
         <p className="mt-1 text-xs text-slate-500">Intervalo de {iv} h</p>
+        <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Ciclo de preventivos</p>
+        <div className="mt-2 flex justify-center">
+          <CicloPM pmDone={pmDone} nextNum={nextNum} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas} />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -897,13 +902,13 @@ function RelevosLista({ soloVer }) {
 }
 
 // ── Todo sobre un equipo, solo lectura ───────────────────────
-function FichaEquipo({ e, reg, neu, pmDone, base }) {
+function FichaEquipo({ e, reg, neu, pmDone, base, fechas }) {
   const r = neu.find(x => x.equipo_id === e.id)
   const m = r && minRowNeu(r)
   const Sec = ({ t, children }) => <section className="flex flex-col gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-slate-600">{t}</h2>{children}</section>
   return (
     <div className="flex flex-col gap-6">
-      <Sec t="Preventivo (PM)"><VistaPM e={e} pmDone={pmDone} base={base} /></Sec>
+      <Sec t="Preventivo (PM)"><VistaPM e={e} pmDone={pmDone} base={base} fechas={fechas} /></Sec>
       <Sec t="Monóxido CO"><VistaRegistro modo="co" e={e} u={reg.co.ultimos[e.id]} /></Sec>
       <Sec t="Revisión técnica"><VistaRegistro modo="rt" e={e} u={reg.rt.ultimos[e.id]} /></Sec>
       {e.linea !== 'amarilla' && <Sec t="Frenos"><VistaRegistro modo="frenos" e={e} u={reg.frenos.ultimos[e.id]} /></Sec>}
@@ -1211,7 +1216,7 @@ export default function Campo({ perfil }) {
   const [ok, setOk] = useState('')
   const [nombre, setNombre] = useState(leerNombre)
 
-  const { equipos, pmCounts, pmBase, isLoading, error } = usePlanPM()
+  const { equipos, pmCounts, pmBase, pmFechas, isLoading, error } = usePlanPM()
   const reg = { co: useMonoxido(), rt: useRevisionesTecnicas(), frenos: useFrenosData() }
   const { data: neu = [] } = useNeuCocada()
   const INTERVALOS = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }
@@ -1364,9 +1369,9 @@ export default function Campo({ perfil }) {
         {modo && equipo && !M.sinEquipo && (
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
 
-          : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
+          : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
-          : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
+          : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
           : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />{!ops && <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />}</>

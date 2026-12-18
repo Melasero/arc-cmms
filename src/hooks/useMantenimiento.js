@@ -102,13 +102,14 @@ export function usePlanPM() {
         .eq('tipo', 'preventivo')
         .eq('estado', 'cerrada')
       if (error) throw error
-      const counts = {}, base = {}
+      const counts = {}, base = {}, fechas = {}
       for (const ot of data ?? []) {
         counts[ot.equipo_id] = (counts[ot.equipo_id] ?? 0) + 1
         const n = Number(ot.titulo?.match(/PM#(\d+)/)?.[1])
         if (n && ot.horometro_cierre != null) base[ot.equipo_id] = Math.min(base[ot.equipo_id] ?? n, n)
+        if (n && ot.fecha_cierre) (fechas[ot.equipo_id] ??= {})[n] = String(ot.fecha_cierre).slice(0, 10)
       }
-      return { counts, base, lista: data ?? [] }
+      return { counts, base, fechas, lista: data ?? [] }
     },
   })
 
@@ -116,6 +117,7 @@ export function usePlanPM() {
     equipos: equiposQ.data ?? [],
     pmCounts: prevsQ.data?.counts ?? {},
     pmBase: prevsQ.data?.base ?? {},
+    pmFechas: prevsQ.data?.fechas ?? {},
     pmHechos: prevsQ.data?.lista ?? [],
     isLoading: equiposQ.isLoading || prevsQ.isLoading,
     error: equiposQ.error || prevsQ.error,
