@@ -3,12 +3,13 @@ import { NavLink } from 'react-router-dom'
 import {
   Activity, Wrench, ClipboardList, CalendarClock,
   Truck, CircleDot, PackageSearch,
-  Wind, ShieldCheck, Gauge, Smartphone, LogOut, MessageSquare, Boxes, Timer, Users
+  Wind, ShieldCheck, Gauge, Smartphone, LogOut, MessageSquare, Boxes, Timer, Users, Radio
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
 const GRUPOS = [
   ['Principal', [
+    { to: '/en-vivo', icon: Radio, label: 'Operativos en vivo', vivo: true },
     { to: '/', icon: Activity, label: 'Disponibilidad' },
     { to: '/equipos', icon: Truck, label: 'Equipos' },
   ]],
@@ -65,12 +66,13 @@ export function Sidebar({ open, onClose }) {
           <div key={grupo} className="mb-3">
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-widest text-slate-400/90">{grupo}</div>
             <div className="space-y-0.5">
-              {links.map(({ to, icon: Icon, label }) => (
-                <NavLink key={to} to={to} end={to === '/'} className={linkCls}>
+              {links.map(({ to, icon: Icon, label, vivo }) => (
+                <NavLink key={to} to={to} end={to === '/'} className={vivo ? (a) => `${linkCls(a)} !bg-emerald-600 !text-white font-bold hover:!bg-emerald-500` : linkCls}>
                   {({ isActive }) => (
                     <>
-                      <Icon size={16} className={isActive ? 'text-emerald-400' : ''} aria-hidden />
+                      <Icon size={16} className={isActive || vivo ? 'text-emerald-400' : ''} style={vivo ? { color: '#fff' } : undefined} aria-hidden />
                       <span className="flex-1">{label}</span>
+                      {vivo && <span className="h-2 w-2 animate-ping rounded-full bg-white" aria-hidden />}
                     </>
                   )}
                 </NavLink>

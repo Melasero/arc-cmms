@@ -56,4 +56,8 @@
   0%, 100% { box-shadow: 0 0 0 0 rgb(250 204 21 / 0); }
   50% { box-shadow: 0 0 14px 3px rgb(250 204 21 / 0.7); }
 }
+@keyframes vivo-brillo {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(52 211 153 / 0); }
+  50% { box-shadow: 0 0 18px 4px rgb(52 211 153 / 0.8); }
+}
 @media (prefers-reduced-motion: reduce) { .relevo-parpadeo { animation: none !important; } }

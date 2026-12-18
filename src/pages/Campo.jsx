@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus, Radio } from 'lucide-react'
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
@@ -14,9 +14,11 @@ import {
   estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
 } from '../hooks/useMonoxidoRT'
 import { SISTEMAS } from '../components/ordenes/OTForm'
+import OperativosEnVivo from '../components/OperativosEnVivo'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
 
 const MODOS = {
+  vivo:     { label: 'OPERATIVOS EN VIVO', icon: Radio, color: 'bg-emerald-600', sinEquipo: true, vivo: true },
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
   galeria:  { label: 'Observaciones', icon: AlertTriangle, color: 'bg-purple-700', sinEquipo: true, brilla: true },
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
@@ -38,7 +40,7 @@ const MODOS = {
   ficha:     { label: 'Ficha del equipo', icon: Truck, color: 'bg-slate-800', oculto: true },
 }
 // Link de Operaciones: solo ver + ingresar observaciones
-const OPS = ['equipos', 'relevos', 'obs_ops', 'co', 'rt', 'frenos'] // 'galeria' quitado por ahora
+const OPS = ['vivo', 'equipos', 'relevos', 'obs_ops', 'co', 'rt', 'frenos'] // 'galeria' quitado por ahora
 const TURNOS = [
   { v: 'Día',   l: '☀️ Día',   on: 'border-amber-500 bg-amber-50 text-amber-800' },
   { v: 'Noche', l: '🌙 Noche', on: 'border-indigo-600 bg-indigo-50 text-indigo-800' },
@@ -1183,8 +1185,8 @@ export default function Campo({ perfil }) {
             <div className="grid grid-cols-2 gap-3">
               {Object.entries(MODOS).filter(([k, m]) => ops ? OPS.includes(k) : !m.oculto && !m.soloOps).map(([k, m]) => (
                 <button key={k} onClick={() => ir(k)}
-                  style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : m.brilla ? { animation: 'obs-brillo 1.4s ease-in-out infinite' } : undefined}
-                  className={`${m.parpadea || m.brilla ? 'relevo-parpadeo ' : ''}flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
+                  style={m.parpadea ? { animation: 'relevo-brillo 1.4s ease-in-out infinite' } : m.brilla ? { animation: 'obs-brillo 1.4s ease-in-out infinite' } : m.vivo ? { animation: 'vivo-brillo 1.6s ease-in-out infinite' } : undefined}
+                  className={`${m.parpadea || m.brilla || m.vivo ? 'relevo-parpadeo ' : ''}${m.vivo ? 'col-span-2 py-5 ' : 'aspect-[4/3] '}flex flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform`}>
                   <m.icon size={34} />
                   <span className="text-center text-base font-bold leading-tight">{m.label}</span>
                 </button>
@@ -1194,6 +1196,7 @@ export default function Campo({ perfil }) {
         )}
 
         {/* Elegir equipo */}
+        {modo === 'vivo' && <OperativosEnVivo puedeMarcar={!ops} />}
         {modo === 'relevos' && (ops ? <RelevosLista soloVer /> : <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>)}
         {modo === 'repuestos' && <Repuestos />}
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}

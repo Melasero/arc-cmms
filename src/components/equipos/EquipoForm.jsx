@@ -55,7 +55,7 @@ export function EquipoForm({ open, onClose, equipo }) {
       if (payload[k] !== null) payload[k] = Number(payload[k]) || null
     })
     // inoperativo_desde alimenta la DM: se fija al pasar a no-operativo y se limpia al volver
-    if (payload.estado === 'operativo') payload.inoperativo_desde = null
+    if (payload.estado === 'operativo') { payload.inoperativo_desde = null; if ('motivo_inop' in payload) payload.motivo_inop = null }
     else payload.inoperativo_desde = payload.inoperativo_desde ? new Date(payload.inoperativo_desde).toISOString() : new Date().toISOString()
     try {
       if (volviendo) {

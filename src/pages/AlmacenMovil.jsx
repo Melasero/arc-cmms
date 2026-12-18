@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search } from 'lucide-react'
+import { ChevronLeft, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search, Radio } from 'lucide-react'
 import { BuscarAlmacen } from './Campo'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { ValeSalida } from '../components/almacen/ValeSalida'
@@ -9,9 +9,11 @@ import { Solped, HistorialSolped } from '../components/almacen/Solped'
 import { Contraste } from '../components/almacen/Contraste'
 import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBacklog'
 import { useItemsAlmacen } from '../hooks/useRepuestos'
+import OperativosEnVivo from '../components/OperativosEnVivo'
 
 // Link solo para almacén: lo mismo que la PC, en botones grandes para el celular
 const MODOS = {
+  vivo:       { label: 'OPERATIVOS EN VIVO', icon: Radio, color: 'bg-emerald-600', vivo: true },
   ubicar:     { label: 'Foto y ubicación', icon: ImagePlus, color: 'bg-sky-700' },
   buscar:     { label: 'Buscar repuesto', icon: Search, color: 'bg-blue-700' },
   ingreso:    { label: 'Ingresar guía', icon: PackagePlus, color: 'bg-emerald-700' },
@@ -48,11 +50,12 @@ export default function AlmacenMovil() {
       <main className="mx-auto w-full max-w-md px-4 pb-8 pt-4">
         {error && <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Sin conexión con la base de datos: {error.message}</p>}
 
-        {modo !== 'ubicar' && modo !== 'buscar' && (
+        {modo !== 'ubicar' && modo !== 'buscar' && modo !== 'vivo' && (
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(MODOS).map(([k, m]) => (
               <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste')}
-                className={`relative flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform disabled:opacity-50`}>
+                style={m.vivo ? { animation: 'vivo-brillo 1.6s ease-in-out infinite' } : undefined}
+                className={`relative ${m.vivo ? 'relevo-parpadeo col-span-2 py-5' : 'aspect-[4/3]'} flex flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform disabled:opacity-50`}>
                 <m.icon size={34} />
                 <span className="text-center text-base font-bold leading-tight">{m.label}</span>
                 {k === 'entregar' && porEntregar?.length > 0 && (
@@ -63,6 +66,7 @@ export default function AlmacenMovil() {
           </div>
         )}
 
+        {modo === 'vivo' && <OperativosEnVivo />}
         {modo === 'ubicar' && <BuscarAlmacen editar />}
         {modo === 'buscar' && <BuscarAlmacen />}
       </main>
