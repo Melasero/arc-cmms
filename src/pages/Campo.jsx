@@ -23,20 +23,20 @@ import CicloPM from '../components/mantenimiento/CicloPM'
 const MODOS = {
   vivo:     { label: 'OPERATIVOS EN VIVO', icon: Radio, color: 'bg-emerald-600', sinEquipo: true, vivo: true },
   equipos:  { label: 'Estado equipos', icon: LayoutGrid, color: 'bg-cyan-700', sinEquipo: true },
+  ot:        { label: 'Ingresar trabajo', icon: ClipboardList, color: 'bg-indigo-600' },
   galeria:  { label: 'Observaciones', icon: AlertTriangle, color: 'bg-purple-700', sinEquipo: true, brilla: true },
+  obs_operadores: { label: 'Observaciones de operadores', icon: MessageSquarePlus, color: 'bg-sky-700', sinEquipo: true },
   relevos:   { label: 'RELEVOS', icon: Repeat, color: 'bg-red-600', sinEquipo: true, parpadea: true },
   almacen:  { label: 'Buscar en almacén', icon: Search, color: 'bg-blue-700', sinEquipo: true },
   obs_mec:   { label: 'Ingresar observación mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
   obs_sol:   { label: 'Ingresar observación soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
-  obs_operadores: { label: 'Observaciones de operadores', icon: MessageSquarePlus, color: 'bg-sky-700', sinEquipo: true },
   historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600', sinEquipo: true },
   horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
   pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
-  ot:        { label: 'Orden de trabajo', icon: ClipboardList, color: 'bg-indigo-600' },
   co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
   rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
   frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
-  repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true, oculto: true }, // oculto por ahora
+  repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
   obs_ops:   { label: 'Ingresar observaciones', icon: MessageSquarePlus, color: 'bg-amber-600', area: 'operaciones', soloOps: true },
@@ -653,7 +653,7 @@ function VistaRegistro({ modo, e, u }) {
 
 // ── Repuestos pedidos (solo lectura: backlogs) ───────────────
 const ESTADO_BL = {
-  pendiente:  { l: 'Aún no definido', cls: 'bg-amber-50 text-amber-700' },
+  pendiente:  { l: 'Solicitado', cls: 'bg-sky-50 text-sky-700' },
   en_gestion: { l: 'Solicitado', cls: 'bg-sky-50 text-sky-700' },
   aprobado:   { l: 'Aprobado',   cls: 'bg-blue-50 text-blue-700' },
   resuelto:   { l: 'Resuelto',   cls: 'bg-emerald-50 text-emerald-700' },
