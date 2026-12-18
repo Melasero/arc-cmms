@@ -1,14 +1,14 @@
 import { useState, lazy, Suspense } from 'react'
 
 const Visor3D = lazy(() => import('../components/neumaticos/Visor3D'))
-import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge, Pencil } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge, Pencil, Trash2 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -477,6 +477,7 @@ function HistorialNeu({ mediciones, fijo }) {
   const pos = posDe(mediciones.find(m => String(m.equipo_id) === String(id))?.equipo?.tipo)
   const { data: filas = [], isLoading } = useNeuHistorial(id)
   const editar = useEditarMedicionNeu()
+  const eliminar = useEliminarMedicionNeu()
   const [edit, setEdit] = useState(null) // { id, valor }
   const [editMed, setEditMed] = useState(null) // fila completa a editar
   const guardarHoro = () => {
@@ -513,7 +514,7 @@ function HistorialNeu({ mediciones, fijo }) {
                 {pos.map(p => <th key={p.num} className="px-1 py-2 text-center font-semibold" title={p.desc}>{p.label}</th>)}
                 <th className="px-3 py-2 text-right font-semibold">Mín</th>
                 <th className="px-3 py-2 text-right font-semibold" title="Cambio del mínimo respecto a la medición anterior">Cambio</th>
-                <th className="px-2 py-2"><span className="sr-only">Editar</span></th>
+                <th className="px-2 py-2"><span className="sr-only">Editar / eliminar</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -555,10 +556,15 @@ function HistorialNeu({ mediciones, fijo }) {
                     <td className={`px-3 py-2 text-right tabular-nums ${d == null ? 'text-slate-400' : d < 0 ? 'text-red-600' : 'text-slate-500'}`}>
                       {d == null ? '—' : d > 0 ? `+${d}` : d}
                     </td>
-                    <td className="px-2 py-2 text-center">
+                    <td className="px-2 py-2 text-center whitespace-nowrap">
                       <button type="button" onClick={() => setEditMed(r)} aria-label={`Editar medición del ${fmt(r.fecha)}`}
                         className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-sky-600 cursor-pointer">
                         <Pencil size={14} />
+                      </button>
+                      <button type="button" disabled={eliminar.isPending} aria-label={`Eliminar medición del ${fmt(r.fecha)}`}
+                        onClick={() => confirm(`¿Eliminar la medición del ${fmt(r.fecha)}${r.horometro != null ? ` (${r.horometro} h)` : ''}? No se puede deshacer.`) && eliminar.mutate(r.id, { onError: e => alert(e.message) })}
+                        className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer disabled:opacity-50">
+                        <Trash2 size={14} />
                       </button>
                     </td>
                   </tr>

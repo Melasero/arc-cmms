@@ -104,6 +104,18 @@ export function useEditarMedicionNeu() {
   })
 }
 
+export function useEliminarMedicionNeu() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => {
+      const { data, error } = await supabase.from('neu_cocada').delete().eq('id', id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('No se pudo eliminar (sin permiso de borrado)')
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['neu_cocada'] }); qc.invalidateQueries({ queryKey: ['neu_historial'] }) },
+  })
+}
+
 export function useRegistrarCocada() {
   const qc = useQueryClient()
   return useMutation({
