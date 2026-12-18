@@ -3,7 +3,8 @@ import { useEquipos, useMarcarOperativo } from '../hooks/useEquipos'
 import { useRelevos, useMarcarRelevo, useCrearRelevo } from '../hooks/useRelevos'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { Pencil, Check, X, Plus } from 'lucide-react'
+import { uploadFotoObs } from '../hooks/useObservaciones'
+import { Pencil, Check, X, Plus, Camera } from 'lucide-react'
 
 const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 const hm = (d) => new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -60,6 +61,20 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   const marcar = useMarcarOperativo()
   const [nuevaFalla, setNuevaFalla] = useState('')
   const [agregando, setAgregando] = useState(false)
+  const [fotosFalla, setFotosFalla] = useState([])
+  const [subiendoFoto, setSubiendoFoto] = useState(false)
+  const camFallaRef = useRef()
+  const subirFotoFalla = async (files) => {
+    if (!files?.length) return
+    setSubiendoFoto(true)
+    try { const urls = await Promise.all([...files].map(uploadFotoObs)); setFotosFalla(f => [...f, ...urls]) }
+    catch { /* silencioso */ } finally { setSubiendoFoto(false) }
+  }
+  const confirmarFalla = () => {
+    if (!nuevaFalla.trim() && !fotosFalla.length) return
+    crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: fotosFalla })
+    setAgregando(false); setNuevaFalla(''); setFotosFalla([])
+  }
   const qc = useQueryClient()
   const [destino, setDestino] = useState(null)
   const [hora, setHora] = useState('')
@@ -141,21 +156,39 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
 
       {/* agregar nueva falla/relevo desde el tablero */}
       {puedeMarcar && agregando && (
-        <div className="mt-2 flex gap-2">
-          <input autoFocus value={nuevaFalla} onChange={ev => setNuevaFalla(ev.target.value)}
-            placeholder="Describe la falla…"
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-            onKeyDown={ev => {
-              if (ev.key === 'Enter' && nuevaFalla.trim()) {
-                crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: [] })
-                setAgregando(false)
-              }
-              if (ev.key === 'Escape') setAgregando(false)
-            }} />
-          <button type="button" onClick={() => setAgregando(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-200"><X size={16} /></button>
-          <button type="button" disabled={!nuevaFalla.trim() || crearRelevo.isPending}
-            onClick={() => { crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: [] }); setAgregando(false) }}
-            className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"><Check size={16} /></button>
+        <div className="mt-2 flex flex-col gap-2 rounded-xl bg-white p-3">
+          <input ref={camFallaRef} type="file" accept="image/*" capture="environment" className="hidden"
+            onChange={ev => subirFotoFalla(ev.target.files)} />
+          <div className="flex gap-2">
+            <input autoFocus value={nuevaFalla} onChange={ev => setNuevaFalla(ev.target.value)}
+              placeholder="Describe la falla…"
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              onKeyDown={ev => { if (ev.key === 'Enter') confirmarFalla(); if (ev.key === 'Escape') setAgregando(false) }} />
+            <button type="button" disabled={subiendoFoto} onClick={() => camFallaRef.current?.click()}
+              className="shrink-0 rounded-lg border border-slate-300 p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+              {subiendoFoto ? <span className="text-xs">…</span> : <Camera size={18} />}
+            </button>
+          </div>
+          {fotosFalla.length > 0 && (
+            <div className="flex gap-2 flex-wrap">
+              {fotosFalla.map((u, i) => (
+                <div key={u} className="relative">
+                  <img src={u} alt="" className="h-16 w-16 rounded-lg object-cover border border-slate-200" />
+                  <button type="button" onClick={() => setFotosFalla(f => f.filter((_, j) => j !== i))}
+                    className="absolute -right-1 -top-1 rounded-full bg-red-500 p-0.5 text-white"><X size={10} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setAgregando(false); setFotosFalla([]) }}
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Cancelar</button>
+            <button type="button" disabled={(!nuevaFalla.trim() && !fotosFalla.length) || crearRelevo.isPending}
+              onClick={confirmarFalla}
+              className="flex-1 rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+              {crearRelevo.isPending ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
         </div>
       )}
 
