@@ -747,10 +747,12 @@ export default function Mantenimiento() {
   const [linea, setLinea] = useState('todas')
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
   const [busqueda, setBusqueda] = useState('')
-  const [estadoF, setEstadoF] = useState('operativo') // 'operativo' | 'inoperativo' | 'todos'
+  const [estadoF, setEstadoF] = useState('todos') // 'operativo' | 'inoperativo' | 'todos'
   const [mensual, setMensual] = useState(false)
   const { equipos: todos, pmCounts, pmBase, pmHechos, isLoading, error } = usePlanPM()
-  const equipos = estadoF === 'todos' ? todos : todos.filter(e => (e.estado === 'operativo') === (estadoF === 'operativo'))
+  // fuera_servicio siempre oculto; el resto se muestra todos por defecto (En vivo no afecta PM)
+  const base = todos.filter(e => e.estado !== 'fuera_servicio')
+  const equipos = estadoF === 'todos' ? base : base.filter(e => (e.estado === 'operativo') === (estadoF === 'operativo'))
   const lineaCount = { todas: equipos.length, blanca: equipos.filter(e => e.linea === 'blanca').length, amarilla: equipos.filter(e => e.linea === 'amarilla').length }
   const conteo = { critico: 0, proximo: 0, ok: 0 }
   let sinDatos = 0
@@ -797,7 +799,7 @@ export default function Mantenimiento() {
           )
         })}
         <div role="group" aria-label="Equipos a mostrar" className="ml-2 mb-2 self-center inline-flex rounded-lg border border-slate-200 overflow-hidden">
-          {[['operativo', 'Operativos'], ['inoperativo', 'Inoperativos'], ['todos', 'Todos']].map(([v, lbl], i) => (
+          {[['todos', 'Todos'], ['operativo', 'Operativos'], ['inoperativo', 'En taller / inop']].map(([v, lbl], i) => (
             <button key={lbl} onClick={() => setEstadoF(v)} aria-pressed={estadoF === v}
               className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${i ? 'border-l border-slate-200' : ''} ${estadoF === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
               {lbl}
