@@ -6,7 +6,7 @@ import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, 
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
@@ -131,6 +131,8 @@ function FormHorometro({ e, onOk }) {
 function VistaPM({ e, pmDone, base, fechas, soloVer }) {
   const [nota, setNota] = useState(null) // { n, texto } mientras se escribe
   const guardarNota = useGuardarObsPM()
+  const registrar = useRegistrarPM()
+  const [reg, setReg] = useState(null) // { horometro, fecha } mientras se registra
   if (e.horas_uso == null) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene horómetro registrado.</p>
   const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone, e.linea)
   const est = horasRest <= 0 ? ['VENCIDO', 'bg-red-600', 'bg-red-600']
@@ -191,6 +193,33 @@ function VistaPM({ e, pmDone, base, fechas, soloVer }) {
         </div>
       </div>
       <RepuestosPM e={e} tipo={tipo} />
+      {!soloVer && (reg ? (
+        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+          <p className="text-lg font-bold text-emerald-900">Registrar PM#{pmVis(nextNum, base)} · {tipo}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <label className="text-sm font-medium text-slate-700">Fecha
+              <input type="date" value={reg.fecha} onChange={ev => setReg({ ...reg, fecha: ev.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2.5 text-base" />
+            </label>
+            <label className="text-sm font-medium text-slate-700">Horómetro (h)
+              <input type="number" inputMode="decimal" value={reg.horometro} onChange={ev => setReg({ ...reg, horometro: ev.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2.5 text-base tabular-nums" />
+            </label>
+          </div>
+          {registrar.error && <p className="mt-2 text-sm text-red-700">No se guardó: {registrar.error.message}</p>}
+          <div className="mt-3 flex gap-2">
+            <button onClick={() => setReg(null)} className="flex-1 rounded-lg border border-slate-300 bg-white py-3 font-semibold text-slate-700">Cancelar</button>
+            <button disabled={registrar.isPending || !(Number(reg.horometro) > 0) || !reg.fecha}
+              onClick={() => registrar.mutate({ equipoId: e.id, pmNum: nextNum, tipo, horometro: Number(reg.horometro), fecha: reg.fecha, horasActual: e.horas_uso }, { onSuccess: () => setReg(null) })}
+              className="flex-1 rounded-lg bg-emerald-600 py-3 font-bold text-white disabled:opacity-50">{registrar.isPending ? 'Guardando…' : 'Confirmar PM'}</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setReg({ horometro: String(e.horas_uso ?? ''), fecha: new Date().toLocaleDateString('en-CA') })}
+          className="w-full rounded-2xl bg-emerald-600 py-4 text-lg font-bold text-white active:scale-[0.98] transition-transform">
+          Registrar PM#{pmVis(nextNum, base)} · {tipo} como hecho
+        </button>
+      ))}
       <p className="text-center text-sm text-slate-500">Después: PM#{pmVis(sig.nextNum, base)} · {sig.tipo} a las {num(sig.nextHoras)} h</p>
     </div>
   )
