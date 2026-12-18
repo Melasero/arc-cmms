@@ -8,7 +8,7 @@ import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirI
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
-import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
   estadoIntervalo, diasDesde, MONOXIDO_INTERVALO, RT_INTERVALO, FRENOS_INTERVALO,
@@ -734,8 +734,17 @@ const minRowNeu = (r) => {
 
 function FormNeu({ e, last, onOk }) {
   const reg = useRegistrarCocada()
+  const { data: hist = [] } = useNeuHistorial(e.id)
+  // Cada medición guarda todas las posiciones; la fecha de una posición es cuando su valor cambió por última vez.
+  const actualizado = POS_NEU.map((_, i) => {
+    const k = [`p${i + 1}e`, `p${i + 1}i`]
+    if (!hist[0] || k.every(x => hist[0][x] == null)) return null
+    let j = 0
+    while (hist[j + 1] && k.every(x => hist[j + 1][x] == hist[j][x])) j++
+    return hist[j].fecha
+  })
   const [f, setF] = useState(() => {
-    const s = { fecha: hoy(), horometro: e.horas_uso ?? '' }
+    const s = { fecha: hoy() }
     POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) s[k] = last?.[k] ?? '' })
     return s
   })
@@ -745,7 +754,6 @@ function FormNeu({ e, last, onOk }) {
   const submit = async (ev) => {
     ev.preventDefault()
     const payload = { equipo_id: e.id, fecha: f.fecha }
-    if (f.horometro !== '') payload.horometro = Number(f.horometro)
     POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
     await reg.mutateAsync(payload)
     onOk('Medición de neumáticos guardada')
@@ -761,17 +769,15 @@ function FormNeu({ e, last, onOk }) {
         </p>
         {last && <p className="mt-1 text-xs text-slate-500">Los campos vienen con la última medición. Cambia solo los que midas hoy.</p>}
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
-        <Campo_ label="Horómetro (h)"><input type="number" inputMode="decimal" step="any" value={f.horometro} onChange={set('horometro')} className={inputCls} /></Campo_>
-      </div>
+      <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
           <span>Cocada (mm)</span><span className="text-center">Ext</span><span className="text-center">Int</span>
         </div>
         {POS_NEU.map((d, i) => (
           <div key={i} className={`grid grid-cols-[1fr_5rem_5rem] items-center gap-2 rounded-xl border-2 px-3 py-2 ${CLS_NEU[cocadaStatus(mins[i])]}`}>
-            <span className="text-sm font-bold text-slate-900">P{i + 1} <span className="font-normal text-slate-500">{d}</span></span>
+            <span className="text-sm font-bold text-slate-900">P{i + 1} <span className="font-normal text-slate-500">{d}</span>
+              {actualizado[i] && <span className="block text-[11px] font-normal text-slate-500">act. {fmtF(actualizado[i])}</span>}</span>
             {['e', 'i'].map(l => (
               <input key={l} type="number" inputMode="decimal" min="0" max="40" step="any" value={f[`p${i + 1}${l}`]} onChange={set(`p${i + 1}${l}`)}
                 aria-label={`P${i + 1} ${l === 'e' ? 'exterior' : 'interior'}`}

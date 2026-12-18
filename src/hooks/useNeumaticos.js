@@ -111,6 +111,6 @@ export function useRegistrarCocada() {
       const { error } = await supabase.from('neu_cocada').insert(payload)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['neu_cocada'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['neu_cocada'] }); qc.invalidateQueries({ queryKey: ['neu_historial'] }) },
   })
 }
