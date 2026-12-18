@@ -6,7 +6,7 @@ import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, 
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
@@ -128,7 +128,9 @@ function FormHorometro({ e, onOk }) {
 }
 
 // Solo lectura: el mecánico ve qué PM le toca y cuánto falta. El registro se hace en PC.
-function VistaPM({ e, pmDone, base, fechas }) {
+function VistaPM({ e, pmDone, base, fechas, soloVer }) {
+  const [nota, setNota] = useState(null) // { n, texto } mientras se escribe
+  const guardarNota = useGuardarObsPM()
   if (e.horas_uso == null) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene horómetro registrado.</p>
   const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone, e.linea)
   const est = horasRest <= 0 ? ['VENCIDO', 'bg-red-600', 'bg-red-600']
@@ -156,8 +158,24 @@ function VistaPM({ e, pmDone, base, fechas }) {
         <p className="mt-1 text-xs text-slate-500">Intervalo de {iv} h</p>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Ciclo de preventivos</p>
         <div className="mt-2 flex justify-center">
-          <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas} />
+          <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas}
+            notas={e.obs_pm ?? {}} onNota={soloVer ? undefined : (n) => setNota({ n, texto: e.obs_pm?.[n] ?? '' })} />
         </div>
+        {nota ? (
+          <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-left">
+            <label htmlFor="nota-pm" className="text-sm font-bold text-amber-900">Observación para el PM#{pmVis(nota.n, base)} · {tipo}</label>
+            <textarea id="nota-pm" rows={3} autoFocus value={nota.texto} onChange={ev => setNota({ ...nota, texto: ev.target.value })}
+              placeholder="Ej. revisar fuga en mando final" className="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-base" />
+            {guardarNota.error && <p className="mt-1 text-sm text-red-700">No se guardó: {guardarNota.error.message}</p>}
+            <div className="mt-2 flex gap-2">
+              <button onClick={() => setNota(null)} className="flex-1 rounded-lg border border-slate-300 bg-white py-2.5 font-semibold text-slate-700">Cancelar</button>
+              <button disabled={guardarNota.isPending} onClick={() => guardarNota.mutate({ equipoId: e.id, n: nota.n, texto: nota.texto }, { onSuccess: () => setNota(null) })}
+                className="flex-1 rounded-lg bg-amber-600 py-2.5 font-bold text-white disabled:opacity-50">{guardarNota.isPending ? 'Guardando…' : 'Guardar'}</button>
+            </div>
+          </div>
+        ) : e.obs_pm?.[nextNum] ? (
+          <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-left text-sm text-amber-900"><b>Obs. PM#{pmVis(nextNum, base)}:</b> {e.obs_pm[nextNum]}</p>
+        ) : !soloVer && <p className="mt-2 text-xs text-slate-500">Toca la bolita del próximo PM para anotar una observación</p>}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -902,13 +920,13 @@ function RelevosLista({ soloVer }) {
 }
 
 // ── Todo sobre un equipo, solo lectura ───────────────────────
-function FichaEquipo({ e, reg, neu, pmDone, base, fechas }) {
+function FichaEquipo({ e, reg, neu, pmDone, base, fechas, soloVer }) {
   const r = neu.find(x => x.equipo_id === e.id)
   const m = r && minRowNeu(r)
   const Sec = ({ t, children }) => <section className="flex flex-col gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-slate-600">{t}</h2>{children}</section>
   return (
     <div className="flex flex-col gap-6">
-      <Sec t="Preventivo (PM)"><VistaPM e={e} pmDone={pmDone} base={base} fechas={fechas} /></Sec>
+      <Sec t="Preventivo (PM)"><VistaPM e={e} pmDone={pmDone} base={base} fechas={fechas} soloVer={soloVer} /></Sec>
       <Sec t="Monóxido CO"><VistaRegistro modo="co" e={e} u={reg.co.ultimos[e.id]} /></Sec>
       <Sec t="Revisión técnica"><VistaRegistro modo="rt" e={e} u={reg.rt.ultimos[e.id]} /></Sec>
       {e.linea !== 'amarilla' && <Sec t="Frenos"><VistaRegistro modo="frenos" e={e} u={reg.frenos.ultimos[e.id]} /></Sec>}
@@ -1370,9 +1388,9 @@ export default function Campo({ perfil }) {
         {modo && equipo && !M.sinEquipo && (
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
 
-          : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} />
+          : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} soloVer={ops} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
-          : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} />
+          : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} soloVer={ops || perfil === 'almacen'} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
           : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />{!ops && <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />}</>

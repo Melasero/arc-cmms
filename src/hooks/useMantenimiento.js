@@ -91,7 +91,7 @@ export function usePlanPM() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('equipos')
-        .select('id, codigo, nombre, tipo, linea, estado, serie, placa, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm, prox_engrase')
+        .select('id, codigo, nombre, tipo, linea, estado, serie, placa, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm, prox_engrase, obs_pm')
         .order('codigo')
       if (error) throw error
       return data ?? []
@@ -261,6 +261,22 @@ export function useCorregirCicloPM() {
       qc.invalidateQueries({ queryKey: ['historial_pm'] })
       qc.invalidateQueries({ queryKey: ['ordenes'] })
     },
+  })
+}
+
+// Observación de un PM (clave = número real del ciclo). Texto vacío la borra.
+export function useGuardarObsPM() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, n, texto }) => {
+      const { data, error: e1 } = await supabase.from('equipos').select('obs_pm').eq('id', equipoId).single()
+      if (e1) throw e1
+      const obs = { ...(data?.obs_pm ?? {}) }
+      if (texto.trim()) obs[n] = texto.trim(); else delete obs[n]
+      const { error } = await supabase.from('equipos').update({ obs_pm: obs }).eq('id', equipoId)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
   })
 }
 

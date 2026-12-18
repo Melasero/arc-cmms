@@ -442,7 +442,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} notas={equipo.obs_pm ?? {}} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
