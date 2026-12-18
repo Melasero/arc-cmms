@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useEquipos, useMarcarOperativo } from '../hooks/useEquipos'
+import { useRelevos } from '../hooks/useRelevos'
 
 const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 const hm = (d) => new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -18,6 +19,7 @@ const EST = {
 const ORDEN = { inoperativo: 0, en_mantenimiento: 1, stand_by: 2, operativo: 3 }
 export default function OperativosEnVivo({ puedeMarcar = false }) {
   const { data = [], isLoading } = useEquipos({ refetchInterval: 30_000 })
+  const { data: relevos = [] } = useRelevos()
   const [ahora, setAhora] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setAhora(Date.now()), 1000); return () => clearInterval(t) }, [])
 
@@ -43,13 +45,13 @@ export default function OperativosEnVivo({ puedeMarcar = false }) {
       </div>
       {isLoading && <p className="text-center text-slate-500">Cargando…</p>}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {lista.map(e => <Tarjeta key={e.id} e={e} ahora={ahora} puedeMarcar={puedeMarcar} />)}
+        {lista.map(e => <Tarjeta key={e.id} e={e} ahora={ahora} puedeMarcar={puedeMarcar} relevos={relevos.filter(x => x.equipo_codigo === e.codigo)} />)}
       </ul>
     </section>
   )
 }
 
-function Tarjeta({ e, ahora, puedeMarcar }) {
+function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   const marcar = useMarcarOperativo()
   const [destino, setDestino] = useState(null)
   const [hora, setHora] = useState('')
@@ -79,6 +81,23 @@ function Tarjeta({ e, ahora, puedeMarcar }) {
         </p>
       )}
       {parado && e.motivo_inop && <p className="mt-0.5 text-sm text-slate-700">Motivo: {e.motivo_inop}</p>}
+
+      {/* contraste con relevos: avisa cuando el estado y lo anotado no cuadran */}
+      {e.estado === 'operativo' && relevos.some(x => !x.realizado) && (
+        <p className="mt-2 rounded-lg bg-amber-200 px-2 py-1 text-xs font-bold text-amber-900">⚠ Operativo con relevo pendiente</p>
+      )}
+      {parado && !relevos.length && (
+        <p className="mt-2 rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-700">⚠ Sin relevo anotado</p>
+      )}
+      {relevos.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1 border-t border-black/10 pt-2">
+          {relevos.map(x => (
+            <li key={x.id} className={`text-sm ${x.realizado ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
+              <span className="mr-1 text-xs font-semibold tabular-nums text-slate-500">Relevo {hm(x.creado).slice(-5)}</span>{x.nota}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {puedeMarcar && !destino && (
         <div className="mt-2 flex gap-2">
