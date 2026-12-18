@@ -9,6 +9,7 @@ import { OTDetalle } from '../components/ordenes/OTDetalle'
 import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
 import { useOrdenes, useDeleteOT, useUpdateOT } from '../hooks/useOrdenes'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
+import { textoDe, coincide } from '../lib/buscar'
 import { useNavigate } from 'react-router-dom'
 import { usePlanPM, pmVis } from '../hooks/useMantenimiento'
 import {
@@ -34,11 +35,7 @@ const ESTADO_TONO = { abierta: 'sky', en_proceso: 'amber', cerrada: 'emerald', p
 const pmDe = (o) => o.titulo?.match(/^PM#\d+\s*—\s*PM(\d)/)?.[1]
 // Tipo "preventivo" = solo los PM del plan; el resto de OT marcadas preventivo se filtra por su sistema (ej. LUBRICACION)
 const tipoDe = (o) => o.tipo === 'preventivo' && !pmDe(o) ? (o.sistema || 'OTROS') : o.tipo
-// Buscador global: todo el texto de la OT (equipo, técnico, trabajos, observaciones, fechas…), sin tildes
-const norm = (v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const valores = (v) => v && typeof v === 'object' ? Object.values(v).flatMap(valores) : v == null ? [] : [v]
-const fechaTxt = (f) => f ? new Date(f).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
-const textoOT = (o) => norm([...valores(o), sistemaDe(o), tipoDe(o), fechaTxt(o.fecha_apertura), fechaTxt(o.fecha_inicio), fechaTxt(o.fecha_cierre)].join(' ').replace(/_/g, ' '))
+const textoOT = (o) => textoDe(o, sistemaDe(o), tipoDe(o))
 
 export function OrdenesTrabajo() {
   const { data: ordenes = [], isLoading, error } = useOrdenes()
@@ -68,9 +65,8 @@ export function OrdenesTrabajo() {
 
   const indice = useMemo(() => new Map(ordenes.map(o => [o.id, textoOT(o)])), [ordenes])
   const filtered = useMemo(() => {
-    const palabras = norm(search).split(/\s+/).filter(Boolean)
     return ordenes.filter(o => {
-    if (palabras.length && !palabras.every(w => indice.get(o.id).includes(w))) return false
+    if (!coincide(indice.get(o.id), search)) return false
     if (fEstado && o.estado !== fEstado) return false
     if (fSistema && sistemaDe(o) !== fSistema) return false
     if (fTipo && tipoDe(o) !== fTipo) return false

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus, Radio } from 'lucide-react'
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
@@ -7,7 +7,8 @@ import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM } from '../hooks/useMantenimiento'
-import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
+import { useCreateOT, useOTsEquipo, useOrdenes } from '../hooks/useOrdenes'
+import { textoDe, coincide } from '../lib/buscar'
 import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
@@ -810,28 +811,67 @@ const ESTADO_OT_CLR = {
 }
 const ESTADO_OT_L = { cerrada: 'Cerrada', en_proceso: 'En proceso', abierta: 'Abierta', cancelada: 'Cancelada' }
 
-function HistoricoGlobal() {
-  const { data = [], isLoading, error } = useOTsRecientes(80)
-  const [q, setQ] = useState('')
+// Buscador del inicio: equipos, secciones, OT y atajo al almacén
+function BuscadorGlobal({ q, equipos, ir, limpiar }) {
+  const { data: ots = [] } = useOrdenes()
+  const indice = useMemo(() => ots.map(o => [o, textoDe(o)]), [ots])
+  const secciones = Object.entries(MODOS).filter(([, m]) => !m.oculto && !m.soloOps && coincide(textoDe(m.label), q))
+  const hallOT = indice.filter(([, t]) => coincide(t, q)).map(([o]) => o)
+  const fila = 'flex min-h-12 w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-left active:bg-slate-100'
+  const Titulo = ({ children }) => <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-500">{children}</p>
+  return (
+    <div className="flex flex-col gap-2">
+      {equipos.length > 0 && <Titulo>Equipos</Titulo>}
+      {equipos.slice(0, 5).map(e => (
+        <button key={e.id} onClick={() => { limpiar(); ir('ficha', e.id) }} className={fila}>
+          <span className="font-bold text-slate-900">{e.codigo}</span><span className="truncate text-slate-500">{e.tipo || e.nombre}</span>
+          <ChevronRight size={20} className="ml-auto shrink-0 text-slate-400" />
+        </button>
+      ))}
+      {secciones.length > 0 && <Titulo>Secciones</Titulo>}
+      {secciones.map(([k, m]) => (
+        <button key={k} onClick={() => { limpiar(); ir(k) }} className={fila}>
+          <m.icon size={20} className="shrink-0 text-slate-500" /><span className="font-semibold text-slate-800">{m.label}</span>
+          <ChevronRight size={20} className="ml-auto shrink-0 text-slate-400" />
+        </button>
+      ))}
+      <Titulo>Órdenes de trabajo · {hallOT.length}</Titulo>
+      {hallOT.slice(0, 3).map(o => (
+        <button key={o.id} onClick={() => { limpiar(); ir('historico', null, q.trim()) }} className={`${fila} flex-col !items-start gap-0.5`}>
+          <span className="text-sm font-bold text-slate-900">{o.equipo?.codigo ?? '—'} <span className="font-normal text-slate-500">{fmtF(o.fecha_cierre ?? o.fecha_apertura)}{o.sistema && ` · ${o.sistema}`}</span></span>
+          <span className="line-clamp-2 text-sm text-slate-700">{o.trabajos_realizados || o.titulo || '—'}</span>
+        </button>
+      ))}
+      {hallOT.length > 3 && (
+        <button onClick={() => { limpiar(); ir('historico', null, q.trim()) }} className="text-left text-sm font-semibold text-indigo-700">Ver las {hallOT.length} OT →</button>
+      )}
+      <button onClick={() => { limpiar(); ir('almacen', null, q.trim()) }} className={`${fila} mt-1`}>
+        <Search size={20} className="shrink-0 text-blue-700" /><span className="text-slate-800">Buscar “{q.trim()}” en almacén</span>
+        <ChevronRight size={20} className="ml-auto shrink-0 text-slate-400" />
+      </button>
+    </div>
+  )
+}
+
+function HistoricoGlobal({ inicial = '' }) {
+  const { data = [], isLoading, error } = useOrdenes()
+  const [q, setQ] = useState(inicial)
+  const indice = useMemo(() => new Map(data.map(o => [o.id, textoDe(o)])), [data])
   if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando historial…</p>
   if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Error: {error.message}</p>
-  const filtradas = q.trim()
-    ? data.filter(o => {
-        const txt = [o.titulo, o.trabajos_realizados, o.sistema, o.tipo, o.creado_por,
-          o.equipo?.codigo, o.equipo?.tipo, o.equipo?.nombre].join(' ').toLowerCase()
-        return q.toLowerCase().split(/\s+/).every(p => txt.includes(p))
-      })
-    : data
+  // sin búsqueda: las últimas 80; con búsqueda: en todas las OT (se muestran hasta 150)
+  const hallados = q.trim() ? data.filter(o => coincide(indice.get(o.id), q)) : data
+  const filtradas = hallados.slice(0, q.trim() ? 150 : 80)
   const esCerradaVivo = (o) => o.estado === 'cerrada' && o.creado_por === 'Operativos en vivo'
   return (
     <div>
       <div className="relative mb-3">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-        <input value={q} onChange={ev => setQ(ev.target.value)} placeholder="Equipo, trabajo, sistema…"
+        <input value={q} onChange={ev => setQ(ev.target.value)} placeholder="Buscar en todo: equipo, falla, técnico, fecha…"
           className="w-full min-h-12 rounded-xl border border-slate-300 bg-white pl-9 pr-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
         {q && <button onClick={() => setQ('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={16} /></button>}
       </div>
-      <p className="mb-3 text-sm text-slate-500">{q ? `${filtradas.length} de ${data.length}` : `Últimas ${data.length}`} OT · más reciente primero</p>
+      <p className="mb-3 text-sm text-slate-500">{q.trim() ? `${hallados.length} de ${data.length} OT${hallados.length > filtradas.length ? ` (se muestran ${filtradas.length})` : ''}` : `Últimas ${filtradas.length} de ${data.length} OT`} · más reciente primero</p>
       {filtradas.length === 0 && <p className="py-6 text-center text-slate-500">Sin resultados para "{q}"</p>}
       <ul className="flex flex-col gap-2">
         {filtradas.map(o => {
@@ -865,17 +905,12 @@ function Historico({ e }) {
   if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando historial…</p>
   if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se pudo cargar: {error.message}</p>
   if (!data.length) return <p className="py-10 text-center text-slate-500">Este equipo no tiene OT registradas.</p>
-  const filtradas = q.trim()
-    ? data.filter(o => {
-        const txt = [o.titulo, o.trabajos_realizados, o.descripcion, o.sistema, o.tipo, o.creado_por].join(' ').toLowerCase()
-        return q.toLowerCase().split(/\s+/).every(p => txt.includes(p))
-      })
-    : data
+  const filtradas = q.trim() ? data.filter(o => coincide(textoDe(o), q)) : data
   return (
     <div>
       <div className="relative mb-3">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar repuesto, trabajo, sistema…"
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar en todo: repuesto, falla, técnico, fecha…"
           className="w-full min-h-12 rounded-xl border border-slate-300 bg-white pl-9 pr-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
         {q && <button onClick={() => setQ('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={16} /></button>}
       </div>
@@ -1045,8 +1080,8 @@ function GaleriaObs({ fuera, incluir = () => true }) {
 }
 
 // ── Buscador de almacén: código o descripción → ubicación grande ──
-export function BuscarAlmacen({ editar = false }) {
-  const [q, setQ] = useState('')
+export function BuscarAlmacen({ editar = false, inicial = '' }) {
+  const [q, setQ] = useState(inicial)
   const { data = [], isFetching, error } = useBuscarRepuesto(q)
   // primero lo que está en almacén, luego el catálogo
   const lista = [...data].sort((a, b) => (b.en_almacen ? 1 : 0) - (a.en_almacen ? 1 : 0))
@@ -1284,7 +1319,9 @@ export default function Campo({ perfil }) {
   const equipo = equipos.find(e => String(e.id) === equipoId)
 
   // Navegar con historial: el botón "atrás" del celular vuelve un paso
-  const ir = (m, e) => { setOk(''); setParams(Object.fromEntries(Object.entries({ m, e }).filter(([, v]) => v != null))) }
+  const ir = (m, e, b) => { setOk(''); setParams(Object.fromEntries(Object.entries({ m, e, b }).filter(([, v]) => v != null))) }
+  const buscado = params.get('b') ?? ''
+  const [cambiarNombre, setCambiarNombre] = useState(false)
   const atras = () => window.history.length > 1 ? window.history.back() : ir(equipoId ? modo : null)
   const onOk = (msg) => { setQ(''); setParams({ m: modo }, { replace: true }); setOk(`${equipo.codigo}: ${msg}`) }
 
@@ -1366,10 +1403,22 @@ export default function Campo({ perfil }) {
                 {term && !lista.length && <p className="py-3 text-center text-slate-500">No hay equipos con “{q}”.</p>}
               </div>
             ) : (
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-slate-700">Tu nombre (queda en cada registro)</span>
-              <input value={nombre} onChange={ev => { setNombre(ev.target.value); guardarNombre(ev.target.value) }} className={inputCls} placeholder="Ej. Juan Pérez" />
-            </label>
+              <div className="flex flex-col gap-2">
+                <div className="relative">
+                  <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input type="search" value={q} onChange={ev => setQ(ev.target.value)} placeholder="Buscar: equipo, falla, repuesto, sección…" aria-label="Buscador global" className={`${inputCls} pl-12`} />
+                </div>
+                {term ? <BuscadorGlobal q={q} equipos={lista} ir={ir} limpiar={() => setQ('')} /> : (
+                  cambiarNombre ? (
+                    <input autoFocus value={nombre} onChange={ev => { setNombre(ev.target.value); guardarNombre(ev.target.value) }}
+                      onBlur={() => setCambiarNombre(false)} className={inputCls} placeholder="Tu nombre (queda en cada registro)" />
+                  ) : (
+                    <button onClick={() => setCambiarNombre(true)} className="self-start text-sm text-slate-500">
+                      Registras como: <b className="text-slate-700">{nombre || 'sin nombre'}</b> · <span className="text-emerald-700 underline">cambiar</span>
+                    </button>
+                  )
+                )}
+              </div>
             )}
             <div className="grid grid-cols-2 gap-3">
               {Object.entries(MODOS).filter(([k, m]) => ops ? OPS.includes(k) : !m.oculto && !m.soloOps).map(([k, m]) => (
@@ -1391,8 +1440,8 @@ export default function Campo({ perfil }) {
         {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => ops || o.area !== 'operaciones'} />}
         {modo === 'obs_operadores' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => o.area === 'operaciones'} />}
-        {modo === 'almacen' && <BuscarAlmacen />}
-        {modo === 'historico' && <HistoricoGlobal />}
+        {modo === 'almacen' && <BuscarAlmacen inicial={buscado} />}
+        {modo === 'historico' && <HistoricoGlobal inicial={buscado} />}
         {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => e.estado !== 'fuera_servicio')} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
