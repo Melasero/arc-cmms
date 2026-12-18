@@ -4,7 +4,7 @@ import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, Che
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
-import { useGdsDe, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
+import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
@@ -177,11 +177,28 @@ function VistaPM({ e, pmDone, base }) {
 function RepuestosPM({ e, tipo }) {
   const reps = cartillaDe(e, tipo)?.repuestos || []
   const { data: gds, isLoading } = useGdsDe(reps.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)]))
+  const kits = (useKitsPM().data || []).filter(k => esKitDe(k.descripcion, e))
   const stock = new Map()
   for (const g of gds || []) stock.set(claveStock(g.codigo_norm), (stock.get(claveStock(g.codigo_norm)) || 0) + (g.stock_gds || 0))
-  if (!reps.length) return <p className="rounded-xl bg-slate-100 px-4 py-3 text-center text-sm text-slate-600">Sin cartilla de repuestos para este equipo.</p>
+  const kitBox = kits.length > 0 && (
+    <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kits de mantenimiento disponibles</p>
+      {kits.map(k => {
+        const leToca = esKitDe(k.descripcion, e, tipo)
+        return (
+          <div key={k.codigo} className={`mt-2 rounded-xl px-3 py-2 ${leToca ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-900'}`}>
+            <p className="text-sm font-bold">{k.descripcion} <span className="tabular-nums">· {num(k.stock_gds)} und</span></p>
+            {leToca && <p className="text-xs font-semibold">Es el que le toca ahora ({tipo})</p>}
+            {k.ubicacion && <p className="text-xs">Ubicación: {k.ubicacion}</p>}
+          </div>
+        )
+      })}
+    </div>
+  )
+  if (!reps.length) return kitBox || <p className="rounded-xl bg-slate-100 px-4 py-3 text-center text-sm text-slate-600">Sin cartilla de repuestos para este equipo.</p>
   const completos = reps.filter(r => (stock.get(claveStock(r.c)) || 0) >= r.n).length
   return (
+    <>
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Repuestos {tipo}</p>
@@ -206,7 +223,19 @@ function RepuestosPM({ e, tipo }) {
       </ul>
       <p className="mt-2 text-xs text-slate-500">Stock informativo de almacén. Verde: alcanza · Ámbar: falta · Rojo: no hay.</p>
     </div>
+    {kitBox}
+    </>
   )
+}
+
+// "KIT DE MANTENIMIENTO PM1 ARC-06" → ARC-006 PM1; línea amarilla por tipo de máquina ("...DE TRACTOR PM1")
+function esKitDe(desc, e, tipo) {
+  const d = (desc || '').toUpperCase().replace(/\s+/g, '')
+  if (tipo && !d.includes(tipo.toUpperCase())) return false
+  const n = d.match(/ARC-?0*(\d+)/)
+  if (n) return Number(n[1]) === Number((e.codigo || '').replace(/\D/g, ''))
+  const maq = ['MOTONIVELADORA', 'TRACTOR', 'MINICARGADOR'].find(w => (e.nombre || '').toUpperCase().replace(/\s+/g, '').includes(w))
+  return !!maq && d.includes(maq)
 }
 
 function FormOT({ e, nombre, onOk }) {

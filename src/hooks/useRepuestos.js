@@ -18,6 +18,20 @@ export function useCriticos() {
   })
 }
 
+// Kits de mantenimiento armados por almacén ("KIT DE MANTENIMIENTO PM1 ARC-06", "...DE TRACTOR PM1")
+export function useKitsPM() {
+  return useQuery({
+    queryKey: ['repuestos', 'kits-pm'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('repuestos_gds')
+        .select('codigo,descripcion,stock_gds,ubicacion').ilike('descripcion', '%kit de mantenimiento%').gt('stock_gds', 0)
+      if (error) throw error
+      return data
+    },
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
 // Solo las filas GDS de los part numbers críticos (no se baja el catálogo completo)
 export function useGdsDe(codigos) {
   const unicos = [...new Set(codigos)].sort()
