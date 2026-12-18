@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search } from 'lucide-react'
-import { BuscarAlmacen } from './Campo'
+import { ChevronLeft, Wrench, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search } from 'lucide-react'
+import Campo, { BuscarAlmacen } from './Campo'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { ValeSalida } from '../components/almacen/ValeSalida'
 import { ReporteSalidas } from '../components/almacen/ReporteSalidas'
@@ -23,6 +23,7 @@ const MODOS = {
   solped:     { label: 'Nueva SOLPED', icon: FileText, color: 'bg-slate-700' },
   solpedHist: { label: 'Historial de SOLPED', icon: History, color: 'bg-slate-600' },
   reporte:    { label: 'Reporte de salidas', icon: BarChart3, color: 'bg-indigo-700' },
+  pm:         { label: 'Preventivos (PM)', icon: Wrench, color: 'bg-emerald-600' },
 }
 
 export default function AlmacenMovil() {
@@ -37,6 +38,9 @@ export default function AlmacenMovil() {
   const ir = (m, replace = false) => setParams(m ? { m } : {}, { replace })
   const atras = () => window.history.length > 1 ? window.history.back() : ir(null)
   const M = modo && MODOS[modo]
+
+  // Preventivos: la misma vista que el celular de mantenimiento (solo ver)
+  if (modo === 'pm') return <Campo perfil="almacen" />
 
   return (
     <div className="min-h-dvh bg-slate-50">

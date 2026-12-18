@@ -1210,7 +1210,8 @@ export default function Campo({ perfil }) {
   const ops = perfil === 'operaciones'
   const [params, setParams] = useSearchParams()
   const pm_ = params.get('m')
-  const modo = MODOS[pm_] && (ops ? OPS.includes(pm_) || pm_ === 'ficha' : !MODOS[pm_].soloOps) ? pm_ : null
+  // almacén solo entra a ver preventivos (desde su propio link)
+  const modo = MODOS[pm_] && (perfil === 'almacen' ? pm_ === 'pm' : ops ? OPS.includes(pm_) || pm_ === 'ficha' : !MODOS[pm_].soloOps) ? pm_ : null
   const equipoId = params.get('e')
   const [q, setQ] = useState('')
   const [ok, setOk] = useState('')
