@@ -8,15 +8,22 @@ const dur = (ms) => {
   return d ? `${d} d ${h} h` : `${h} h ${m % 60} min`
 }
 
-// Tablero en vivo: operativo / no operativo. Marcar cambia el estado real del equipo (cuenta en la DM).
+// Tablero en vivo: operativo (verde) / en taller (amarillo) / no operativo (rojo). Cambia el estado real del equipo (cuenta en la DM).
+const EST = {
+  operativo:        { txt: 'OPERATIVO',    card: 'border-emerald-500 bg-emerald-50', badge: 'bg-emerald-600', btn: 'border-emerald-300 text-emerald-700 active:bg-emerald-50', ok: 'bg-emerald-600' },
+  en_mantenimiento: { txt: 'EN TALLER',    card: 'border-amber-400 bg-amber-50',     badge: 'bg-amber-500',   btn: 'border-amber-300 text-amber-700 active:bg-amber-50',     ok: 'bg-amber-500' },
+  inoperativo:      { txt: 'NO OPERATIVO', card: 'border-red-500 bg-red-50',         badge: 'bg-red-600',     btn: 'border-red-300 text-red-700 active:bg-red-50',           ok: 'bg-red-600' },
+  stand_by:         { txt: 'STAND BY',     card: 'border-slate-300 bg-slate-50',     badge: 'bg-slate-500' },
+}
+const ORDEN = { inoperativo: 0, en_mantenimiento: 1, stand_by: 2, operativo: 3 }
 export default function OperativosEnVivo({ puedeMarcar = false }) {
   const { data = [], isLoading } = useEquipos({ refetchInterval: 30_000 })
   const [ahora, setAhora] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setAhora(Date.now()), 1000); return () => clearInterval(t) }, [])
 
   const lista = data.filter(e => e.estado !== 'fuera_servicio')
-    .sort((a, b) => (a.estado === 'operativo') - (b.estado === 'operativo') || (a.codigo || '').localeCompare(b.codigo || ''))
-  const ok = lista.filter(e => e.estado === 'operativo').length
+    .sort((a, b) => (ORDEN[a.estado] ?? 0) - (ORDEN[b.estado] ?? 0) || (a.codigo || '').localeCompare(b.codigo || ''))
+  const n = (est) => lista.filter(e => e.estado === est).length
   const reloj = new Date(ahora)
 
   return (
@@ -28,9 +35,10 @@ export default function OperativosEnVivo({ puedeMarcar = false }) {
         </div>
         <div className="mt-1 text-5xl font-black tabular-nums tracking-tight">{reloj.toLocaleTimeString('es-PE', { hour12: false })}</div>
         <div className="text-sm capitalize text-slate-400">{reloj.toLocaleDateString('es-PE', { weekday: 'long', day: '2-digit', month: 'long' })}</div>
-        <div className="mt-3 flex gap-2 text-sm font-bold">
-          <span className="rounded-lg bg-emerald-600 px-3 py-1.5 tabular-nums">{ok} operativos</span>
-          <span className="rounded-lg bg-red-600 px-3 py-1.5 tabular-nums">{lista.length - ok} no operativos</span>
+        <div className="mt-3 flex flex-wrap gap-2 text-sm font-bold">
+          <span className="rounded-lg bg-emerald-600 px-3 py-1.5 tabular-nums">{n('operativo')} operativos</span>
+          <span className="rounded-lg bg-amber-500 px-3 py-1.5 tabular-nums">{n('en_mantenimiento')} en taller</span>
+          <span className="rounded-lg bg-red-600 px-3 py-1.5 tabular-nums">{n('inoperativo')} no operativos</span>
         </div>
       </div>
       {isLoading && <p className="text-center text-slate-500">Cargando…</p>}
@@ -43,60 +51,68 @@ export default function OperativosEnVivo({ puedeMarcar = false }) {
 
 function Tarjeta({ e, ahora, puedeMarcar }) {
   const marcar = useMarcarOperativo()
-  const [abierto, setAbierto] = useState(false)
+  const [destino, setDestino] = useState(null)
   const [hora, setHora] = useState('')
   const [motivo, setMotivo] = useState('')
   const [err, setErr] = useState('')
-  const op = e.estado === 'operativo'
-  const sb = e.estado === 'stand_by'
-  const abrir = () => { setHora(local(new Date())); setMotivo(''); setErr(''); setAbierto(true) }
-  const confirmar = () => marcar.mutate({ equipo: e, operativo: !op, hora, motivo }, {
-    onSuccess: () => setAbierto(false), onError: x => setErr(x.message),
+  const est = EST[e.estado] || EST.inoperativo
+  const parado = e.estado !== 'operativo' && e.estado !== 'stand_by'
+  const sigueParada = destino && destino !== 'operativo' && parado && !!e.inoperativo_desde // taller <-> no operativo: no pide hora
+  const abrir = (d) => { setDestino(d); setHora(local(new Date())); setMotivo(''); setErr('') }
+  const confirmar = () => marcar.mutate({ equipo: e, estado: destino, hora, motivo }, {
+    onSuccess: () => setDestino(null), onError: x => setErr(x.message),
   })
+  const opciones = ['operativo', 'en_mantenimiento', 'inoperativo'].filter(x => x !== e.estado)
 
   return (
-    <li className={`rounded-2xl border-2 px-4 py-3 shadow-sm ${op ? 'border-emerald-500 bg-emerald-50' : sb ? 'border-amber-400 bg-amber-50' : 'border-red-500 bg-red-50'}`}>
+    <li className={`rounded-2xl border-2 px-4 py-3 shadow-sm ${est.card}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-2xl font-black text-slate-900">{e.codigo}</p>
           <p className="truncate text-xs text-slate-500">{e.tipo || e.nombre}</p>
         </div>
-        <span className={`shrink-0 rounded-lg px-2.5 py-1 text-sm font-black text-white ${op ? 'bg-emerald-600' : sb ? 'bg-amber-500' : 'bg-red-600'}`}>
-          {op ? 'OPERATIVO' : sb ? 'STAND BY' : 'NO OPERATIVO'}
-        </span>
+        <span className={`shrink-0 rounded-lg px-2.5 py-1 text-sm font-black text-white ${est.badge}`}>{est.txt}</span>
       </div>
-      {!op && !sb && e.inoperativo_desde && (
-        <p className="mt-1 text-sm text-red-800">
-          Desde <b className="tabular-nums">{hm(e.inoperativo_desde)}</b> · <b className="tabular-nums">{dur(ahora - new Date(e.inoperativo_desde))}</b>
+      {parado && e.inoperativo_desde && (
+        <p className="mt-1 text-sm text-slate-800">
+          Parado desde <b className="tabular-nums">{hm(e.inoperativo_desde)}</b> · <b className="tabular-nums">{dur(ahora - new Date(e.inoperativo_desde))}</b>
         </p>
       )}
-      {!op && e.motivo_inop && <p className="mt-0.5 text-sm text-slate-700">Motivo: {e.motivo_inop}</p>}
+      {parado && e.motivo_inop && <p className="mt-0.5 text-sm text-slate-700">Motivo: {e.motivo_inop}</p>}
 
-      {puedeMarcar && !abierto && (
-        <button type="button" onClick={abrir}
-          className={`mt-2 w-full rounded-lg border px-3 py-2 text-sm font-bold ${op ? 'border-red-300 bg-white text-red-700 active:bg-red-50' : 'border-emerald-300 bg-white text-emerald-700 active:bg-emerald-50'}`}>
-          {op ? 'Marcar NO operativo' : 'Marcar OPERATIVO'}
-        </button>
+      {puedeMarcar && !destino && (
+        <div className="mt-2 flex gap-2">
+          {opciones.map(d => (
+            <button key={d} type="button" onClick={() => abrir(d)}
+              className={`flex-1 rounded-lg border bg-white px-2 py-2 text-xs font-bold ${EST[d].btn}`}>
+              {EST[d].txt}
+            </button>
+          ))}
+        </div>
       )}
-      {abierto && (
+      {destino && (
         <div className="mt-2 flex flex-col gap-2 rounded-xl bg-white p-3">
-          <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
-            {op ? 'No operativo desde' : 'Operativo desde'}
-            <input type="datetime-local" value={hora} max={local(new Date())} onChange={ev => setHora(ev.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-base" />
-          </label>
-          {op && (
+          <p className="text-sm font-bold text-slate-800">Pasar a <span className={`rounded px-1.5 py-0.5 text-white ${EST[destino].badge}`}>{EST[destino].txt}</span></p>
+          {!sigueParada && (
+            <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+              Desde
+              <input type="datetime-local" value={hora} max={local(new Date())} onChange={ev => setHora(ev.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-base" />
+            </label>
+          )}
+          {sigueParada && <p className="text-xs text-slate-500">La parada sigue contando desde {hm(e.inoperativo_desde)}.</p>}
+          {destino !== 'operativo' && (
             <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
               Motivo (opcional)
-              <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder="Ej. falla dirección"
+              <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder={e.motivo_inop || 'Ej. falla dirección'}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
             </label>
           )}
           {err && <p className="text-sm text-red-700">{err}</p>}
           <div className="flex gap-2">
-            <button type="button" onClick={() => setAbierto(false)} className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Cancelar</button>
-            <button type="button" onClick={confirmar} disabled={!hora || marcar.isPending}
-              className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold text-white disabled:opacity-60 ${op ? 'bg-red-600' : 'bg-emerald-600'}`}>
+            <button type="button" onClick={() => setDestino(null)} className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Cancelar</button>
+            <button type="button" onClick={confirmar} disabled={(!sigueParada && !hora) || marcar.isPending}
+              className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold text-white disabled:opacity-60 ${EST[destino].ok}`}>
               {marcar.isPending ? 'Guardando…' : 'Confirmar'}
             </button>
           </div>

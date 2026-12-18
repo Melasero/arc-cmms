@@ -9,7 +9,7 @@ import { Button } from '../components/ui/Button'
 import { TT, dmColor } from './Dashboard'
 import { usePartesTurno } from '../hooks/usePartesTurno'
 
-const ESTADO_LBL = { operativo: 'Operativo', fuera_servicio: 'Inoperativo', en_mantenimiento: 'En mantenimiento', stand_by: 'Stand-by' }
+const ESTADO_LBL = { operativo: 'Operativo', fuera_servicio: 'Inoperativo', en_mantenimiento: 'En taller', inoperativo: 'No operativo', stand_by: 'Stand-by' }
 const fmt = (v) => (v == null ? '—' : v.toFixed(1))
 
 function exportCSV(rows, mes) {

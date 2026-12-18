@@ -5,7 +5,7 @@ import { r1 } from '../lib/disponibilidad'
 
 const H = 3600000
 const ABIERTAS = new Set(['abierta', 'en_proceso', 'pendiente'])
-const NO_OPERATIVO = new Set(['fuera_servicio', 'en_mantenimiento'])
+const NO_OPERATIVO = new Set(['fuera_servicio', 'en_mantenimiento', 'inoperativo'])
 
 // Mismos datos (y caché) que el Dashboard: equipos + OTs
 export const useDatosCmms = () => useQuery({ queryKey: ['kpis'], queryFn: fetchDatos, staleTime: 1000 * 60 * 2 })

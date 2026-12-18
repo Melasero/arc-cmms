@@ -1126,7 +1126,7 @@ export default function Campo({ perfil }) {
   const term = q.trim().toLowerCase()
   const inop = (e) => e.estado && e.estado !== 'operativo' && e.estado !== 'stand_by'
   const lista = equipos.filter(e => {
-    if (inop(e)) return false                              // solo operativos en móvil
+    if (e.estado === 'fuera_servicio') return false       // en taller / no operativo siguen visibles
     if (modo === 'frenos' && e.linea === 'amarilla') return false // frenos: solo línea blanca
     return !term || e.codigo?.toLowerCase().includes(term) || e.nombre?.toLowerCase().includes(term) || e.tipo?.toLowerCase().includes(term)
   })
@@ -1146,7 +1146,7 @@ export default function Campo({ perfil }) {
         ) : <span className="w-3" />}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-bold">{titulo}</h1>
-          {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}{inop(equipo) && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 font-bold text-white">INOPERATIVO</span>}</p>}
+          {equipo && <p className="truncate text-xs text-white/80">{M.label} · {equipo.tipo || equipo.nombre}{inop(equipo) && <span className={`ml-2 rounded-full px-2 py-0.5 font-bold text-white ${equipo.estado === 'en_mantenimiento' ? 'bg-amber-500' : 'bg-red-600'}`}>{equipo.estado === 'en_mantenimiento' ? 'EN TALLER' : 'INOPERATIVO'}</span>}</p>}
         </div>
       </header>
 
@@ -1203,7 +1203,7 @@ export default function Campo({ perfil }) {
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => ops || o.area !== 'operaciones'} />}
         {modo === 'obs_operadores' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => o.area === 'operaciones'} />}
         {modo === 'almacen' && <BuscarAlmacen />}
-        {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => !inop(e))} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
+        {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => e.estado !== 'fuera_servicio')} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
           <div className="flex flex-col gap-3">
@@ -1222,7 +1222,7 @@ export default function Campo({ perfil }) {
                       className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-left active:bg-slate-100">
                       <div className="min-w-0 flex-1">
                         <p className="font-bold text-slate-900">{e.codigo} <span className="font-normal text-slate-500">· {e.tipo || e.nombre}</span>
-                          {inop(e) && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 align-middle text-[11px] font-bold text-white">INOPERATIVO</span>}</p>
+                          {inop(e) && <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-[11px] font-bold text-white ${e.estado === 'en_mantenimiento' ? 'bg-amber-500' : 'bg-red-600'}`}>{e.estado === 'en_mantenimiento' ? 'EN TALLER' : 'INOPERATIVO'}</span>}</p>
                         <p className={`truncate text-sm font-medium tabular-nums ${TONO[i.c]}`}>{i.t}</p>
                       </div>
                       <ChevronRight size={20} className="shrink-0 text-slate-400" />

@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 export const DM_META = 88
 const H = 3600000
 const FALLA = new Set(['correctivo', 'emergencia'])
-const NO_OPERATIVO = new Set(['fuera_servicio', 'en_mantenimiento'])
+const NO_OPERATIVO = new Set(['fuera_servicio', 'en_mantenimiento', 'inoperativo'])
 const ABIERTAS = new Set(['abierta', 'en_proceso', 'pendiente'])
 
 // PostgREST devuelve máx. 1000 filas por request: paginar hasta traer todo
