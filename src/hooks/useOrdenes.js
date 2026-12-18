@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
+import { OT_VIVO } from './useEquipos'
 
 const invalidar = (qc) => { qc.invalidateQueries({ queryKey: ['ordenes'] }); qc.invalidateQueries({ queryKey: ['kpis'] }) }
 
@@ -87,6 +88,12 @@ export function useUpdateOT() {
         .select()
         .single()
       if (error) throw error
+      // cerrar en la PC la OT de una parada de Operativos en vivo → el equipo vuelve a operativo
+      if (data.estado === 'cerrada' && data.creado_por === OT_VIVO) {
+        const { error: e2 } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null })
+          .eq('id', data.equipo_id).in('estado', ['en_mantenimiento', 'inoperativo'])
+        if (e2) throw e2
+      }
       return data
     },
     onSuccess: () => invalidar(qc),

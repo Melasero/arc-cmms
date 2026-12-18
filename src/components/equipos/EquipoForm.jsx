@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { Modal } from '../ui/Modal'
 import { Input, Select, Textarea } from '../ui/Input'
 import { Button } from '../ui/Button'
-import { useCreateEquipo, useUpdateEquipo } from '../../hooks/useEquipos'
+import { useCreateEquipo, useUpdateEquipo, cerrarParada } from '../../hooks/useEquipos'
 import { TIPOS_EQUIPO_BLANCA, TIPOS_EQUIPO_AMARILLA, ESTADO_EQUIPO } from '../../lib/constants'
 
 const EMPTY = {
@@ -61,14 +61,7 @@ export function EquipoForm({ open, onClose, equipo }) {
       if (volviendo) {
         const a = new Date(equipo.inoperativo_desde), b = new Date(operativoDesde)
         if (!(b > a) || b > new Date()) { setErr(`"Operativo desde" debe estar entre ${a.toLocaleString()} y ahora`); return }
-        const { error } = await supabase.from('ordenes_trabajo').insert({
-          equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
-          titulo: `Parada prolongada (${equipo.estado.replace(/_/g, ' ')})`,
-          trabajos_realizados: `Equipo inoperativo del ${a.toLocaleString()} al ${b.toLocaleString()}`,
-          fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: b.toISOString(),
-          horas_trabajo: Math.round((b - a) / 36e5 * 10) / 10, creado_por: 'Cambio de estado del equipo',
-        })
-        if (error) throw error
+        await cerrarParada(equipo, b, 'Cambio de estado del equipo')
         qc.invalidateQueries()
       }
       if (isEdit) await update.mutateAsync({ id: equipo.id, ...payload })

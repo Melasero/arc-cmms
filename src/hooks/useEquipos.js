@@ -2,6 +2,27 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 
 const KEY = ['equipos']
+export const OT_VIVO = 'Operativos en vivo'
+
+// Al volver a operativo: cierra la OT abierta de la parada (la creó Operativos en vivo); si no hay, registra la parada como OT cerrada
+export async function cerrarParada(equipo, t, creadoPor = OT_VIVO) {
+  const a = new Date(equipo.inoperativo_desde)
+  const rango = `Equipo inoperativo del ${a.toLocaleString('es-PE')} al ${t.toLocaleString('es-PE')}`
+  const horas_trabajo = Math.round((t - a) / 36e5 * 10) / 10
+  const { data: abierta, error: e1 } = await supabase.from('ordenes_trabajo').select('id')
+    .eq('equipo_id', equipo.id).eq('creado_por', OT_VIVO).in('estado', ['abierta', 'en_proceso', 'pendiente'])
+    .order('fecha_apertura', { ascending: false }).limit(1).maybeSingle()
+  if (e1) throw e1
+  const { error } = abierta
+    ? await supabase.from('ordenes_trabajo').update({ estado: 'cerrada', fecha_cierre: t.toISOString(), horas_trabajo, trabajos_realizados: rango }).eq('id', abierta.id)
+    : await supabase.from('ordenes_trabajo').insert({
+        equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
+        titulo: `Parada: ${equipo.motivo_inop || (equipo.estado === 'en_mantenimiento' ? 'en taller' : equipo.estado.replace(/_/g, ' '))}`,
+        trabajos_realizados: rango, fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: t.toISOString(),
+        horas_trabajo, creado_por: creadoPor,
+      })
+  if (error) throw error
+}
 
 async function fetchEquipos() {
   const { data, error } = await supabase
@@ -33,22 +54,22 @@ export function useMarcarOperativo() {
       const t = new Date(hora)
       if (isNaN(t) || t > new Date(Date.now() + 120_000)) throw new Error('La hora no puede ser futura')
       if (estado !== 'operativo') {
+        const m = motivo?.trim() || null
         const { error } = await supabase.from('equipos')
-          .update({ estado, inoperativo_desde: t.toISOString(), motivo_inop: motivo?.trim() || null }).eq('id', equipo.id)
+          .update({ estado, inoperativo_desde: t.toISOString(), motivo_inop: m }).eq('id', equipo.id)
         if (error) throw error
+        // la parada queda como OT abierta; se cierra sola al volver a operativo (o al cerrarla en la PC)
+        const { error: e2 } = await supabase.from('ordenes_trabajo').insert({
+          equipo_id: equipo.id, tipo: 'correctivo', estado: 'en_proceso', aplica_dm: true, sistema: 'OTROS',
+          titulo: `Parada: ${m || (estado === 'en_mantenimiento' ? 'en taller' : 'no operativo')}`,
+          fecha_apertura: t.toISOString(), fecha_inicio: t.toISOString(), creado_por: OT_VIVO,
+        })
+        if (e2) throw e2
         return
       }
       if (equipo.inoperativo_desde) {
-        const a = new Date(equipo.inoperativo_desde)
-        if (!(t > a)) throw new Error(`Debe ser después de ${a.toLocaleString('es-PE')}`)
-        const { error } = await supabase.from('ordenes_trabajo').insert({
-          equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
-          titulo: `Parada: ${equipo.motivo_inop || (equipo.estado === 'en_mantenimiento' ? 'en taller' : equipo.estado.replace(/_/g, ' '))}`,
-          trabajos_realizados: `Equipo inoperativo del ${a.toLocaleString('es-PE')} al ${t.toLocaleString('es-PE')}`,
-          fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: t.toISOString(),
-          horas_trabajo: Math.round((t - a) / 36e5 * 10) / 10, creado_por: 'Operativos en vivo',
-        })
-        if (error) throw error
+        if (!(t > new Date(equipo.inoperativo_desde))) throw new Error(`Debe ser después de ${new Date(equipo.inoperativo_desde).toLocaleString('es-PE')}`)
+        await cerrarParada(equipo, t)
       }
       const { error } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null }).eq('id', equipo.id)
       if (error) throw error
