@@ -230,7 +230,8 @@ function EquipoCard({ equipo, ultimo }) {
 const FILTROS = ['Todos', 'Vencidos', 'Próximos', 'Al día']
 
 export default function RevisionesTecnicas() {
-  const { equipos, ultimos, isLoading, error } = useRevisionesTecnicas()
+  const { equipos: todos, ultimos, isLoading, error } = useRevisionesTecnicas()
+  const equipos = todos.filter(e => e.estado !== 'fuera_servicio')
   const [filtro, setFiltro] = useState('Todos')
   const [linea, setLinea] = useState('todos')
 

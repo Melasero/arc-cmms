@@ -221,7 +221,8 @@ function EquipoCard({ equipo, ultimo }) {
 const FILTROS = ['Todos', 'Vencidos', 'Próximos', 'Al día']
 
 export default function Monoxido() {
-  const { equipos, ultimos, isLoading, error } = useMonoxido()
+  const { equipos: todos, ultimos, isLoading, error } = useMonoxido()
+  const equipos = todos.filter(e => e.estado !== 'fuera_servicio')
   const [filtro, setFiltro] = useState('Todos')
   const [linea, setLinea] = useState('todos')
   const [formato, setFormato] = useState(false)

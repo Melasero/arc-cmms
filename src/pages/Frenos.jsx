@@ -184,13 +184,12 @@ function EquipoCard({ equipo, ultimo }) {
 const FILTROS = ['Todos', 'Vencidos', 'Próximos', 'Al día']
 
 export default function Frenos() {
-  const { equipos, ultimos, isLoading, error } = useFrenosData()
+  const { equipos: todos, ultimos, isLoading, error } = useFrenosData()
+  const equipos = todos.filter(e => e.estado !== 'fuera_servicio' && e.linea !== 'amarilla') // línea amarilla no tiene programa de frenos
   const [filtro, setFiltro] = useState('Todos')
-  const [linea, setLinea] = useState('blanca')
 
   const equiposFiltrados = equipos
     .filter(e => {
-      if (linea !== 'todos' && e.linea !== linea) return false
       const dias = ultimos[e.id] ? diasDesde(ultimos[e.id].fecha) : null
       const estado = estadoIntervalo(dias, FRENOS_INTERVALO)
       if (filtro === 'Vencidos' && estado !== 'vencido') return false
@@ -241,16 +240,6 @@ export default function Frenos() {
                 filtro === f ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:text-slate-700'
               }`}>
               {f}
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-1 bg-white border border-slate-200 rounded-lg p-1">
-          {['todos', 'blanca', 'amarilla'].map(l => (
-            <button key={l} onClick={() => setLinea(l)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer capitalize ${
-                linea === l ? 'bg-slate-700 text-white' : 'text-slate-500 hover:text-slate-700'
-              }`}>
-              {l === 'todos' ? 'Todas las líneas' : `Línea ${l}`}
             </button>
           ))}
         </div>

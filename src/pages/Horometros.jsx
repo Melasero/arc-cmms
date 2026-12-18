@@ -36,7 +36,7 @@ export default function Horometros() {
   const refs = useRef({})
   const fileRef = useRef(null)
 
-  const lista = equipos.filter(e => !soloOp || e.estado === 'operativo')
+  const lista = equipos.filter(e => !soloOp || e.estado !== 'fuera_servicio')
   const cambios = equipos.filter(e => vals[e.id]?.horas !== '' && vals[e.id]?.horas != null && !isNaN(Number(vals[e.id].horas)))
   const bajan = cambios.filter(e => e.horas_uso != null && Number(vals[e.id].horas) < Number(e.horas_uso))
 
@@ -103,7 +103,7 @@ export default function Horometros() {
             className="border border-slate-200 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-emerald-500" />
         </label>
         <div className="flex rounded-lg border border-slate-200 overflow-hidden text-sm">
-          {[[true, 'Operativos'], [false, 'Todos']].map(([v, l]) => (
+          {[[true, 'En servicio'], [false, 'Todos']].map(([v, l]) => (
             <button key={l} onClick={() => setSoloOp(v)}
               className={`px-3 py-2 ${soloOp === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>{l}</button>
           ))}

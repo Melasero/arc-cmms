@@ -248,7 +248,8 @@ function EquipoCard({ e, pend, onClick }) {
 }
 
 export default function Observaciones({ embebido = false }) {
-  const { data: equipos = [], isLoading } = useEquipos()
+  const { data: todos = [], isLoading } = useEquipos()
+  const equipos = todos.filter(e => e.estado !== 'fuera_servicio')
   const { data: todasAll = [] } = useObservaciones(null)
   const todas = todasAll.filter(o => o.area !== 'operaciones')
   const [selected, setSelected] = useState(null)
