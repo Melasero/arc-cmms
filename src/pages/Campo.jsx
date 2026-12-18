@@ -744,19 +744,18 @@ function FormNeu({ e, last, onOk }) {
     return hist[j].fecha
   })
   const [f, setF] = useState(() => {
-    const s = { fecha: hoy() }
+    // si el horómetro del equipo es de hoy, viene puesto
+    const s = { fecha: hoy(), horometro: e.horas_uso != null && e.fecha_horometro?.slice(0, 10) === hoy() ? e.horas_uso : '' }
     POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) s[k] = last?.[k] ?? '' })
     return s
   })
   const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target.value }))
   const mins = POS_NEU.map((_, i) => minCocada(mmOrNull(f[`p${i + 1}e`]), mmOrNull(f[`p${i + 1}i`])))
   const cuenta = (st) => mins.filter(m => cocadaStatus(m) === st).length
-  // shortcut: solo se guarda el último horómetro del equipo; si es de la misma fecha, la medición lo lleva
-  const horoDia = e.horas_uso != null && e.fecha_horometro?.slice(0, 10) === f.fecha ? Number(e.horas_uso) : null
   const submit = async (ev) => {
     ev.preventDefault()
     const payload = { equipo_id: e.id, fecha: f.fecha }
-    if (horoDia != null) payload.horometro = horoDia
+    if (f.horometro !== '') payload.horometro = Number(f.horometro)
     POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
     await reg.mutateAsync(payload)
     onOk('Medición de neumáticos guardada')
@@ -772,8 +771,10 @@ function FormNeu({ e, last, onOk }) {
         </p>
         {last && <p className="mt-1 text-xs text-slate-500">Los campos vienen con la última medición. Cambia solo los que midas hoy.</p>}
       </div>
-      <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
-      <p className="-mt-2 text-xs text-slate-500">{horoDia != null ? `Se guarda con el horómetro de esa fecha: ${num(horoDia)} h` : 'No hay horómetro registrado en esa fecha; se guarda sin horómetro.'}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+        <Campo_ label="Horómetro (h)"><input type="number" inputMode="decimal" step="any" value={f.horometro} onChange={set('horometro')} className={inputCls} /></Campo_>
+      </div>
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
           <span>Cocada (mm)</span><span className="text-center">Ext</span><span className="text-center">Int</span>
