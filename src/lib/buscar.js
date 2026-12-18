@@ -12,3 +12,13 @@ const valores = (v) => v == null ? []
 export const textoDe = (...partes) => norm(partes.flatMap(valores).join(' ').replace(/_/g, ' '))
 // todas las palabras deben aparecer (en cualquier orden)
 export const coincide = (texto, q) => norm(q).split(/\s+/).filter(Boolean).every(w => texto.includes(w))
+
+// Filtro por día y turno (guardia): día 07:00–18:59 · noche 19:00–06:59 del día siguiente · sin turno = día calendario.
+// La OT entra si se abrió, inició o cerró dentro de ese rango. Turno sin día = hoy.
+export const hoyISO = () => new Date().toLocaleDateString('en-CA')
+export function enTurno(o, dia, turno) {
+  if (!dia && !turno) return true
+  const base = new Date(`${dia || hoyISO()}T00:00`).getTime(), h = 3600e3
+  const [ini, fin] = turno === 'dia' ? [base + 7 * h, base + 19 * h] : turno === 'noche' ? [base + 19 * h, base + 31 * h] : [base, base + 24 * h]
+  return [o.fecha_apertura, o.fecha_inicio, o.fecha_cierre].some(f => { const t = f && new Date(f).getTime(); return t >= ini && t < fin })
+}

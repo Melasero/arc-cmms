@@ -9,7 +9,7 @@ import { OTDetalle } from '../components/ordenes/OTDetalle'
 import { DigitalizarCuaderno } from '../components/reportes/DigitalizarCuaderno'
 import { useOrdenes, useDeleteOT, useUpdateOT } from '../hooks/useOrdenes'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
-import { textoDe, coincide } from '../lib/buscar'
+import { textoDe, coincide, enTurno } from '../lib/buscar'
 import { useNavigate } from 'react-router-dom'
 import { usePlanPM, pmVis } from '../hooks/useMantenimiento'
 import {
@@ -52,6 +52,8 @@ export function OrdenesTrabajo() {
   const [fTipo, setFTipo] = useState('')
   const [fLinea, setFLinea] = useState('')
   const [fEstado, setFEstado] = useState('')
+  const [fDia, setFDia] = useState('')
+  const [fTurno, setFTurno] = useState('')
 
   const navigate = useNavigate()
   const { pmBase } = usePlanPM()
@@ -71,9 +73,10 @@ export function OrdenesTrabajo() {
     if (fSistema && sistemaDe(o) !== fSistema) return false
     if (fTipo && tipoDe(o) !== fTipo) return false
     if (fLinea && o.equipo?.linea !== fLinea) return false
+    if (!enTurno(o, fDia, fTurno)) return false
     return true
   })
-  }, [ordenes, indice, search, fSistema, fTipo, fLinea, fEstado])
+  }, [ordenes, indice, search, fSistema, fTipo, fLinea, fEstado, fDia, fTurno])
 
   const openNew = () => { setEditOT(null); setShowForm(true) }
   const openEdit = (ot, e) => { e.stopPropagation(); setEditOT(ot); setShowForm(true) }
@@ -122,7 +125,7 @@ export function OrdenesTrabajo() {
 
       {/* Tabla con toolbar de filtros */}
       <div className={`${SURFACE} flex-1 min-h-0 flex flex-col overflow-hidden`}>
-        <div className="border-b border-slate-200 p-3 grid grid-cols-2 md:grid-cols-6 gap-3 shrink-0">
+        <div className="border-b border-slate-200 p-3 grid grid-cols-2 md:grid-cols-8 gap-3 shrink-0">
           <Input placeholder="Buscar en todo: equipo, técnico, trabajo, falla, fecha…" value={search} onChange={e => setSearch(e.target.value)} className="col-span-2" />
           <Select value={fSistema} onChange={e => setFSistema(e.target.value)}>
             <option value="">Todo sistema</option>
@@ -143,10 +146,16 @@ export function OrdenesTrabajo() {
             <option value="en_proceso">En proceso</option>
             <option value="cerrada">Cerrada</option>
           </Select>
-          {(search || fSistema || fTipo || fLinea || fEstado) && (
-            <p className="col-span-2 md:col-span-6 text-xs text-slate-500">
+          <Input type="date" aria-label="Día" value={fDia} onChange={e => setFDia(e.target.value)} />
+          <Select value={fTurno} onChange={e => setFTurno(e.target.value)} aria-label="Turno">
+            <option value="">Todo el día</option>
+            <option value="dia">Turno día 07–19</option>
+            <option value="noche">Turno noche 19–07</option>
+          </Select>
+          {(search || fSistema || fTipo || fLinea || fEstado || fDia || fTurno) && (
+            <p className="col-span-2 md:col-span-8 text-xs text-slate-500">
               {filtered.length} de {ordenes.length} OT ·{' '}
-              <button className="text-sky-700 hover:underline" onClick={() => { setSearch(''); setFSistema(''); setFTipo(''); setFLinea(''); setFEstado('') }}>Limpiar filtros</button>
+              <button className="text-sky-700 hover:underline" onClick={() => { setSearch(''); setFSistema(''); setFTipo(''); setFLinea(''); setFEstado(''); setFDia(''); setFTurno('') }}>Limpiar filtros</button>
             </p>
           )}
         </div>

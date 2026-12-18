@@ -8,7 +8,7 @@ import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirI
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOrdenes } from '../hooks/useOrdenes'
-import { textoDe, coincide } from '../lib/buscar'
+import { textoDe, coincide, enTurno, hoyISO } from '../lib/buscar'
 import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
@@ -856,12 +856,16 @@ function BuscadorGlobal({ q, equipos, ir, limpiar }) {
 function HistoricoGlobal({ inicial = '' }) {
   const { data = [], isLoading, error } = useOrdenes()
   const [q, setQ] = useState(inicial)
+  const [dia, setDia] = useState('')
+  const [turno, setTurno] = useState('')
   const indice = useMemo(() => new Map(data.map(o => [o.id, textoDe(o)])), [data])
   if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando historial…</p>
   if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Error: {error.message}</p>
   // sin búsqueda: las últimas 80; con búsqueda: en todas las OT (se muestran hasta 150)
-  const hallados = q.trim() ? data.filter(o => coincide(indice.get(o.id), q)) : data
-  const filtradas = hallados.slice(0, q.trim() ? 150 : 80)
+  const filtro = q.trim() || dia || turno
+  const hallados = filtro ? data.filter(o => enTurno(o, dia, turno) && coincide(indice.get(o.id), q)) : data
+  const filtradas = hallados.slice(0, filtro ? 150 : 80)
+  const chip = (on) => `min-h-11 flex-1 rounded-xl border px-2 text-sm font-bold ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-slate-700'}`
   const esCerradaVivo = (o) => o.estado === 'cerrada' && o.creado_por === 'Operativos en vivo'
   return (
     <div>
@@ -871,8 +875,18 @@ function HistoricoGlobal({ inicial = '' }) {
           className="w-full min-h-12 rounded-xl border border-slate-300 bg-white pl-9 pr-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
         {q && <button onClick={() => setQ('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={16} /></button>}
       </div>
-      <p className="mb-3 text-sm text-slate-500">{q.trim() ? `${hallados.length} de ${data.length} OT${hallados.length > filtradas.length ? ` (se muestran ${filtradas.length})` : ''}` : `Últimas ${filtradas.length} de ${data.length} OT`} · más reciente primero</p>
-      {filtradas.length === 0 && <p className="py-6 text-center text-slate-500">Sin resultados para "{q}"</p>}
+      <div className="mb-2 flex gap-2">
+        <input type="date" aria-label="Día" value={dia} onChange={ev => setDia(ev.target.value)}
+          className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900" />
+        <button onClick={() => setDia(dia === hoyISO() ? '' : hoyISO())} className={chip(dia === hoyISO())}>Hoy</button>
+      </div>
+      <div className="mb-3 flex gap-2">
+        {[['', 'Todo el día'], ['dia', 'Día 07–19'], ['noche', 'Noche 19–07']].map(([v, l]) => (
+          <button key={v} onClick={() => setTurno(v)} className={chip(turno === v)}>{l}</button>
+        ))}
+      </div>
+      <p className="mb-3 text-sm text-slate-500">{filtro ? `${hallados.length} de ${data.length} OT${hallados.length > filtradas.length ? ` (se muestran ${filtradas.length})` : ''}` : `Últimas ${filtradas.length} de ${data.length} OT`} · más reciente primero</p>
+      {filtradas.length === 0 && <p className="py-6 text-center text-slate-500">Sin resultados{q && ` para "${q}"`}</p>}
       <ul className="flex flex-col gap-2">
         {filtradas.map(o => {
           const cls = ESTADO_OT_CLR[o.estado] ?? ESTADO_OT_CLR.abierta
