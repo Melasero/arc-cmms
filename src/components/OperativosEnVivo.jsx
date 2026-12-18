@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useEquipos, useMarcarOperativo } from '../hooks/useEquipos'
 import { useRelevos } from '../hooks/useRelevos'
+import { useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+import { Pencil, Check, X } from 'lucide-react'
 
 const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 const hm = (d) => new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -53,18 +56,35 @@ export default function OperativosEnVivo({ puedeMarcar = false }) {
 
 function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   const marcar = useMarcarOperativo()
+  const qc = useQueryClient()
   const [destino, setDestino] = useState(null)
   const [hora, setHora] = useState('')
   const [motivo, setMotivo] = useState('')
+  const [tecnico, setTecnico] = useState('')
   const [err, setErr] = useState('')
+  // edición inline de motivo cuando ya está parado
+  const [editando, setEditando] = useState(false)
+  const [motivoEdit, setMotivoEdit] = useState('')
+  const [tecnicoEdit, setTecnicoEdit] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const inpRef = useRef(null)
   const est = EST[e.estado] || EST.inoperativo
   const parado = e.estado !== 'operativo' && e.estado !== 'stand_by'
   const sigueParada = destino && destino !== 'operativo' && parado && !!e.inoperativo_desde // taller <-> no operativo: no pide hora
-  const abrir = (d) => { setDestino(d); setHora(local(new Date())); setMotivo(''); setErr('') }
-  const confirmar = () => marcar.mutate({ equipo: e, estado: destino, hora, motivo }, {
+  const abrir = (d) => { setDestino(d); setHora(local(new Date())); setMotivo(''); setTecnico(''); setErr('') }
+  const confirmar = () => marcar.mutate({ equipo: e, estado: destino, hora, motivo, tecnico }, {
     onSuccess: () => setDestino(null), onError: x => setErr(x.message),
   })
   const opciones = ['operativo', 'en_mantenimiento', 'inoperativo'].filter(x => x !== e.estado)
+
+  const abrirEdit = () => { setMotivoEdit(e.motivo_inop || ''); setTecnicoEdit(e.tecnico_inop || ''); setEditando(true); setTimeout(() => inpRef.current?.focus(), 50) }
+  const cancelarEdit = () => setEditando(false)
+  const guardarEdit = async () => {
+    setGuardando(true)
+    await supabase.from('equipos').update({ motivo_inop: motivoEdit.trim() || null, tecnico_inop: tecnicoEdit.trim() || null }).eq('id', e.id)
+    qc.invalidateQueries({ queryKey: ['equipos'] })
+    setGuardando(false); setEditando(false)
+  }
 
   return (
     <li className={`rounded-2xl border-2 px-4 py-3 shadow-sm ${est.card}`}>
@@ -80,7 +100,35 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
           Parado desde <b className="tabular-nums">{hm(e.inoperativo_desde)}</b> · <b className="tabular-nums">{dur(ahora - new Date(e.inoperativo_desde))}</b>
         </p>
       )}
-      {parado && e.motivo_inop && <p className="mt-0.5 text-sm text-slate-700">Motivo: {e.motivo_inop}</p>}
+      {/* motivo + técnico con edición inline */}
+      {parado && !editando && (
+        <div className="mt-1 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {e.motivo_inop && <p className="text-sm text-slate-700">📋 {e.motivo_inop}</p>}
+            {e.tecnico_inop && <p className="text-xs text-slate-500">👤 {e.tecnico_inop}</p>}
+            {!e.motivo_inop && !e.tecnico_inop && <p className="text-xs text-slate-400 italic">Sin descripción ni técnico</p>}
+          </div>
+          {puedeMarcar && <button type="button" onClick={abrirEdit} aria-label="Editar descripción" className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 active:bg-slate-300"><Pencil size={15} /></button>}
+        </div>
+      )}
+      {parado && editando && (
+        <div className="mt-1 flex flex-col gap-2 rounded-xl bg-white p-3">
+          <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+            Descripción / motivo
+            <input ref={inpRef} value={motivoEdit} onChange={ev => setMotivoEdit(ev.target.value)} placeholder="Ej. falla en dirección"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+            Técnico responsable
+            <input value={tecnicoEdit} onChange={ev => setTecnicoEdit(ev.target.value)} placeholder="Nombre del técnico"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+          </label>
+          <div className="flex gap-2">
+            <button type="button" onClick={cancelarEdit} className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><X size={14} />Cancelar</button>
+            <button type="button" onClick={guardarEdit} disabled={guardando} className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-60"><Check size={14} />{guardando ? 'Guardando…' : 'Guardar'}</button>
+          </div>
+        </div>
+      )}
 
       {/* contraste con relevos: avisa cuando el estado y lo anotado no cuadran */}
       {e.estado === 'operativo' && relevos.some(x => !x.realizado) && (
@@ -122,11 +170,16 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
           {sigueParada && <p className="text-xs text-slate-500">La parada sigue contando desde {hm(e.inoperativo_desde)}.</p>}
           {(destino !== 'operativo' || parado) && (
             <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
-              {destino === 'operativo' ? 'Trabajo realizado (opcional)' : 'Motivo (opcional)'}
+              {destino === 'operativo' ? 'Trabajo realizado (opcional)' : 'Descripción / motivo (opcional)'}
               <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder={destino === 'operativo' ? (e.motivo_inop || 'Ej. se cambió servo') : (e.motivo_inop || 'Ej. falla dirección')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
             </label>
           )}
+          <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+            Técnico responsable (opcional)
+            <input value={tecnico} onChange={ev => setTecnico(ev.target.value)} placeholder={e.tecnico_inop || 'Nombre del técnico'}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+          </label>
           {err && <p className="text-sm text-red-700">{err}</p>}
           <div className="flex gap-2">
             <button type="button" onClick={() => setDestino(null)} className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Cancelar</button>

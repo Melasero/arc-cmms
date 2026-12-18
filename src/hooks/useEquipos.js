@@ -44,11 +44,11 @@ export function useMarcarOperativo() {
   const qc = useQueryClient()
   return useMutation({
     // estado: 'operativo' | 'en_mantenimiento' (en taller) | 'inoperativo'
-    mutationFn: async ({ equipo, estado, hora, motivo }) => {
+    mutationFn: async ({ equipo, estado, hora, motivo, tecnico }) => {
       const parado = equipo.estado !== 'operativo' && equipo.estado !== 'stand_by' && !!equipo.inoperativo_desde
       if (estado !== 'operativo' && parado) { // taller <-> no operativo: la parada sigue desde la misma hora
         const { error } = await supabase.from('equipos')
-          .update({ estado, motivo_inop: motivo?.trim() || equipo.motivo_inop || null }).eq('id', equipo.id)
+          .update({ estado, motivo_inop: motivo?.trim() || equipo.motivo_inop || null, tecnico_inop: tecnico?.trim() || equipo.tecnico_inop || null }).eq('id', equipo.id)
         if (error) throw error
         return
       }
@@ -56,8 +56,9 @@ export function useMarcarOperativo() {
       if (isNaN(t) || t > new Date(Date.now() + 120_000)) throw new Error('La hora no puede ser futura')
       if (estado !== 'operativo') {
         const m = motivo?.trim() || null
+        const tc = tecnico?.trim() || null
         const { error } = await supabase.from('equipos')
-          .update({ estado, inoperativo_desde: t.toISOString(), motivo_inop: m }).eq('id', equipo.id)
+          .update({ estado, inoperativo_desde: t.toISOString(), motivo_inop: m, tecnico_inop: tc }).eq('id', equipo.id)
         if (error) throw error
         // la parada queda como OT abierta; se cierra sola al volver a operativo (o al cerrarla en la PC)
         const { error: e2 } = await supabase.from('ordenes_trabajo').insert({
@@ -72,7 +73,7 @@ export function useMarcarOperativo() {
         if (!(t > new Date(equipo.inoperativo_desde))) throw new Error(`Debe ser después de ${new Date(equipo.inoperativo_desde).toLocaleString('es-PE')}`)
         await cerrarParada(equipo, t, OT_VIVO, motivo?.trim())
       }
-      const { error } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null }).eq('id', equipo.id)
+      const { error } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null, tecnico_inop: null }).eq('id', equipo.id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries(),
