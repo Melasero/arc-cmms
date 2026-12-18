@@ -7,7 +7,7 @@ import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro } from '../hooks/useMantenimiento'
-import { useCreateOT, useOTsEquipo } from '../hooks/useOrdenes'
+import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
 import { useNeuCocada, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
 import {
   useMonoxido, useRevisionesTecnicas, useFrenosData, useRegistrarMonoxido, useRegistrarRT, useRegistrarFrenosData,
@@ -26,7 +26,7 @@ const MODOS = {
   obs_mec:   { label: 'Ingresar observación mecánica',  icon: Cog,   color: 'bg-slate-700', area: 'mecanica' },
   obs_sol:   { label: 'Ingresar observación soldadura', icon: Flame, color: 'bg-amber-600', area: 'soldadura' },
   obs_operadores: { label: 'Observaciones de operadores', icon: MessageSquarePlus, color: 'bg-sky-700', sinEquipo: true },
-  historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600' },
+  historico: { label: 'Buscar histórico', icon: History, color: 'bg-indigo-600', sinEquipo: true },
   horometro: { label: 'Horómetro',        icon: Gauge,         color: 'bg-sky-600' },
   pm:        { label: 'Preventivo (PM)',  icon: Wrench,        color: 'bg-emerald-600' },
   ot:        { label: 'Orden de trabajo', icon: ClipboardList, color: 'bg-indigo-600' },
@@ -671,6 +671,63 @@ const ESTADO_OT = {
   cerrada:    { l: 'Terminada',  cls: 'bg-emerald-50 text-emerald-700' },
 }
 
+const ESTADO_OT_CLR = {
+  cerrada:    'bg-emerald-100 text-emerald-800',
+  en_proceso: 'bg-amber-100 text-amber-800',
+  abierta:    'bg-sky-100 text-sky-800',
+  cancelada:  'bg-slate-100 text-slate-500',
+}
+const ESTADO_OT_L = { cerrada: 'Cerrada', en_proceso: 'En proceso', abierta: 'Abierta', cancelada: 'Cancelada' }
+
+function HistoricoGlobal() {
+  const { data = [], isLoading, error } = useOTsRecientes(80)
+  const [q, setQ] = useState('')
+  if (isLoading) return <p className="py-10 text-center text-slate-500">Cargando historial…</p>
+  if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Error: {error.message}</p>
+  const filtradas = q.trim()
+    ? data.filter(o => {
+        const txt = [o.titulo, o.trabajos_realizados, o.sistema, o.tipo, o.creado_por,
+          o.equipo?.codigo, o.equipo?.tipo, o.equipo?.nombre].join(' ').toLowerCase()
+        return q.toLowerCase().split(/\s+/).every(p => txt.includes(p))
+      })
+    : data
+  const esCerradaVivo = (o) => o.estado === 'cerrada' && o.creado_por === 'Operativos en vivo'
+  return (
+    <div>
+      <div className="relative mb-3">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        <input value={q} onChange={ev => setQ(ev.target.value)} placeholder="Equipo, trabajo, sistema…"
+          className="w-full min-h-12 rounded-xl border border-slate-300 bg-white pl-9 pr-4 text-base text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30" />
+        {q && <button onClick={() => setQ('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"><X size={16} /></button>}
+      </div>
+      <p className="mb-3 text-sm text-slate-500">{q ? `${filtradas.length} de ${data.length}` : `Últimas ${data.length}`} OT · más reciente primero</p>
+      {filtradas.length === 0 && <p className="py-6 text-center text-slate-500">Sin resultados para "{q}"</p>}
+      <ul className="flex flex-col gap-2">
+        {filtradas.map(o => {
+          const cls = ESTADO_OT_CLR[o.estado] ?? ESTADO_OT_CLR.abierta
+          const lbl = ESTADO_OT_L[o.estado] ?? o.estado
+          const eq = o.equipo
+          return (
+            <li key={o.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-black text-slate-900 tabular-nums">{eq?.codigo ?? '—'} <span className="text-xs font-normal text-slate-500">{eq?.tipo || eq?.nombre}</span></p>
+                  <p className="text-xs text-slate-500 tabular-nums">{fmtF(o.fecha_cierre ?? o.fecha_apertura)}{o.tipo && ` · ${o.tipo}`}{o.sistema && ` · ${o.sistema}`}</p>
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${cls}`}>{lbl}</span>
+              </div>
+              <p className="mt-1.5 text-sm text-slate-800 whitespace-pre-line">
+                {esCerradaVivo(o) && !o.trabajos_realizados ? (o.titulo || '—') : (o.trabajos_realizados || o.titulo || '—')}
+              </p>
+              {o.horometro_cierre != null && <p className="mt-1 text-xs text-slate-400 tabular-nums">{num(o.horometro_cierre)} h{o.horas_trabajo > 0 ? ` · ${o.horas_trabajo} h trabajo` : ''}</p>}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function Historico({ e }) {
   const { data = [], isLoading, error } = useOTsEquipo(e.id)
   const [q, setQ] = useState('')
@@ -1203,6 +1260,7 @@ export default function Campo({ perfil }) {
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => ops || o.area !== 'operaciones'} />}
         {modo === 'obs_operadores' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => o.area === 'operaciones'} />}
         {modo === 'almacen' && <BuscarAlmacen />}
+        {modo === 'historico' && <HistoricoGlobal />}
         {modo === 'equipos' && <VistaEquipos equipos={equipos.filter(e => e.estado !== 'fuera_servicio')} reg={reg} neu={neu} pmCounts={pmCounts} pmBase={pmBase} />}
 
         {modo && !equipo && !M.sinEquipo && (
@@ -1237,7 +1295,7 @@ export default function Campo({ perfil }) {
         {/* Formulario */}
         {modo && equipo && !M.sinEquipo && (
           modo === 'neumaticos' ? <FormNeu key={equipo.id} e={equipo} last={neu.find(x => x.equipo_id === equipo.id)} onOk={onOk} />
-          : modo === 'historico' ? <Historico e={equipo} />
+
           : modo === 'ficha' ? <FichaEquipo e={equipo} reg={reg} neu={neu} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
           : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} />

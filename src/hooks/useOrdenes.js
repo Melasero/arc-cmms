@@ -16,6 +16,21 @@ export function useOrdenes() {
   })
 }
 
+export function useOTsRecientes(limit = 80) {
+  return useQuery({
+    queryKey: ['ordenes_recientes', limit],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('ordenes_trabajo')
+        .select('id, titulo, tipo, estado, sistema, trabajos_realizados, fecha_apertura, fecha_cierre, horometro_cierre, horas_trabajo, creado_por, equipo:equipos(codigo, tipo, nombre)')
+        .order('fecha_apertura', { ascending: false })
+        .limit(limit)
+      if (error) throw error
+      return data ?? []
+    },
+  })
+}
+
 export function useOTsEquipo(equipoId) {
   return useQuery({
     queryKey: ['ordenes_equipo', equipoId],
