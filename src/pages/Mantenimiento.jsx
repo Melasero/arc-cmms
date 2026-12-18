@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react'
 import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package } from 'lucide-react'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
-import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml } from '../components/mantenimiento/formatoCartilla'
+import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml, claveStock } from '../components/mantenimiento/formatoCartilla'
+import { useGdsDe } from '../hooks/useRepuestos'
 import { cartillaDe } from '../data/cartillasPM'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -623,7 +624,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, linea, filtro, busqueda }) {
   )
 }
 
-// Repuestos para los PM proyectados entre dos fechas (solo cálculo; no lee ni toca almacén)
+// Repuestos para los PM proyectados entre dos fechas + cruce con stock de almacén (solo lectura)
 function RepuestosPM({ equipos, hechos, pmCounts, pmBase, hoy, ym }) {
   const finMes = (m) => { const [y, mm] = m.split('-').map(Number); return `${m}-${String(new Date(y, mm, 0).getDate()).padStart(2, '0')}` }
   const [desde, setDesde] = useState(ym === hoy.slice(0, 7) ? hoy : ym + '-01')
@@ -634,6 +635,12 @@ function RepuestosPM({ equipos, hechos, pmCounts, pmBase, hoy, ym }) {
     const [y, mm] = m.split('-').map(Number); const t = new Date(y, mm, 1); m = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`
   }
   const { filas, sinCartilla } = sumarRepuestos(pms)
+  const [conStock, setConStock] = useState(true)
+  // en almacén el mismo código puede estar con y sin guion (1R-0749 / 1R0749): se buscan ambos y se suman
+  const { data: gds, isLoading: cargandoStock } = useGdsDe(filas.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)]))
+  const stock = new Map()
+  for (const g of gds || []) stock.set(claveStock(g.codigo_norm), (stock.get(claveStock(g.codigo_norm)) || 0) + (g.stock_gds || 0))
+  const st = (r) => (r.c && stock.get(claveStock(r.c))) || 0
   const rango = (d, h) => { setDesde(d); setHasta(h) }
   const sem = (() => { const t = new Date(hoy + 'T12:00:00'); t.setDate(t.getDate() + 6); return t.toLocaleDateString('sv') })()
   const inp = 'px-2 py-1.5 border border-slate-300 rounded-lg text-sm'
@@ -645,14 +652,15 @@ function RepuestosPM({ equipos, hechos, pmCounts, pmBase, hoy, ym }) {
         {[['Hoy', hoy, hoy], ['Próximos 7 días', hoy, sem], ['Resto del mes', hoy, finMes(hoy.slice(0, 7))], ['Mes completo', ym + '-01', finMes(ym)]].map(([l, d, h]) => (
           <button key={l} onClick={() => rango(d, h)} className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${desde === d && hasta === h ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{l}</button>
         ))}
-        <button onClick={() => abrirHtml(htmlRepuestos(pms, desde, hasta))} disabled={!pms.length}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"><Printer size={14} /> Imprimir solicitud</button>
+        <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer"><input type="checkbox" checked={conStock} onChange={e => setConStock(e.target.checked)} /> Imprimir con stock y solicitar</label>
+        <button onClick={() => abrirHtml(htmlRepuestos(pms, desde, hasta, conStock ? stock : null))} disabled={!pms.length || (conStock && cargandoStock)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"><Printer size={14} /> Imprimir solicitud</button>
       </div>
       <p className="text-sm text-slate-600 mb-3"><b className="text-slate-900">{pms.length}</b> PM en el rango · <b className="text-slate-900">{filas.length}</b> repuestos/lubricantes
         {sinCartilla.length > 0 && <span className="text-amber-700"> · Sin cartilla (no sumados): {sinCartilla.join(', ')}</span>}</p>
       <div className={`${SURFACE} overflow-x-auto mb-4`}>
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase"><tr><th className="px-3 py-2">Código</th><th className="px-3 py-2">Descripción</th><th className="px-3 py-2">Und</th><th className="px-3 py-2 text-right">Cantidad</th><th className="px-3 py-2">Para</th></tr></thead>
+          <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase"><tr><th className="px-3 py-2">Código</th><th className="px-3 py-2">Descripción</th><th className="px-3 py-2">Und</th><th className="px-3 py-2 text-right">Cantidad</th><th className="px-3 py-2 text-right">Stock almacén</th><th className="px-3 py-2 text-right">Solicitar</th><th className="px-3 py-2">Para</th></tr></thead>
           <tbody>
             {filas.map(r => (
               <tr key={(r.c || r.d) + r.u} className="border-t border-slate-100">
@@ -660,10 +668,12 @@ function RepuestosPM({ equipos, hechos, pmCounts, pmBase, hoy, ym }) {
                 <td className="px-3 py-2 text-slate-700">{r.d}</td>
                 <td className="px-3 py-2 text-slate-500">{r.u}</td>
                 <td className="px-3 py-2 text-right font-bold text-slate-900">{r.n}</td>
+                <td className={`px-3 py-2 text-right ${st(r) ? 'text-emerald-700 font-semibold' : 'text-slate-400'}`}>{cargandoStock ? '…' : st(r)}</td>
+                <td className={`px-3 py-2 text-right font-bold ${r.n - st(r) > 0 ? 'text-red-600' : 'text-emerald-700'}`}>{cargandoStock ? '…' : Math.max(0, Math.round((r.n - st(r)) * 10) / 10)}</td>
                 <td className="px-3 py-2 text-xs text-slate-500">{r.para.join(', ')}</td>
               </tr>
             ))}
-            {!filas.length && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">No hay PM proyectados en ese rango.</td></tr>}
+            {!filas.length && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-500">No hay PM proyectados en ese rango.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -48,13 +48,17 @@ export function sumarRepuestos(pms) {
   return { filas, sinCartilla: [...sinCartilla] }
 }
 
-export function htmlRepuestos(pms, desde, hasta) {
+// stock (opcional): Map código sin guiones → stock en almacén; agrega columnas Stock y Solicitar
+export const claveStock = (c) => (c || '').replace(/[-\s]/g, '').toUpperCase()
+export function htmlRepuestos(pms, desde, hasta, stock) {
   const { filas, sinCartilla } = sumarRepuestos(pms)
   const lista = pms.map(p => `<tr><td>${fmt(p.fecha)}</td><td>${esc(p.equipo.codigo)}</td><td>${esc(p.tipo)}</td><td>${p.estado === 'vencido' ? 'Vencido' : 'Programado'}</td></tr>`).join('')
-  const rows = filas.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.c)}</td><td>${esc(r.d)}</td><td>${esc(r.u)}</td><td class="n"><b>${r.n}</b></td><td>${esc(r.para.join(', '))}</td></tr>`).join('')
+  const st = (r) => (r.c && stock?.get(claveStock(r.c))) || 0
+  const extra = (r) => stock ? `<td class="n">${st(r)}</td><td class="n"><b>${Math.max(0, Math.round((r.n - st(r)) * 10) / 10)}</b></td>` : ''
+  const rows = filas.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.c)}</td><td>${esc(r.d)}</td><td>${esc(r.u)}</td><td class="n"><b>${r.n}</b></td>${extra(r)}<td>${esc(r.para.join(', '))}</td></tr>`).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>Repuestos PM ${esc(desde)} a ${esc(hasta)}</title><style>${CSS}</style></head>
 <body onload="window.print()"><h1>REPUESTOS PARA PM PROYECTADOS — del ${fmt(desde)} al ${fmt(hasta)}</h1>
-<h2>RESUMEN A PEDIR</h2><table><tr><th>#</th><th>Código</th><th>Descripción</th><th>Und</th><th class="n">Cantidad</th><th>Para</th></tr>${rows}</table>
+<h2>RESUMEN A PEDIR</h2><table><tr><th>#</th><th>Código</th><th>Descripción</th><th>Und</th><th class="n">Cantidad</th>${stock ? '<th class="n">Stock almacén</th><th class="n">Solicitar</th>' : ''}<th>Para</th></tr>${rows}</table>
 ${sinCartilla.length ? `<p><b>Sin cartilla (no incluidos):</b> ${esc(sinCartilla.join(', '))}</p>` : ''}
 <h2>PM INCLUIDOS (${pms.length})</h2><table><tr><th>Fecha</th><th>Equipo</th><th>PM</th><th>Estado</th></tr>${lista}</table></body></html>`
 }
