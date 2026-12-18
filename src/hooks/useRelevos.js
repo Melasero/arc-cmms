@@ -3,8 +3,8 @@ import { supabase } from '../lib/supabase'
 
 const KEY = ['relevos']
 
-// Un relevo dura 7 h desde que se anota.
-export const expiraRelevo = (d = new Date()) => new Date(+new Date(d) + 7 * 3600_000)
+// Los relevos NO realizados no expiran (expira = 2099). Solo los ya realizados se limpian tras 7 h.
+export const expiraRelevo = () => '2099-01-01T00:00:00.000Z' // persiste hasta ser marcado
 
 // Guardia: turno día 07:00–18:59 · turno noche 19:00–06:59 (según la hora en que se anotó).
 export const turnoRelevo = (d) => { const h = new Date(d).getHours(); return h >= 7 && h < 19 ? 'dia' : 'noche' }
@@ -14,9 +14,26 @@ export function useRelevos() {
     queryKey: KEY,
     refetchInterval: 60_000,
     queryFn: async () => {
-      const ahora = new Date().toISOString()
-      await supabase.from('relevos').delete().lt('expira', ahora) // limpieza automática
-      const { data, error } = await supabase.from('relevos').select('*').gt('expira', ahora).order('creado', { ascending: false })
+      // Limpiar solo los YA realizados con más de 7 h
+      const corte = new Date(Date.now() - 7 * 3600_000).toISOString()
+      await supabase.from('relevos').delete().eq('realizado', true).lt('creado', corte)
+      // Devolver todos los pendientes + los realizados recientes
+      const { data, error } = await supabase.from('relevos').select('*').order('creado', { ascending: false })
+      if (error) throw error
+      return data ?? []
+    },
+  })
+}
+
+// Relevos pendientes de un equipo específico (para mostrar en OT)
+export function useReleVosPendientes(equipoCodigo) {
+  return useQuery({
+    queryKey: [...KEY, 'pendientes', equipoCodigo],
+    enabled: !!equipoCodigo,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('relevos')
+        .select('*').eq('equipo_codigo', equipoCodigo).eq('realizado', false)
+        .order('creado', { ascending: false })
       if (error) throw error
       return data ?? []
     },
@@ -27,7 +44,9 @@ export function useMarcarRelevo() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, realizado }) => {
-      const { error } = await supabase.from('relevos').update({ realizado }).eq('id', id)
+      // Al marcar realizado, poner expira = ahora+7h para que se limpie en el próximo ciclo
+      const expira = realizado ? new Date(Date.now() + 7 * 3600_000).toISOString() : '2099-01-01T00:00:00.000Z'
+      const { error } = await supabase.from('relevos').update({ realizado, expira }).eq('id', id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),

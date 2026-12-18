@@ -6,7 +6,41 @@ import { Input, Select, Textarea } from '../ui/Input'
 import { useUpdateOT } from '../../hooks/useOrdenes'
 import { BuscarRepuesto } from '../repuestos/BuscarRepuesto'
 import { usd } from '../../lib/repuestos'
-import { CheckCircle2, Clock, Trash2 } from 'lucide-react'
+import { CheckCircle2, Clock, Trash2, Check } from 'lucide-react'
+import { useReleVosPendientes, useMarcarRelevo } from '../../hooks/useRelevos'
+
+const fmtHora = (d) => new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+
+function ReleVosPendientesOT({ equipoCodigo }) {
+  const { data = [] } = useReleVosPendientes(equipoCodigo)
+  const marcar = useMarcarRelevo()
+  if (!data.length) return null
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="mb-2 text-xs font-bold uppercase tracking-wide text-amber-800">⚠ Observaciones pendientes ({data.length})</p>
+      <ul className="flex flex-col gap-1.5">
+        {data.map(r => (
+          <li key={r.id} className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-slate-800">{r.nota}</p>
+              <p className="text-xs text-slate-500 tabular-nums">{fmtHora(r.creado)}{r.creado_por ? ` · ${r.creado_por}` : ''}</p>
+              {r.fotos?.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {r.fotos.map(u => <img key={u} src={u} alt="" className="h-12 w-12 rounded object-cover border border-slate-200" />)}
+                </div>
+              )}
+            </div>
+            <button type="button" onClick={() => marcar.mutate({ id: r.id, realizado: true })}
+              title="Marcar realizado"
+              className="shrink-0 rounded-lg border border-amber-300 bg-white p-1.5 text-amber-700 hover:bg-amber-100 active:bg-amber-200">
+              <Check size={14} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 function Field({ label, value }) {
   return (
@@ -89,6 +123,9 @@ export function OTDetalle({ ot, onClose }) {
           <Badge value={ot.tipo} />
         </div>
         <h3 className="text-slate-900 font-semibold text-base">{ot.titulo}</h3>
+
+        {/* Relevos pendientes del equipo */}
+        <ReleVosPendientesOT equipoCodigo={ot.equipo?.codigo} />
 
         {/* Two-column layout */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
