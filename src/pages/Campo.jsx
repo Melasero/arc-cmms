@@ -751,9 +751,12 @@ function FormNeu({ e, last, onOk }) {
   const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target.value }))
   const mins = POS_NEU.map((_, i) => minCocada(mmOrNull(f[`p${i + 1}e`]), mmOrNull(f[`p${i + 1}i`])))
   const cuenta = (st) => mins.filter(m => cocadaStatus(m) === st).length
+  // shortcut: solo se guarda el último horómetro del equipo; si es de la misma fecha, la medición lo lleva
+  const horoDia = e.horas_uso != null && e.fecha_horometro?.slice(0, 10) === f.fecha ? Number(e.horas_uso) : null
   const submit = async (ev) => {
     ev.preventDefault()
     const payload = { equipo_id: e.id, fecha: f.fecha }
+    if (horoDia != null) payload.horometro = horoDia
     POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
     await reg.mutateAsync(payload)
     onOk('Medición de neumáticos guardada')
@@ -770,6 +773,7 @@ function FormNeu({ e, last, onOk }) {
         {last && <p className="mt-1 text-xs text-slate-500">Los campos vienen con la última medición. Cambia solo los que midas hoy.</p>}
       </div>
       <Campo_ label="Fecha"><input type="date" required value={f.fecha} onChange={set('fecha')} className={inputCls} /></Campo_>
+      <p className="-mt-2 text-xs text-slate-500">{horoDia != null ? `Se guarda con el horómetro de esa fecha: ${num(horoDia)} h` : 'No hay horómetro registrado en esa fecha; se guarda sin horómetro.'}</p>
       <div className="flex flex-col gap-2">
         <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
           <span>Cocada (mm)</span><span className="text-center">Ext</span><span className="text-center">Int</span>
