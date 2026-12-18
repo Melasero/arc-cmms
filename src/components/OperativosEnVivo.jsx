@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEquipos, useMarcarOperativo } from '../hooks/useEquipos'
-import { useRelevos } from '../hooks/useRelevos'
+import { useRelevos, useMarcarRelevo, useCrearRelevo } from '../hooks/useRelevos'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { Pencil, Check, X } from 'lucide-react'
+import { Pencil, Check, X, Plus } from 'lucide-react'
 
 const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 const hm = (d) => new Date(d).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -55,7 +55,11 @@ export default function OperativosEnVivo({ puedeMarcar = false }) {
 }
 
 function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
+  const marcarRelevo = useMarcarRelevo()
+  const crearRelevo = useCrearRelevo()
   const marcar = useMarcarOperativo()
+  const [nuevaFalla, setNuevaFalla] = useState('')
+  const [agregando, setAgregando] = useState(false)
   const qc = useQueryClient()
   const [destino, setDestino] = useState(null)
   const [hora, setHora] = useState('')
@@ -108,7 +112,12 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
             {e.tecnico_inop && <p className="text-xs text-slate-500">👤 {e.tecnico_inop}</p>}
             {!e.motivo_inop && !e.tecnico_inop && <p className="text-xs text-slate-400 italic">Sin descripción ni técnico</p>}
           </div>
-          {puedeMarcar && <button type="button" onClick={abrirEdit} aria-label="Editar descripción" className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 active:bg-slate-300"><Pencil size={15} /></button>}
+          {puedeMarcar && (
+            <div className="flex shrink-0 flex-col gap-1">
+              <button type="button" onClick={abrirEdit} aria-label="Editar descripción" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 active:bg-slate-300"><Pencil size={15} /></button>
+              <button type="button" onClick={() => { setAgregando(true); setNuevaFalla('') }} aria-label="Agregar falla" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 active:bg-slate-300"><Plus size={15} /></button>
+            </div>
+          )}
         </div>
       )}
       {parado && editando && (
@@ -130,6 +139,26 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
         </div>
       )}
 
+      {/* agregar nueva falla/relevo desde el tablero */}
+      {puedeMarcar && agregando && (
+        <div className="mt-2 flex gap-2">
+          <input autoFocus value={nuevaFalla} onChange={ev => setNuevaFalla(ev.target.value)}
+            placeholder="Describe la falla…"
+            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            onKeyDown={ev => {
+              if (ev.key === 'Enter' && nuevaFalla.trim()) {
+                crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: [] })
+                setAgregando(false)
+              }
+              if (ev.key === 'Escape') setAgregando(false)
+            }} />
+          <button type="button" onClick={() => setAgregando(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-200"><X size={16} /></button>
+          <button type="button" disabled={!nuevaFalla.trim() || crearRelevo.isPending}
+            onClick={() => { crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: [] }); setAgregando(false) }}
+            className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"><Check size={16} /></button>
+        </div>
+      )}
+
       {/* contraste con relevos: avisa cuando el estado y lo anotado no cuadran */}
       {e.estado === 'operativo' && relevos.some(x => !x.realizado) && (
         <p className="mt-2 rounded-lg bg-amber-200 px-2 py-1 text-xs font-bold text-amber-900">⚠ Operativo con relevo pendiente</p>
@@ -140,8 +169,17 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
       {relevos.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 border-t border-black/10 pt-2">
           {relevos.map(x => (
-            <li key={x.id} className={`text-sm ${x.realizado ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
-              <span className="mr-1 text-xs font-semibold tabular-nums text-slate-500">Relevo {hm(x.creado).slice(-5)}</span>{x.nota}
+            <li key={x.id} className="flex items-start gap-2">
+              <span className={`flex-1 text-sm ${x.realizado ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
+                <span className="mr-1 text-xs font-semibold tabular-nums text-slate-500">Relevo {hm(x.creado).slice(-5)}</span>{x.nota}
+              </span>
+              {!x.realizado && puedeMarcar && (
+                <button type="button" aria-label="Marcar realizado"
+                  onClick={() => marcarRelevo.mutate({ id: x.id, realizado: true })}
+                  className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-200 active:bg-slate-300">
+                  <Check size={14} />
+                </button>
+              )}
             </li>
           ))}
         </ul>
