@@ -608,13 +608,13 @@ export default function Backlogs() {
       </>}
 
       {/* Modal creación */}
-      <Modal open={showForm} onClose={() => setShowForm(false)}
+      <Modal open={showForm} onClose={() => setShowForm(false)} safeClose
         title={filtro === 'diversos' ? 'Nueva Solicitud Diversa' : 'Nuevo Backlog de Repuesto'} size="lg">
         <BacklogForm esDiverso={filtro === 'diversos'} onClose={() => setShowForm(false)} />
       </Modal>
 
       {/* Modal detalle */}
-      <Modal open={!!selectedId} onClose={() => setSelectedId(null)} title="Detalle del Backlog" size="lg">
+      <Modal open={!!selectedId} onClose={() => setSelectedId(null)} safeClose title="Detalle del Backlog" size="lg">
         {selectedId && <BacklogDetalle backlogId={selectedId} onClose={() => setSelectedId(null)} />}
       </Modal>
     </div>
