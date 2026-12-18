@@ -5,11 +5,20 @@
     <link rel="icon" type="image/png" href="/arc-cmms/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#020617" />
-    <link rel="manifest" href="/arc-cmms/manifest.webmanifest" />
+    <link id="manifest" rel="manifest" href="/arc-cmms/manifest.webmanifest" />
+    <script>
+      // Cada link de celular se instala como su propia app (si no, todos abrían Mantenimiento)
+      (function () {
+        var p = location.pathname, m = 'manifest', t = 'ARC Mantenimiento'
+        if (p.indexOf('/operaciones-movil') > -1) { m = 'manifest-operaciones'; t = 'ARC Operaciones' }
+        else if (p.indexOf('/almacen-movil') > -1) { m = 'manifest-almacen'; t = 'ARC Almacén' }
+        document.getElementById('manifest').href = '/arc-cmms/' + m + '.webmanifest'
+        document.write('<meta name="apple-mobile-web-app-title" content="' + t + '" />')
+      })()
+    </script>
     <link rel="apple-touch-icon" href="/arc-cmms/icon-180.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="ARC Campo" />
     <title>ARC CMMS — Sistema de Mantenimiento</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

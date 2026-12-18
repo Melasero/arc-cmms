@@ -1,0 +1,26 @@
+{
+  "name": "ARC Operaciones",
+  "short_name": "ARC Operaciones",
+  "description": "Estado de equipos, vencimientos y observaciones para operadores",
+  "start_url": "/arc-cmms/operaciones-movil",
+  "scope": "/arc-cmms/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#020617",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/arc-cmms/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/arc-cmms/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "/arc-cmms/operaciones-movil"
+}
