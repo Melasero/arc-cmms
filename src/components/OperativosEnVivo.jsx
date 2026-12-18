@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SISTEMAS } from './ordenes/OTForm'
 import { useEquipos, useMarcarOperativo } from '../hooks/useEquipos'
 import { useRelevos, useMarcarRelevo, useCrearRelevo } from '../hooks/useRelevos'
 import { useQueryClient } from '@tanstack/react-query'
@@ -80,6 +81,7 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   const [hora, setHora] = useState('')
   const [motivo, setMotivo] = useState('')
   const [tecnico, setTecnico] = useState('')
+  const [sistema, setSistema] = useState('')
   const [err, setErr] = useState('')
   // edición inline de motivo cuando ya está parado
   const [editando, setEditando] = useState(false)
@@ -90,8 +92,8 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
   const est = EST[e.estado] || EST.inoperativo
   const parado = e.estado !== 'operativo' && e.estado !== 'stand_by'
   const sigueParada = destino && destino !== 'operativo' && parado && !!e.inoperativo_desde // taller <-> no operativo: no pide hora
-  const abrir = (d) => { setDestino(d); setHora(local(new Date())); setMotivo(''); setTecnico(''); setErr('') }
-  const confirmar = () => marcar.mutate({ equipo: e, estado: destino, hora, motivo, tecnico }, {
+  const abrir = (d) => { setDestino(d); setHora(local(new Date())); setMotivo(''); setTecnico(''); setSistema(''); setErr('') }
+  const confirmar = () => marcar.mutate({ equipo: e, estado: destino, hora, motivo, tecnico, sistema }, {
     onSuccess: () => setDestino(null), onError: x => setErr(x.message),
   })
   const opciones = ['operativo', 'en_mantenimiento', 'inoperativo'].filter(x => x !== e.estado)
@@ -274,6 +276,16 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
               {destino === 'operativo' ? 'Trabajo realizado (opcional)' : 'Descripción / motivo (opcional)'}
               <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder={destino === 'operativo' ? (e.motivo_inop || 'Ej. se cambió servo') : (e.motivo_inop || 'Ej. falla dirección')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
+            </label>
+          )}
+          {destino !== 'operativo' && (
+            <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+              Sistema que se interviene
+              <select value={sistema} onChange={ev => setSistema(ev.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base font-normal">
+                <option value="">{sigueParada ? 'Sin cambio' : 'Seleccionar sistema…'}</option>
+                {SISTEMAS.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
             </label>
           )}
           <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">

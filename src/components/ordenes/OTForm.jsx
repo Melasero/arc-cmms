@@ -65,6 +65,7 @@ export function OTForm({ ot, onClose }) {
   })
   const [durSel, setDurSel] = useState(null)
   const [errors, setErrors] = useState({})
+  const [saveErr, setSaveErr] = useState('')
 
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }))
 
@@ -135,6 +136,7 @@ export function OTForm({ ot, onClose }) {
       onClose()
     } catch (err) {
       console.error('Error al guardar OT:', err)
+      setSaveErr(err?.message || String(err))
     }
   }
 
@@ -242,6 +244,7 @@ export function OTForm({ ot, onClose }) {
         </>
       )}
 
+      {saveErr && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">No se pudo guardar: {saveErr}</p>}
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" onClick={onClose} type="button">Cancelar</Button>
         <Button type="submit" disabled={busy}>

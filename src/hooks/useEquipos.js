@@ -56,12 +56,17 @@ export function useMarcarOperativo() {
   const qc = useQueryClient()
   return useMutation({
     // estado: 'operativo' | 'en_mantenimiento' (en taller) | 'inoperativo'
-    mutationFn: async ({ equipo, estado, hora, motivo, tecnico }) => {
+    mutationFn: async ({ equipo, estado, hora, motivo, tecnico, sistema }) => {
       const parado = equipo.estado !== 'operativo' && equipo.estado !== 'stand_by' && !!equipo.inoperativo_desde
       if (estado !== 'operativo' && parado) { // taller <-> no operativo: la parada sigue desde la misma hora
         const { error } = await supabase.from('equipos')
           .update({ estado, motivo_inop: motivo?.trim() || equipo.motivo_inop || null, tecnico_inop: tecnico?.trim() || equipo.tecnico_inop || null }).eq('id', equipo.id)
         if (error) throw error
+        if (sistema) { // cambia el sistema de la OT abierta de esta parada
+          const { error: e3 } = await supabase.from('ordenes_trabajo').update({ sistema })
+            .eq('equipo_id', equipo.id).eq('creado_por', OT_VIVO).in('estado', ['abierta', 'en_proceso', 'pendiente'])
+          if (e3) throw e3
+        }
         return
       }
       const t = new Date(hora)
@@ -74,7 +79,7 @@ export function useMarcarOperativo() {
         if (error) throw error
         // la parada queda como OT abierta; se cierra sola al volver a operativo (o al cerrarla en la PC)
         const { error: e2 } = await supabase.from('ordenes_trabajo').insert({
-          equipo_id: equipo.id, tipo: 'correctivo', estado: 'en_proceso', aplica_dm: true, sistema: 'OTROS',
+          equipo_id: equipo.id, tipo: 'correctivo', estado: 'en_proceso', aplica_dm: true, sistema: sistema || 'OTROS',
           titulo: `Parada: ${m || (estado === 'en_mantenimiento' ? 'en taller' : 'no operativo')}`,
           fecha_apertura: t.toISOString(), fecha_inicio: t.toISOString(), creado_por: OT_VIVO,
           descripcion: await obsPendientes(equipo.codigo),

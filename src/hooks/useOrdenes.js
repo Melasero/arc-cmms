@@ -105,7 +105,7 @@ export function useUpdateOT() {
       if (error) throw error
       // cerrar en la PC la OT de una parada de Operativos en vivo → el equipo vuelve a operativo
       if (data.estado === 'cerrada' && data.creado_por === OT_VIVO) {
-        const { error: e2 } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null })
+        const { error: e2 } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null, tecnico_inop: null })
           .eq('id', data.equipo_id).in('estado', ['en_mantenimiento', 'inoperativo'])
         if (e2) throw e2
       }
