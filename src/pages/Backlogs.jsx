@@ -18,7 +18,7 @@ import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
 import Observaciones from './Observaciones'
 
-const ESTADOS = ['pendiente', 'en_gestion', 'aprobado', 'resuelto', 'cancelado']
+const ESTADOS = ['en_gestion', 'aprobado', 'resuelto', 'cancelado']
 // nombres en pantalla; en la base siguen 'pendiente' y 'en_gestion'
 const ESTADO_LABEL = { pendiente: 'Aún no definido', en_gestion: 'Solicitado', aprobado: 'Aprobado', resuelto: 'Resuelto', cancelado: 'Cancelado' }
 const PRIORIDADES = ['baja', 'media', 'alta', 'critica']
@@ -162,6 +162,7 @@ function BacklogForm({ onClose, esDiverso = false }) {
     try {
       const bl = await create.mutateAsync({
         ...form,
+        estado: 'en_gestion', // nace como Solicitado
         equipo_id: esDiverso ? null : form.equipo_id,
         es_diverso: esDiverso,
       })
@@ -516,7 +517,7 @@ function BacklogCard({ bl, onClick, llegada }) {
 }
 
 // ── Página principal ───────────────────────────────────────────────────────
-const FILTROS = ['todos','pendiente','en_gestion','aprobado','resuelto','diversos']
+const FILTROS = ['todos','en_gestion','aprobado','resuelto','diversos']
 
 export default function Backlogs() {
   const { data: backlogs = [], isLoading } = useBacklogs()
@@ -534,7 +535,7 @@ export default function Backlogs() {
   }, [repsTodos, segTodos])
   const [showForm, setShowForm] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
-  const [filtro, setFiltro] = useState('pendiente')
+  const [filtro, setFiltro] = useState('todos')
   const [vista, setVista] = useState('backlogs')
 
   const normales = backlogs.filter(b => !b.es_diverso)
