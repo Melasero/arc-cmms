@@ -120,10 +120,10 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
             </label>
           )}
           {sigueParada && <p className="text-xs text-slate-500">La parada sigue contando desde {hm(e.inoperativo_desde)}.</p>}
-          {destino !== 'operativo' && (
+          {(destino !== 'operativo' || parado) && (
             <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
-              Motivo (opcional)
-              <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder={e.motivo_inop || 'Ej. falla dirección'}
+              {destino === 'operativo' ? 'Trabajo realizado (opcional)' : 'Motivo (opcional)'}
+              <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder={destino === 'operativo' ? (e.motivo_inop || 'Ej. se cambió servo') : (e.motivo_inop || 'Ej. falla dirección')}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-base font-normal" />
             </label>
           )}

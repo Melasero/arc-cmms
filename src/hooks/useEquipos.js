@@ -5,9 +5,10 @@ const KEY = ['equipos']
 export const OT_VIVO = 'Operativos en vivo'
 
 // Al volver a operativo: cierra la OT abierta de la parada (la creó Operativos en vivo); si no hay, registra la parada como OT cerrada
-export async function cerrarParada(equipo, t, creadoPor = OT_VIVO) {
+export async function cerrarParada(equipo, t, creadoPor = OT_VIVO, trabajo) {
   const a = new Date(equipo.inoperativo_desde)
-  const rango = `Equipo inoperativo del ${a.toLocaleString('es-PE')} al ${t.toLocaleString('es-PE')}`
+  // Trabajos = lo que se hizo (o el motivo de la parada); las horas ya salen en la OT
+  const rango = trabajo || equipo.motivo_inop || `Equipo inoperativo del ${a.toLocaleString('es-PE')} al ${t.toLocaleString('es-PE')}`
   const horas_trabajo = Math.round((t - a) / 36e5 * 10) / 10
   const { data: abierta, error: e1 } = await supabase.from('ordenes_trabajo').select('id')
     .eq('equipo_id', equipo.id).eq('creado_por', OT_VIVO).in('estado', ['abierta', 'en_proceso', 'pendiente'])
@@ -69,7 +70,7 @@ export function useMarcarOperativo() {
       }
       if (equipo.inoperativo_desde) {
         if (!(t > new Date(equipo.inoperativo_desde))) throw new Error(`Debe ser después de ${new Date(equipo.inoperativo_desde).toLocaleString('es-PE')}`)
-        await cerrarParada(equipo, t)
+        await cerrarParada(equipo, t, OT_VIVO, motivo?.trim())
       }
       const { error } = await supabase.from('equipos').update({ estado: 'operativo', inoperativo_desde: null, motivo_inop: null }).eq('id', equipo.id)
       if (error) throw error

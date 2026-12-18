@@ -9,9 +9,9 @@ import { supabase } from '../../lib/supabase'
 
 const GRUPOS = [
   ['Principal', [
-    { to: '/en-vivo', icon: Radio, label: 'Operativos en vivo', vivo: true },
     { to: '/', icon: Activity, label: 'Disponibilidad' },
     { to: '/equipos', icon: Truck, label: 'Equipos' },
+    { to: '/en-vivo', icon: Radio, label: 'Operativos en vivo', vivo: true },
   ]],
   ['Operaciones', [
     { to: '/ordenes', icon: ClipboardList, label: 'Órdenes de Trabajo' },
