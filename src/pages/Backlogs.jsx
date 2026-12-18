@@ -185,6 +185,9 @@ function BacklogForm({ onClose, esDiverso = false }) {
             {equipos.map(eq => <option key={eq.id} value={eq.id}>{eq.codigo} – {eq.nombre}</option>)}
           </Select>
       }
+      {!esDiverso && form.equipo_id && (
+        <p className="-mt-2 text-sm text-slate-600">Chasis: <span className="font-mono font-semibold text-slate-900">{equipos.find(eq => eq.id === form.equipo_id)?.serie || '—'}</span></p>
+      )}
       <div className="grid grid-cols-2 gap-4">
         <Input label="Fecha *" type="date" value={form.fecha} onChange={set('fecha')} />
         <Select label="Prioridad" value={form.prioridad} onChange={set('prioridad')}>
