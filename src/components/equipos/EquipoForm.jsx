@@ -123,7 +123,6 @@ export function EquipoForm({ open, onClose, equipo }) {
             </p>
           </div>
         )}
-        <Input label="Próxima PM" type="date" value={form.proxima_pm} onChange={set('proxima_pm')} />
 
         {/* Cumplimiento legal/técnico */}
         <div className="col-span-2">

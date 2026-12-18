@@ -6,7 +6,7 @@ import { Button } from '../components/ui/Button'
 import { useEquipos, useDeleteEquipo } from '../hooks/useEquipos'
 import { EquipoForm } from '../components/equipos/EquipoForm'
 import { ESTADO_EQUIPO } from '../lib/constants'
-import { proxEngrase } from '../hooks/useMantenimiento'
+import { proxEngrase, calcNextPM, horasDia, usePlanPM } from '../hooks/useMantenimiento'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData, RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../hooks/useMonoxidoRT'
 
 // Vencimiento = último registro de su pestaña + intervalo (YYYY-MM-DD local)
@@ -44,9 +44,12 @@ function estadoTono(estado) {
 }
 
 // Días hasta el vencimiento más cercano (R/T, CO, frenos, PM). Sin fechas → al final. El engrase es solo informativo.
+// Próximo PM por horómetro, igual que el Plan de Mantenimiento (la fecha manual proxima_pm no se usa)
+const proxPM = (e, done) => e.horas_uso == null ? null : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done ?? e.ultimo_pm_num ?? 0, e.linea)
 const vencMasCercano = (e) => {
-  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos, e.proxima_pm]
-    .map(diasHasta).filter(d => d != null)
+  const pm = proxPM(e)
+  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos].map(diasHasta)
+    .concat(pm ? Math.ceil(pm.horasRest / horasDia(e.linea).prom) : null).filter(d => d != null)
   return ds.length ? Math.min(...ds) : 1e9 // no Infinity: Infinity-Infinity = NaN rompe el sort
 }
 const ORDENES = {
@@ -55,8 +58,8 @@ const ORDENES = {
   nombre: { label: 'Nombre', fn: (a, b) => (a.nombre ?? '').localeCompare(b.nombre ?? '', 'es') },
 }
 
-function EquipoRow({ equipo, onEdit, onDelete }) {
-  const isOverdue = equipo.proxima_pm && new Date(equipo.proxima_pm + 'T00:00:00') < new Date()
+function EquipoRow({ equipo, done, onEdit, onDelete }) {
+  const pm = proxPM(equipo, done)
   const metrica = equipo.horas_uso != null
     ? `${equipo.horas_uso} h`
     : equipo.km_odometro != null ? `${equipo.km_odometro} km` : null
@@ -90,10 +93,10 @@ function EquipoRow({ equipo, onEdit, onDelete }) {
       </td>
       <td className="px-4 py-3 whitespace-nowrap tabular-nums font-semibold text-slate-900">{metrica ?? '—'}</td>
       <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-        {equipo.proxima_pm ? (
-          <span className={`font-medium ${isOverdue ? 'text-red-600' : 'text-slate-700'}`}>
-            {new Date(equipo.proxima_pm + 'T00:00:00').toLocaleDateString('es-PE')}
-            {isOverdue && <span className="ml-1 text-red-600 font-normal">— vencida</span>}
+        {pm ? (
+          <span className={`font-medium ${pm.horasRest <= 0 ? 'text-red-600' : pm.horasRest <= 150 ? 'text-amber-600' : 'text-slate-700'}`}>
+            {pm.tipo} · {pm.horasRest <= 0 ? `vencido ${Math.round(-pm.horasRest)} h` : `faltan ${Math.round(pm.horasRest)} h`}
+            <span className="block text-xs font-normal text-slate-500">a las {pm.nextHoras.toLocaleString()} h</span>
           </span>
         ) : <span className="text-slate-500">—</span>}
       </td>
@@ -145,6 +148,7 @@ export function Equipos() {
   const [selected, setSelected] = useState(null)
 
   const { data: base = [], isLoading, error } = useEquipos()
+  const { pmCounts } = usePlanPM()
   const rt = useRevisionesTecnicas().ultimos, co = useMonoxido().ultimos, fr = useFrenosData().ultimos
   const equipos = base.map(e => ({ ...e,
     venc_revision_tecnica: vence(rt[e.id], RT_INTERVALO),
@@ -275,7 +279,7 @@ export function Equipos() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.map(e => (
-                    <EquipoRow key={e.id} equipo={e} onEdit={handleEdit} onDelete={handleDelete} />
+                    <EquipoRow key={e.id} equipo={e} done={e.ultimo_pm_num ?? pmCounts[e.id]} onEdit={handleEdit} onDelete={handleDelete} />
                   ))}
                 </tbody>
               </table>
