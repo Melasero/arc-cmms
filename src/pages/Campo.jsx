@@ -4,7 +4,7 @@ import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, Che
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
-import { useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
+import { useGdsDe, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
 import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOTsRecientes } from '../hooks/useOrdenes'
@@ -16,6 +16,8 @@ import {
 import { SISTEMAS } from '../components/ordenes/OTForm'
 import OperativosEnVivo from '../components/OperativosEnVivo'
 import { TIPOS_MANTENIMIENTO } from '../lib/constants'
+import { cartillaDe } from '../data/cartillasPM'
+import { claveStock } from '../components/mantenimiento/formatoCartilla'
 
 const MODOS = {
   vivo:     { label: 'OPERATIVOS EN VIVO', icon: Radio, color: 'bg-emerald-600', sinEquipo: true, vivo: true },
@@ -165,7 +167,44 @@ function VistaPM({ e, pmDone, base }) {
           <p className="text-xs text-slate-500">{fmtF(e.fecha_ultima_pm)}</p>
         </div>
       </div>
+      <RepuestosPM e={e} tipo={tipo} />
       <p className="text-center text-sm text-slate-500">Después: PM#{pmVis(sig.nextNum, base)} · {sig.tipo} a las {num(sig.nextHoras)} h</p>
+    </div>
+  )
+}
+
+// Repuestos del PM que le toca + stock en almacén (solo lectura, no toca almacén)
+function RepuestosPM({ e, tipo }) {
+  const reps = cartillaDe(e, tipo)?.repuestos || []
+  const { data: gds, isLoading } = useGdsDe(reps.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)]))
+  const stock = new Map()
+  for (const g of gds || []) stock.set(claveStock(g.codigo_norm), (stock.get(claveStock(g.codigo_norm)) || 0) + (g.stock_gds || 0))
+  if (!reps.length) return <p className="rounded-xl bg-slate-100 px-4 py-3 text-center text-sm text-slate-600">Sin cartilla de repuestos para este equipo.</p>
+  const completos = reps.filter(r => (stock.get(claveStock(r.c)) || 0) >= r.n).length
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Repuestos {tipo}</p>
+        {!isLoading && <p className={`text-sm font-bold ${completos === reps.length ? 'text-emerald-700' : 'text-amber-600'}`}>{completos} de {reps.length} en almacén</p>}
+      </div>
+      <ul className="mt-2 divide-y divide-slate-100">
+        {reps.map((r, i) => {
+          const st = stock.get(claveStock(r.c)) || 0
+          const ok = st >= r.n
+          return (
+            <li key={i} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium leading-tight text-slate-900">{r.d}</p>
+                <p className="font-mono text-xs text-slate-500">{r.c} · necesita {r.n} {r.u}</p>
+              </div>
+              <span className={`shrink-0 rounded-lg px-2.5 py-1 text-sm font-bold tabular-nums ${isLoading ? 'bg-slate-100 text-slate-400' : ok ? 'bg-emerald-100 text-emerald-800' : st > 0 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-700'}`}>
+                {isLoading ? '…' : `${num(st)} ${r.u}`}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">Stock informativo de almacén. Verde: alcanza · Ámbar: falta · Rojo: no hay.</p>
     </div>
   )
 }
