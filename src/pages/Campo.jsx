@@ -969,7 +969,9 @@ function RelevosLista({ soloVer }) {
     <section className="mb-6 flex flex-col gap-4">
       {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos pendientes. Cada relevo queda pendiente hasta marcarlo realizado.</p>}
       {['dia', 'noche'].map(t => {
-        const rs = data.filter(r => turnoRelevo(r.creado) === t)
+        // cada equipo va completo al turno de su relevo más reciente (data viene ordenada por creado desc)
+        const cod = r => r.equipo_codigo || 'General'
+        const rs = data.filter(r => turnoRelevo(data.find(x => cod(x) === cod(r)).creado) === t)
         if (!rs.length) return null
         return (
           <div key={t}>
@@ -977,29 +979,40 @@ function RelevosLista({ soloVer }) {
               {T[t].titulo} ({rs.length}) <span className="text-xs font-semibold opacity-80">{T[t].sub}</span>
             </h2>
             <ul className="flex flex-col gap-2">
-              {rs.map(r => (
-                <li key={r.id} className={`rounded-xl border-l-4 ${r.realizado ? 'border-emerald-400 bg-emerald-50/60' : `${T[t].borde} bg-white`} px-4 py-3 shadow-sm`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <p className={`font-bold ${r.realizado ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{r.equipo_codigo || 'General'}</p>
-                    {r.realizado && <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCheck size={13} /> Realizado</span>}
-                  </div>
-                  <p className={`whitespace-pre-line ${r.realizado ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{r.nota}</p>
-                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`} · se borra a las {hm(r.expira)}</p>
-                  {r.fotos?.length > 0 && (
-                    <div className="mt-2 grid grid-cols-4 gap-1.5">
-                      {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
+              {/* un mismo equipo = una sola tarjeta; cada relevo es una línea con su botón */}
+              {[...new Set(rs.map(r => r.equipo_codigo || 'General'))].map(cod => {
+                const items = rs.filter(r => (r.equipo_codigo || 'General') === cod)
+                const pend = items.filter(r => !r.realizado).length
+                return (
+                  <li key={cod} className={`rounded-xl border-l-4 ${pend ? `${T[t].borde} bg-white` : 'border-emerald-400 bg-emerald-50/60'} px-4 py-3 shadow-sm`}>
+                    <p className={`mb-1 font-black ${pend ? 'text-slate-900' : 'text-slate-500'}`}>{cod} <span className="text-xs font-semibold text-slate-500">· {pend ? `${pend} pendiente${pend > 1 ? 's' : ''}` : 'todo realizado'}</span></p>
+                    <div className="flex flex-col divide-y divide-slate-100">
+                      {items.map(r => (
+                        <div key={r.id} className="py-1.5">
+                          <div className="flex items-start gap-2">
+                            <p className={`flex-1 whitespace-pre-line ${r.realizado ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{r.nota}</p>
+                            {!soloVer && (
+                              <button type="button" disabled={marcar.isPending}
+                                onClick={() => marcar.mutate({ id: r.id, realizado: !r.realizado }, { onError: e => alert('No se pudo marcar: ' + e.message) })}
+                                aria-label={r.realizado ? 'Volver a pendiente' : 'Marcar realizado'}
+                                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border disabled:opacity-60 ${
+                                  r.realizado ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-rose-300 bg-rose-50 text-rose-600'}`}>
+                                {r.realizado ? <AlertTriangle size={16} /> : <Trash2 size={16} />}
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 tabular-nums">{hm(r.creado)}{r.creado_por && ` · ${r.creado_por}`}{r.realizado && ` · realizado, se quita a las ${hm(r.expira)}`}</p>
+                          {r.fotos?.length > 0 && (
+                            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                              {r.fotos.map(u => <img key={u} src={u} alt="" loading="lazy" className="aspect-square rounded-md border border-slate-200 object-cover" />)}
+                            </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  )}
-                  {!soloVer && (
-                    <button type="button" disabled={marcar.isPending}
-                      onClick={() => marcar.mutate({ id: r.id, realizado: !r.realizado }, { onError: e => alert('No se pudo marcar: ' + e.message) })}
-                      className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-60 ${
-                        r.realizado ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700'}`}>
-                      {r.realizado ? <><AlertTriangle size={13} /> Marcar pendiente</> : <><CheckCheck size={13} /> Marcar realizado</>}
-                    </button>
-                  )}
-                </li>
-              ))}
+                  </li>
+                )
+              })}
             </ul>
           </div>
         )
