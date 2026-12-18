@@ -34,6 +34,11 @@ const ESTADO_TONO = { abierta: 'sky', en_proceso: 'amber', cerrada: 'emerald', p
 const pmDe = (o) => o.titulo?.match(/^PM#\d+\s*—\s*PM(\d)/)?.[1]
 // Tipo "preventivo" = solo los PM del plan; el resto de OT marcadas preventivo se filtra por su sistema (ej. LUBRICACION)
 const tipoDe = (o) => o.tipo === 'preventivo' && !pmDe(o) ? (o.sistema || 'OTROS') : o.tipo
+// Buscador global: todo el texto de la OT (equipo, técnico, trabajos, observaciones, fechas…), sin tildes
+const norm = (v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const valores = (v) => v && typeof v === 'object' ? Object.values(v).flatMap(valores) : v == null ? [] : [v]
+const fechaTxt = (f) => f ? new Date(f).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+const textoOT = (o) => norm([...valores(o), sistemaDe(o), tipoDe(o), fechaTxt(o.fecha_apertura), fechaTxt(o.fecha_inicio), fechaTxt(o.fecha_cierre)].join(' ').replace(/_/g, ' '))
 
 export function OrdenesTrabajo() {
   const { data: ordenes = [], isLoading, error } = useOrdenes()
@@ -49,6 +54,7 @@ export function OrdenesTrabajo() {
   const [fSistema, setFSistema] = useState('')
   const [fTipo, setFTipo] = useState('')
   const [fLinea, setFLinea] = useState('')
+  const [fEstado, setFEstado] = useState('')
 
   const navigate = useNavigate()
   const { pmBase } = usePlanPM()
@@ -60,13 +66,18 @@ export function OrdenesTrabajo() {
   ]
   const totalMes = useMemo(() => ordenes.filter(o => o.fecha_apertura?.startsWith(thisMonth())).length, [ordenes])
 
-  const filtered = useMemo(() => ordenes.filter(o => {
-    if (search && !o.numero?.includes(search) && !o.titulo?.toLowerCase().includes(search.toLowerCase())) return false
+  const indice = useMemo(() => new Map(ordenes.map(o => [o.id, textoOT(o)])), [ordenes])
+  const filtered = useMemo(() => {
+    const palabras = norm(search).split(/\s+/).filter(Boolean)
+    return ordenes.filter(o => {
+    if (palabras.length && !palabras.every(w => indice.get(o.id).includes(w))) return false
+    if (fEstado && o.estado !== fEstado) return false
     if (fSistema && sistemaDe(o) !== fSistema) return false
     if (fTipo && tipoDe(o) !== fTipo) return false
     if (fLinea && o.equipo?.linea !== fLinea) return false
     return true
-  }), [ordenes, search, fSistema, fTipo, fLinea])
+  })
+  }, [ordenes, indice, search, fSistema, fTipo, fLinea, fEstado])
 
   const openNew = () => { setEditOT(null); setShowForm(true) }
   const openEdit = (ot, e) => { e.stopPropagation(); setEditOT(ot); setShowForm(true) }
@@ -115,8 +126,8 @@ export function OrdenesTrabajo() {
 
       {/* Tabla con toolbar de filtros */}
       <div className={`${SURFACE} flex-1 min-h-0 flex flex-col overflow-hidden`}>
-        <div className="border-b border-slate-200 p-3 grid grid-cols-2 md:grid-cols-4 gap-3 shrink-0">
-          <Input placeholder="Buscar equipo/título..." value={search} onChange={e => setSearch(e.target.value)} className="col-span-2 md:col-span-1" />
+        <div className="border-b border-slate-200 p-3 grid grid-cols-2 md:grid-cols-6 gap-3 shrink-0">
+          <Input placeholder="Buscar en todo: equipo, técnico, trabajo, falla, fecha…" value={search} onChange={e => setSearch(e.target.value)} className="col-span-2" />
           <Select value={fSistema} onChange={e => setFSistema(e.target.value)}>
             <option value="">Todo sistema</option>
             {SISTEMAS.filter(v => v !== 'PREVENTIVO').map(v => <option key={v} value={v}>{v}</option>)}
@@ -130,6 +141,18 @@ export function OrdenesTrabajo() {
             <option value="blanca">Blanca</option>
             <option value="amarilla">Amarilla</option>
           </Select>
+          <Select value={fEstado} onChange={e => setFEstado(e.target.value)}>
+            <option value="">Todo estado</option>
+            <option value="abierta">Abierta</option>
+            <option value="en_proceso">En proceso</option>
+            <option value="cerrada">Cerrada</option>
+          </Select>
+          {(search || fSistema || fTipo || fLinea || fEstado) && (
+            <p className="col-span-2 md:col-span-6 text-xs text-slate-500">
+              {filtered.length} de {ordenes.length} OT ·{' '}
+              <button className="text-sky-700 hover:underline" onClick={() => { setSearch(''); setFSistema(''); setFTipo(''); setFLinea(''); setFEstado('') }}>Limpiar filtros</button>
+            </p>
+          )}
         </div>
 
         {/* Lista con scroll propio */}
