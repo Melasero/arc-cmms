@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 
 const KEY = ['relevos']
 
-// Los relevos NO realizados no expiran (expira = 2099). Solo los ya realizados se limpian tras 7 h.
+// Relevo = observación pendiente del equipo: no expira hasta marcarse realizado. Nunca se borra (queda de registro).
 export const expiraRelevo = () => '2099-01-01T00:00:00.000Z' // persiste hasta ser marcado
 
 // Guardia: turno día 07:00–18:59 · turno noche 19:00–06:59 (según la hora en que se anotó).
@@ -14,11 +14,9 @@ export function useRelevos() {
     queryKey: KEY,
     refetchInterval: 60_000,
     queryFn: async () => {
-      // Limpiar solo los YA realizados con más de 7 h
-      const corte = new Date(Date.now() - 7 * 3600_000).toISOString()
-      await supabase.from('relevos').delete().eq('realizado', true).lt('creado', corte)
-      // Devolver todos los pendientes + los realizados recientes
-      const { data, error } = await supabase.from('relevos').select('*').order('creado', { ascending: false })
+      // Pendientes + realizados de las últimas 7 h (se ven tachados y luego se ocultan; en la base quedan)
+      const { data, error } = await supabase.from('relevos').select('*')
+        .or(`realizado.eq.false,expira.gt.${new Date().toISOString()}`).order('creado', { ascending: false })
       if (error) throw error
       return data ?? []
     },
@@ -59,7 +57,7 @@ export function useCrearRelevo() {
     mutationFn: async ({ equipoCodigo, nota, fotos, creadoPor }) => {
       const { error } = await supabase.from('relevos').insert({
         equipo_codigo: equipoCodigo || null, nota, fotos: fotos ?? [], creado_por: creadoPor || null,
-        expira: expiraRelevo().toISOString(),
+        expira: expiraRelevo(),
       })
       if (error) throw error
     },

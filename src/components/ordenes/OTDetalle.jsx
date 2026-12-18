@@ -125,7 +125,7 @@ export function OTDetalle({ ot, onClose }) {
         <h3 className="text-slate-900 font-semibold text-base">{ot.titulo}</h3>
 
         {/* Relevos pendientes del equipo */}
-        <ReleVosPendientesOT equipoCodigo={ot.equipo?.codigo} />
+        {ot.estado !== 'cerrada' && <ReleVosPendientesOT equipoCodigo={ot.equipo?.codigo} />}
 
         {/* Two-column layout */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -146,7 +146,7 @@ export function OTDetalle({ ot, onClose }) {
             {ot.descripcion && (
               <div>
                 <span className="text-xs font-medium text-slate-500 block mb-1">Descripción</span>
-                <p className="text-sm text-slate-700">{ot.descripcion}</p>
+                <p className="text-sm text-slate-700 whitespace-pre-line">{ot.descripcion}</p>
               </div>
             )}
           </div>

@@ -4,22 +4,30 @@ import { supabase } from '../lib/supabase'
 const KEY = ['equipos']
 export const OT_VIVO = 'Operativos en vivo'
 
+// Observaciones pendientes (relevos sin marcar) del equipo, como texto para la OT
+async function obsPendientes(codigo) {
+  const { data, error } = await supabase.from('relevos').select('nota').eq('equipo_codigo', codigo).eq('realizado', false).order('creado')
+  if (error) throw error
+  return data?.length ? 'Observaciones pendientes:\n' + data.map(r => '- ' + r.nota).join('\n') : null
+}
+
 // Al volver a operativo: cierra la OT abierta de la parada (la creó Operativos en vivo); si no hay, registra la parada como OT cerrada
 export async function cerrarParada(equipo, t, creadoPor = OT_VIVO, trabajo) {
   const a = new Date(equipo.inoperativo_desde)
   // Trabajos = lo que se hizo (o el motivo de la parada); las horas ya salen en la OT
   const rango = trabajo || equipo.motivo_inop || `Equipo inoperativo del ${a.toLocaleString('es-PE')} al ${t.toLocaleString('es-PE')}`
   const horas_trabajo = Math.round((t - a) / 36e5 * 10) / 10
+  const descripcion = await obsPendientes(equipo.codigo) // lo que sigue pendiente al cerrar
   const { data: abierta, error: e1 } = await supabase.from('ordenes_trabajo').select('id')
     .eq('equipo_id', equipo.id).eq('creado_por', OT_VIVO).in('estado', ['abierta', 'en_proceso', 'pendiente'])
     .order('fecha_apertura', { ascending: false }).limit(1).maybeSingle()
   if (e1) throw e1
   const { error } = abierta
-    ? await supabase.from('ordenes_trabajo').update({ estado: 'cerrada', fecha_cierre: t.toISOString(), horas_trabajo, trabajos_realizados: rango }).eq('id', abierta.id)
+    ? await supabase.from('ordenes_trabajo').update({ estado: 'cerrada', fecha_cierre: t.toISOString(), horas_trabajo, trabajos_realizados: rango, descripcion }).eq('id', abierta.id)
     : await supabase.from('ordenes_trabajo').insert({
         equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
         titulo: `Parada: ${equipo.motivo_inop || (equipo.estado === 'en_mantenimiento' ? 'en taller' : equipo.estado.replace(/_/g, ' '))}`,
-        trabajos_realizados: rango, fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: t.toISOString(),
+        trabajos_realizados: rango, descripcion, fecha_apertura: a.toISOString(), fecha_inicio: a.toISOString(), fecha_cierre: t.toISOString(),
         horas_trabajo, creado_por: creadoPor,
       })
   if (error) throw error
@@ -65,6 +73,7 @@ export function useMarcarOperativo() {
           equipo_id: equipo.id, tipo: 'correctivo', estado: 'en_proceso', aplica_dm: true, sistema: 'OTROS',
           titulo: `Parada: ${m || (estado === 'en_mantenimiento' ? 'en taller' : 'no operativo')}`,
           fecha_apertura: t.toISOString(), fecha_inicio: t.toISOString(), creado_por: OT_VIVO,
+          descripcion: await obsPendientes(equipo.codigo),
         })
         if (e2) throw e2
         return

@@ -787,7 +787,7 @@ function RelevosLista({ soloVer }) {
   }
   return (
     <section className="mb-6 flex flex-col gap-4">
-      {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos. Cada relevo dura 7 h desde que se anota.</p>}
+      {!data.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-5 text-center text-sm text-slate-500">No hay relevos pendientes. Cada relevo queda pendiente hasta marcarlo realizado.</p>}
       {['dia', 'noche'].map(t => {
         const rs = data.filter(r => turnoRelevo(r.creado) === t)
         if (!rs.length) return null
