@@ -15,6 +15,7 @@ import { Solped, HistorialSolped } from '../components/almacen/Solped'
 import { Contraste } from '../components/almacen/Contraste'
 import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBacklog'
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
+import { BuscadorRapido } from '../components/almacen/BuscadorRapido'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { normCodigo } from '../lib/repuestos'
@@ -111,11 +112,12 @@ export default function Almacen() {
         : error ? <p className="text-sm text-red-600 py-10 text-center">Error: {error.message}</p>
         : (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <KpiCard icon={Boxes} label="Repuestos" value={nf(items.length)} sub={`${nf(nCrit)} críticos`} onClick={() => setFiltro('todos')} active={filtro === 'todos'} />
             <KpiCard icon={CheckCircle2} label="Con stock" value={nf(conStock)} tone="emerald" sub={`${nf(items.filter(f => f.critico && f.stock > 0).length)} críticos`} onClick={() => setFiltro('cubiertos')} active={filtro === 'cubiertos'} />
             <KpiCard icon={XCircle} label="Sin stock" value={nf(items.length - conStock)} tone="red" sub={`${nf(items.filter(f => f.critico && f.stock <= 0).length)} críticos`} onClick={() => setFiltro('faltan')} active={filtro === 'faltan'} />
             <KpiCard icon={AlertTriangle} label="Bajo mínimo" value={nf(nBajo)} tone="amber" alert={nBajo > 0} sub={nBajo ? 'Reponer pronto' : 'Todo sobre el mínimo'} onClick={() => setFiltro('bajo')} active={filtro === 'bajo'} />
+            <BuscadorRapido items={items} />
           </div>
           <PanelAlmacen />
           <div>

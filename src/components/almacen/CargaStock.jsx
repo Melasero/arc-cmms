@@ -10,7 +10,7 @@ import { codigoCorto, buscarStock } from '../../lib/stockAlmacen'
 
 export const MODOS = {
   reemplazo: { titulo: 'Cargar Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
-  ingreso: { titulo: 'Ingresar guía', ayuda: 'La cantidad de cada fila se suma al stock actual del repuesto. Si un repuesto es nuevo, búscalo por nombre en el stock o crea un código corto.' },
+  ingreso: { titulo: 'Ingresar guía', ayuda: 'La cantidad de cada fila se suma al stock actual del repuesto. Si llegó más o menos de lo que dice la guía, haz clic en la cantidad para corregirla. Si un repuesto es nuevo, búscalo por nombre en el stock o crea un código corto.' },
 }
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const clave = (f) => `${f.franquicia}|${f.codigo}`
@@ -116,8 +116,9 @@ export function CargaStock({ modo, onClose }) {
     return reps.filter(r => r.backlog.estado !== 'resuelto' && r.codigo && enGuia.has(normCodigo(r.codigo)))
   }, [modo, reps, filas])
   const excluidos = filas.filter(f => f.excluir).length
-  // Solo filas por cilindro (ya convertidas a galones): se corrige la cantidad y se recalcula el nuevo stock
+  // Cantidad corregida a mano (llegó más o menos de lo que dice la guía, o cilindros → galones): se recalcula el nuevo stock
   const corregir = (f, v) => {
+    if (!('cantGuia' in f)) f.cantGuia = f.cantidad
     f.cantidad = Math.max(0, Number(v) || 0)
     f.stock_gds = (modo === 'ingreso' ? (f.antes ?? 0) : 0) + f.cantidad
     setPlan(p => ({ ...p }))
@@ -189,12 +190,14 @@ export function CargaStock({ modo, onClose }) {
                       <td className="p-2 text-slate-600 max-w-[28rem] align-top" title={f.descripcion}>{f.descripcion}</td>
                       <td className="p-2 text-right">{nf(f.antes ?? 0)}</td>
                       <td className="p-2 text-right whitespace-nowrap">
-                        {!f.cilindro ? nf(f.cantidad) : editando === i
-                          ? <input type="number" min="0" step="any" autoFocus aria-label={`Galones de ${f.codigo}`} defaultValue={f.cantidad}
+                        {!f.cilindro && modo !== 'ingreso' ? nf(f.cantidad) : editando === i
+                          ? <input type="number" min="0" step="any" autoFocus aria-label={`Cantidad recibida de ${f.codigo}`} defaultValue={f.cantidad}
                               onBlur={e => { corregir(f, e.target.value); setEditando(null) }} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
                               className="w-20 border border-slate-300 rounded px-1 py-0.5 text-right" />
-                          : <button type="button" onClick={() => setEditando(i)} title="Convertido de cilindros a galones (1 cil = 55 gal). Clic para corregir."
-                              className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-900">{nf(f.cantidad)} gal<Pencil size={12} aria-hidden /></button>}
+                          : <button type="button" onClick={() => setEditando(i)} title={f.cilindro ? 'Convertido de cilindros a galones (1 cil = 55 gal). Clic para corregir.' : 'Clic para corregir la cantidad que llegó físicamente'}
+                              className={`inline-flex items-center gap-1 ${f.cilindro || ('cantGuia' in f && f.cantGuia !== f.cantidad) ? 'text-amber-700 hover:text-amber-900 font-semibold' : 'text-slate-700 hover:text-emerald-700'}`}>
+                              {nf(f.cantidad)}{f.cilindro && ' gal'}<Pencil size={12} aria-hidden /></button>}
+                        {'cantGuia' in f && f.cantGuia !== f.cantidad && <div className="text-[10px] text-slate-400">guía: {nf(f.cantGuia)}</div>}
                       </td>
                       <td className="p-2 text-right font-semibold">{nf(f.stock_gds)}</td>
                     </tr>

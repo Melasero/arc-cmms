@@ -9,6 +9,8 @@ import { Solped, HistorialSolped } from '../components/almacen/Solped'
 import { Contraste } from '../components/almacen/Contraste'
 import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBacklog'
 import { useItemsAlmacen } from '../hooks/useRepuestos'
+import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
+import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
 
 // Link solo para almacén: lo mismo que la PC, en botones grandes para el celular
 const MODOS = {
@@ -64,6 +66,7 @@ export default function AlmacenMovil() {
           </div>
         )}
 
+        {!modo && <div className="mt-5"><HistorialIngresos /><HistorialSalidas /></div>}
         {modo === 'ubicar' && <BuscarAlmacen editar />}
         {modo === 'buscar' && <BuscarAlmacen />}
       </main>
