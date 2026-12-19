@@ -8,7 +8,7 @@ import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, cocadaNueva, useNeuStock, useEditarNeuStock, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -39,16 +39,44 @@ function statusCls(mm) {
   return { bg: 'bg-slate-100 border-slate-200 text-slate-500', icon: null }
 }
 
-// Barra de progreso de cocada (0–33mm)
-function CocadaBar({ mm }) {
+// Barra de progreso de cocada (0 a la cocada de nuevo de esa posición)
+function CocadaBar({ mm, nuevo }) {
   if (mm == null) return <div className="h-1.5 bg-slate-100 rounded-full" />
-  const pct = Math.max(0, Math.min(100, (mm / NEU_PARAMS.nuevo) * 100))
+  const pct = Math.max(0, Math.min(100, (mm / nuevo) * 100))
   const color = mm <= NEU_PARAMS.retiro ? 'bg-red-500'
     : mm <= NEU_PARAMS.alerta ? 'bg-amber-500'
     : 'bg-emerald-500'
   return (
     <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
       <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+// Stock de neumáticos nuevos; se ajusta a mano con − / +
+function StockNeu() {
+  const { data, error } = useNeuStock()
+  const editar = useEditarNeuStock()
+  if (error) return <p className="mb-4 text-xs text-amber-700">Stock de nuevos: falta ejecutar supabase/add_neu_stock.sql ({error.message})</p>
+  const cambiar = (tipo, n) => editar.mutate({ tipo, cantidad: Math.max(0, n) }, { onError: (e) => alert(e.message) })
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+      {[['delantero', 'Delanteros nuevos', 'Pos. 1 y 2 · cocada de nuevo 23–25 mm'], ['posterior', 'Posteriores nuevos', 'Cocada de nuevo 33–36 mm']].map(([tipo, titulo, sub]) => {
+        const n = data?.[tipo]?.cantidad
+        return (
+          <div key={tipo} className={`${SURFACE} flex items-center gap-3 px-4 py-3`}>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</div>
+              <div className="text-[11px] text-slate-400">{sub}</div>
+            </div>
+            <button type="button" onClick={() => cambiar(tipo, n - 1)} disabled={n == null || n <= 0 || editar.isPending} aria-label={`Restar un ${tipo}`}
+              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">−</button>
+            <span className={`w-12 text-center text-2xl font-bold tabular-nums ${n === 0 ? 'text-red-600' : 'text-slate-900'}`}>{n ?? '—'}</span>
+            <button type="button" onClick={() => cambiar(tipo, n + 1)} disabled={n == null || editar.isPending} aria-label={`Sumar un ${tipo}`}
+              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">+</button>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -63,7 +91,7 @@ function Rueda({ pos, row }) {
       <div className="text-xs font-mono font-bold tabular-nums">{mm != null ? `${mm}` : '—'}</div>
       {mm != null && <div className="text-[10px]">mm</div>}
       <div className="mt-1">{icon}</div>
-      <div className="w-full mt-1"><CocadaBar mm={mm} /></div>
+      <div className="w-full mt-1"><CocadaBar mm={mm} nuevo={cocadaNueva(pos.label)} /></div>
     </div>
   )
 }
@@ -718,7 +746,7 @@ function RendimientoNeu({ filas: todas, fmt, pos, modo }) {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {pos.map(p => {
-            const r = rendimientoPos(filas, p.keyE, p.keyI, p.num <= 2 ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost, modo)
+            const r = rendimientoPos(filas, p.keyE, p.keyI, cocadaNueva(p.label), modo)
             if (!r) return <tr key={p.num}><td className="px-3 py-1.5 font-medium text-slate-800">{p.label}</td><td colSpan={6} className="px-2 py-1.5 text-slate-400">Sin mediciones</td></tr>
             const marca = <>
               {r.cambio && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">nuevo</span>}
@@ -786,6 +814,8 @@ export default function Neumaticos() {
         title="Neumáticos"
         subtitle="Estado de cocada por equipo · alerta &lt;14mm · retiro &lt;8mm"
       />
+
+      <StockNeu />
 
       {/* Alertas resumen */}
       {(retiroCnt > 0 || alertaCnt > 0) && (

@@ -5,9 +5,12 @@ import { supabase } from '../lib/supabase'
 export const NEU_PARAMS = {
   retiro: 8,    // mm — retirar neumático
   alerta: 14,   // mm — alerta, próximo a vencer
-  nuevo: 33,    // mm — neumático nuevo delantero (pendiente confirmar)
-  nuevoPost: 36, // mm — neumático nuevo posterior
+  nuevo: 25,    // mm — neumático nuevo delantero (pos 1 y 2): viene de 23 a 25
+  nuevoPost: 36, // mm — neumático nuevo posterior: viene de 33 a 36
 }
+
+// Cocada de nuevo según la posición: P1 y P2 son delanteros
+export const cocadaNueva = (label) => (label === 'P1' || label === 'P2' ? NEU_PARAMS.nuevo : NEU_PARAMS.nuevoPost)
 
 // Clasifica una medida en mm
 export function cocadaStatus(mm) {
@@ -124,5 +127,30 @@ export function useRegistrarCocada() {
       if (error) throw error
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['neu_cocada'] }); qc.invalidateQueries({ queryKey: ['neu_historial'] }) },
+  })
+}
+
+// Stock de neumáticos nuevos: { delantero: n, posterior: n }
+export function useNeuStock() {
+  return useQuery({
+    queryKey: ['neu_stock'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('neu_stock').select('tipo,cantidad,actualizado')
+      if (error) throw error
+      return Object.fromEntries(data.map(r => [r.tipo, r]))
+    },
+    retry: false,
+  })
+}
+
+export function useEditarNeuStock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ tipo, cantidad }) => {
+      const { data, error } = await supabase.from('neu_stock').update({ cantidad, actualizado: new Date().toISOString() }).eq('tipo', tipo).select('tipo')
+      if (error) throw error
+      if (!data?.length) throw new Error('No se pudo guardar (sin permiso de edición)')
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['neu_stock'] }),
   })
 }

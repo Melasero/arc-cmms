@@ -2,7 +2,7 @@ import { useRef, useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { minCocada, cocadaStatus, NEU_PARAMS } from '../../hooks/useNeumaticos'
+import { minCocada, cocadaStatus, cocadaNueva, NEU_PARAMS } from '../../hooks/useNeumaticos'
 
 // Geometría 6×4: radio/ancho de llanta, posiciones laterales y de ejes (z+ = adelante)
 const R = 0.55, W = 0.36
@@ -454,9 +454,10 @@ export default function Visor3D({ row, onRegistrar }) {
   const selData  = selected ? TIRES.find(t => t.label === selected) : null
   const selMmMin = selData  ? minCocada(row[selData.keyE], row[selData.keyI]) : null
   const selSt    = cocadaStatus(selMmMin)
-  const pctNuevo = mm => Math.max(0, Math.min(100, (mm / NEU_PARAMS.nuevo) * 100))
+  const nuevoSel = cocadaNueva(selected)
+  const pctNuevo = mm => Math.max(0, Math.min(100, (mm / nuevoSel) * 100))
   // vida útil restante: 0% en el límite de retiro, 100% nuevo
-  const vida = selMmMin != null ? Math.round(Math.max(0, Math.min(1, (selMmMin - NEU_PARAMS.retiro) / (NEU_PARAMS.nuevo - NEU_PARAMS.retiro))) * 100) : null
+  const vida = selMmMin != null ? Math.round(Math.max(0, Math.min(1, (selMmMin - NEU_PARAMS.retiro) / (nuevoSel - NEU_PARAMS.retiro))) * 100) : null
   const stCls    = { ok:'text-emerald-600', alerta:'text-amber-600', retiro:'text-red-600' }
   const stBg     = { ok:'bg-emerald-50 border-emerald-200', alerta:'bg-amber-50 border-amber-200', retiro:'bg-red-50 border-red-200' }
 
@@ -544,7 +545,7 @@ export default function Visor3D({ row, onRegistrar }) {
                 </div>
                 <div className="mt-1 flex justify-between text-[11px] text-slate-500 tabular-nums">
                   <span className="text-red-600 font-semibold">Mín. {NEU_PARAMS.retiro} mm</span>
-                  <span>Nuevo {NEU_PARAMS.nuevo} mm</span>
+                  <span>Nuevo {nuevoSel} mm</span>
                 </div>
               </div>
 
