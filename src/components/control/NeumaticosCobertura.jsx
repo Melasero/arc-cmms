@@ -1,10 +1,11 @@
 // Centro de Control · cobertura de neumáticos: stock nuevo vs llantas en retiro / por llegar a retiro (solo lectura)
 import { useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, CircleDot } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleDot, FileSpreadsheet } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { Card, CardHeader, KpiCard, TONOS } from '../ui/Card'
 import { NEU_PARAMS, cocadaNueva, minCocada, rendimientoPos, useNeuStock } from '../../hooks/useNeumaticos'
+import { bajarExcel, sello } from '../../lib/excelControl'
 
 const POS = Array.from({ length: 10 }, (_, i) => ({ label: `P${i + 1}`, keyE: `p${i + 1}e`, keyI: `p${i + 1}i` }))
 const N_NEU = { motoniveladora: 6, minicargador: 4 }
@@ -70,15 +71,29 @@ export function resumen(llantas, tipo, stock, pasaEq = () => true) {
   const p60 = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.dias != null && l.dias <= 60).length
   const pedir = Math.max(0, retiro + p60 - stock)
   const tono = retiro + p30 > stock ? 'red' : retiro + p60 > stock ? 'amber' : 'emerald'
-  const criticas = ls.filter(l => pasaEq(l.codigo) && (l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60)))
-    .sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999) || a.mm - b.mm).slice(0, 12)
-  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, criticas, retiroEq: ls.filter(l => pasaEq(l.codigo) && l.mm <= NEU_PARAMS.retiro).length }
+  const todas = ls.filter(l => pasaEq(l.codigo) && (l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60)))
+    .sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999) || a.mm - b.mm)
+  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, todas, criticas: todas.slice(0, 12), retiroEq: ls.filter(l => pasaEq(l.codigo) && l.mm <= NEU_PARAMS.retiro).length }
 }
+
+const mensaje = (titulo, info) => info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
+const tituloDe = (t) => (t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES')
+
+// Hoja del reporte de guardia: todas las llantas en alerta o retiro (sin el tope de 12) y el stock
+export const filasNeu = (bloques, stock) => [
+  ['Equipo', 'Posición', 'Tipo', 'mm', 'Días a retiro', 'Semáforo'],
+  ...bloques.flatMap(({ t, info }) => info.todas.map(l => [l.codigo, l.label, t, l.mm,
+    l.mm <= NEU_PARAMS.retiro ? 0 : l.dias ?? 's/d',
+    l.mm <= NEU_PARAMS.retiro ? 'RETIRO' : l.mm <= NEU_PARAMS.alerta ? 'ALERTA' : 'Llega a retiro ≤ 60 d'])),
+  [],
+  ['Stock', 'Stock nuevo', 'En retiro', 'Llegan a retiro 30 d', 'Llegan a retiro 60 d', 'Necesidad 60 d', 'Sugerido a pedir', 'Mensaje'],
+  ...bloques.map(({ t, info }) => [tituloDe(t), stock?.[t]?.cantidad ?? 0, info.retiro, info.p30, info.p60, info.retiro + info.p60, info.pedir, mensaje(tituloDe(t), info)]),
+]
 
 function Bloque({ titulo, tipo, stock, info, tasa, filtrado }) {
   const t = TONOS[info.tono]
   const Icon = info.tono === 'emerald' ? CheckCircle2 : AlertTriangle
-  const msg = info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
+  const msg = mensaje(titulo, info)
   return (
     <Card>
       <CardHeader title={titulo} subtitle={`${info.montadas} llantas montadas en equipos con medición`} />
@@ -122,23 +137,28 @@ function Bloque({ titulo, tipo, stock, info, tasa, filtrado }) {
   )
 }
 
-export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResumen }) {
+export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResumen, onHoja, sufijo = '' }) {
   const { data, isLoading, error } = useCoberturaData()
   const { data: stock } = useNeuStock()
   const calc = useMemo(() => (data ? calcular(data.historial, data.equipos) : null), [data])
   const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0, pasaEq) })), [calc, stock, pasaEq])
   const retiro = bloques?.reduce((s, b) => s + b.info.retiroEq, 0), urgente = bloques?.filter(b => b.info.tono === 'red' && b.info.pedir > 0).map(b => b.t).join(',')
   useEffect(() => { onResumen?.('neu', bloques ? { retiro, urgente } : null) }, [onResumen, bloques, retiro, urgente])
+  const filas = useMemo(() => bloques && filasNeu(bloques, stock), [bloques, stock])
+  useEffect(() => { if (filas) onHoja?.('neu', filas) }, [onHoja, filas])
 
   if (isLoading) return <Card><p className="text-sm text-slate-500">Calculando cobertura de neumáticos…</p></Card>
   if (error || !calc) return <Card><p className="text-sm text-red-600">No se pudo cargar la cobertura de neumáticos.</p></Card>
 
   return (
     <div className="space-y-4">
-      {filtrado && <p className="text-xs text-slate-500">Semáforo y stock: toda la flota. La tabla de llantas críticas muestra solo el equipo elegido. No aplica a fuera de servicio.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">{filtrado ? 'Semáforo y stock: toda la flota. La tabla de llantas críticas muestra solo el equipo elegido. ' : ''}No aplica a fuera de servicio.</p>
+        <button type="button" onClick={() => bajarExcel([{ sheet: 'Neumáticos críticos', filas }], `Neumaticos_${sello()}${sufijo}.xlsx`)} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer"><FileSpreadsheet size={14} />Excel neumáticos (todas)</button>
+      </div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {bloques.map(({ t, info }) => (
-          <Bloque key={t} titulo={t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES'} tipo={t} stock={stock?.[t]?.cantidad} info={info} tasa={calc.tasa[t]} filtrado={filtrado} />
+          <Bloque key={t} titulo={tituloDe(t)} tipo={t} stock={stock?.[t]?.cantidad} info={info} tasa={calc.tasa[t]} filtrado={filtrado} />
         ))}
       </div>
       {calc.viejas.length > 0 && (

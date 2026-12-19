@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck, FileSpreadsheet, ClipboardCheck, SlidersHorizontal } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck, FileSpreadsheet, ClipboardCheck, SlidersHorizontal, Timer } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -18,6 +18,7 @@ import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { BuscadorRapido } from '../components/almacen/BuscadorRapido'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { MinimosCriticos } from '../components/almacen/MinimosCriticos'
+import { VidaUtil } from '../components/almacen/VidaUtil'
 import { usePedidos, prellenarSolped } from '../components/control/PedidosAlmacen'
 import { ConteoFisico, Responsable, leerResponsable } from '../components/almacen/ConteoFisico'
 import { useIngresosTodos, useSalidas, useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico, useAjustarStock } from '../hooks/useRepuestos'
@@ -121,6 +122,7 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('salida')} disabled={cargando}><PackageMinus size={16} />Salidas</Button>
         <Button variant="outline" onClick={() => setCarga('conteo')} disabled={cargando} className="border-amber-300 text-amber-800 hover:bg-amber-50"><ClipboardCheck size={16} />Conteo físico</Button>
         <Button variant="outline" onClick={() => setCarga('minimos')} disabled={cargando}><SlidersHorizontal size={16} />Mínimos y críticos</Button>
+        <Button variant="outline" onClick={() => setCarga('vida')}><Timer size={16} />Vida útil</Button>
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
         <Button variant="outline" onClick={() => setCarga('solpedHist')}><History size={16} />Historial de SOLPED</Button>
@@ -237,6 +239,7 @@ export default function Almacen() {
       <ValeSalida open={carga === 'salida'} onClose={() => { setCarga(null); setValeInicial(null) }} items={items} inicial={valeInicial} />
       {carga === 'entregar' && <PorEntregar lista={porEntregar} onClose={() => setCarga(null)} onEntregar={(filas) => { setValeInicial(filas); setCarga('salida') }} />}
       {carga === 'minimos' && <MinimosCriticos items={items} onClose={() => setCarga(null)} />}
+      {carga === 'vida' && <VidaUtil onClose={() => setCarga(null)} />}
       {carga === 'conteo' && <ConteoFisico items={items} onClose={() => setCarga(null)} />}
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
       {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null); if (prellenado) { setPrellenado(null); setSel(new Set()) } }} items={items} inicial={solpedEdit} prellenado={prellenado} />}

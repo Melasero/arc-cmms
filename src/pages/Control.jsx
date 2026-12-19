@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { FileSpreadsheet } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import PedidosAlmacen, { usePedidos, esUrgente } from '../components/control/PedidosAlmacen'
 import MecanicaBacklogs from '../components/control/MecanicaBacklogs'
 import NeumaticosCobertura from '../components/control/NeumaticosCobertura'
 import Soldadura from '../components/control/Soldadura'
 import { usePlanPM } from '../hooks/useMantenimiento'
+import { bajarExcel, sello } from '../lib/excelControl'
 
 const DISPONIBLE = ['operativo', 'stand_by']
 const TALLER = ['en_mantenimiento', 'inoperativo']
@@ -35,6 +37,9 @@ export default function Control() {
   const [filtro, setFiltro] = useState({ estado: 'operativos', equipo: '' })
   const [resu, setResu] = useState({})
   const onResumen = useCallback((k, v) => setResu((r) => (JSON.stringify(r[k]) === JSON.stringify(v) ? r : { ...r, [k]: v })), [])
+  const hojas = useRef({}) // filas ya calculadas que cada bloque reporta para el Excel
+  const onHoja = useCallback((k, filas) => { hojas.current[k] = filas }, [])
+  const [bajando, setBajando] = useState(false)
   const { equipos } = usePlanPM()
   const pedidos = usePedidos().res
 
@@ -56,6 +61,38 @@ export default function Control() {
   const nFuera = equipos.filter((e) => e.estado === 'fuera_servicio').length
   const sinSolped = pedidos ? pedidos.lista.filter((r) => esUrgente(r) && !r.solped).length : null
   const { mec, neu } = resu
+  const sufijo = filtro.equipo ? `_${filtro.equipo}` : ''
+
+  // Reporte de guardia: 5 hojas con lo mismo que se ve en pantalla. Solo lee.
+  const exportar = async () => {
+    const h = hojas.current
+    const resumen = [
+      ['Reporte de guardia · Centro de Control', ''],
+      ['Fecha y hora', new Date().toLocaleString('es-PE')],
+      ['Filtro', filtro.equipo ? `Equipo ${filtro.equipo}` : ESTADOS.find(([k]) => k === filtro.estado)[1]],
+      ['Flota disponible blanca', flota('blanca')],
+      ['Flota disponible amarilla', flota('amarilla')],
+      ['En taller / inoperativo', nTaller],
+      ['Fuera de servicio', nFuera],
+      ['Pedir ya sin SOLPED', sinSolped],
+      ['Backlogs listos para ejecutar', mec?.ejecutar],
+      ['Falta pedir > 7 d', mec?.falta7],
+      ['PM vencidos', mec?.pmVenc],
+      ['PM ≤ 50 h', mec?.pm50],
+      ['Kits incompletos', mec?.kitsInc],
+      ['Neumáticos en retiro', neu?.retiro],
+      ['PEDIR URGENTE neumáticos', neu?.urgente ? neu.urgente.replace('delantero', 'delanteros').replace('posterior', 'posteriores') : 'No'],
+      [],
+      ['Nota', 'Pedir ya y stock son de toda la flota. PM y neumáticos no incluyen fuera de servicio.'],
+    ]
+    setBajando(true)
+    try {
+      await bajarExcel([
+        { sheet: 'Resumen', filas: resumen }, { sheet: 'Pedir ya', filas: h.pedir }, { sheet: 'Backlogs y OTs', filas: h.backlogs },
+        { sheet: 'PM próximos', filas: h.pm }, { sheet: 'Neumáticos críticos', filas: h.neu },
+      ], `Reporte_Guardia_${sello()}${sufijo}.xlsx`)
+    } finally { setBajando(false) }
+  }
 
   return (
     <div className="space-y-6">
@@ -85,13 +122,16 @@ export default function Control() {
             <option value="">Todos los equipos</option>
             {equipos.map((e) => <option key={e.id} value={e.codigo}>{e.codigo}{e.estado === 'fuera_servicio' ? ' (fuera de servicio)' : ''}</option>)}
           </select>
+          <button type="button" onClick={exportar} disabled={bajando}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
+            <FileSpreadsheet size={16} />{bajando ? 'Generando…' : 'Exportar reporte de guardia (Excel)'}</button>
           <span className="text-xs text-slate-500">El estado filtra backlogs, OTs y fisuras. PM y neumáticos nunca incluyen fuera de servicio. Pedir ya y el stock son de toda la flota.</span>
         </div>
       </div>
 
-      <div id="sec-pedir" className="scroll-mt-40"><PedidosAlmacen /></div>
-      <MecanicaBacklogs pasa={pasa} pasaEq={pasaEq} onResumen={onResumen} />
-      <div id="sec-neu" className="scroll-mt-40"><NeumaticosCobertura pasaEq={pasaEq} filtrado={!!filtro.equipo} onResumen={onResumen} /></div>
+      <div id="sec-pedir" className="scroll-mt-40"><PedidosAlmacen onHoja={onHoja} /></div>
+      <MecanicaBacklogs pasa={pasa} pasaEq={pasaEq} onResumen={onResumen} onHoja={onHoja} sufijo={sufijo} />
+      <div id="sec-neu" className="scroll-mt-40"><NeumaticosCobertura pasaEq={pasaEq} filtrado={!!filtro.equipo} onResumen={onResumen} onHoja={onHoja} sufijo={sufijo} /></div>
       <Soldadura pasa={pasa} />
     </div>
   )

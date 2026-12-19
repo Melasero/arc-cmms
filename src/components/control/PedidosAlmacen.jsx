@@ -1,5 +1,5 @@
 // Centro de Control · sección PedidosAlmacen (solo lectura)
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FileSpreadsheet, AlertTriangle, Copy, ClipboardList, FilePlus2 } from 'lucide-react'
 import { Card, CardHeader, StatusDot } from '../ui/Card'
 import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl, useItemsAlmacen, useAliasCodigos } from '../../hooks/useRepuestos'
@@ -7,6 +7,7 @@ import { Solped, filaSolped } from '../almacen/Solped'
 import { asignar, unirSolpeds, solpedsApp, solpedsHistoricas, lineasGuia } from '../../lib/contraste'
 import { normCodigo } from '../../lib/repuestos'
 import { palabras, claveAlterna } from '../../lib/stockAlmacen'
+import { bajarExcel } from '../../lib/excelControl'
 
 const MS_DIA = 86400000
 const hoyStr = () => new Date().toLocaleDateString('sv-SE')
@@ -109,21 +110,21 @@ export function prellenarSolped(sel, pend) {
 export const esUrgente = (r) => r.cobertura <= 30 || r.bajoMin
 const tono = (c) => (c <= 15 ? 'red' : c <= 30 ? 'amber' : 'emerald')
 
-async function descargar(filas) {
-  const { default: writeExcelFile } = await import('write-excel-file/browser')
-  const H = (value) => ({ value, fontWeight: 'bold' })
-  const cols = ['Código', 'Descripción', 'Consumo 30 d', 'Stock', 'Consumo/día', 'Días de cobertura', 'Pendiente en SOLPED', 'N° SOLPED', 'Sugerido a pedir']
-  const data = [cols.map(H), ...filas.map((r) => [r.codigo, r.descripcion, r.c30, r.stock, Math.round(r.porDia * 100) / 100, Number.isFinite(r.cobertura) ? Math.round(r.cobertura * 10) / 10 : "", r.enSolped, r.solped?.numero ?? 'SIN PEDIR', r.sugerido])]
-  await writeExcelFile([{ sheet: 'Pedir', data, columns: [{ width: 16 }, { width: 44 }, ...Array(7).fill({ width: 14 }) ], stickyRowsCount: 1 }]).toFile(`pedir_almacen_${hoyStr()}.xlsx`)
-}
+export const filasPedir = (filas) => [
+  ['Código', 'Descripción', 'Consumo 30 d', 'Stock', 'Consumo/día', 'Días de cobertura', 'Pendiente en SOLPED', 'N° SOLPED', 'Sugerido a pedir'],
+  ...filas.map((r) => [r.codigo, r.descripcion, r.c30, r.stock, Math.round(r.porDia * 100) / 100, Number.isFinite(r.cobertura) ? Math.round(r.cobertura * 10) / 10 : '', r.enSolped, r.solped?.numero ?? 'SIN PEDIR', r.sugerido]),
+]
+const descargar = (filas) => bajarExcel([{ sheet: 'Pedir', filas: filasPedir(filas) }], `pedir_almacen_${hoyStr()}.xlsx`)
 
-export default function PedidosAlmacen() {
+export default function PedidosAlmacen({ onHoja }) {
   const { res, error: err } = usePedidos()
   const { items } = useItemsAlmacen()
   const [verTodo, setVerTodo] = useState(false)
   const [bajando, setBajando] = useState(false)
   const [sel, setSel] = useState(() => new Set())
   const [solped, setSolped] = useState(null)
+  // para el reporte de guardia: lo mismo que se ve (urgentes o todo)
+  useEffect(() => { if (res) onHoja?.('pedir', filasPedir(verTodo ? res.lista : res.lista.filter(esUrgente))) }, [onHoja, res, verTodo])
 
   if (err) return <Card><p className="text-sm text-red-600">No se pudo cargar: {err.message}</p></Card>
   if (!res) return <Card><p className="text-sm text-slate-500">Cargando pedidos de almacén…</p></Card>

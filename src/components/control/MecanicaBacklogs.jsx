@@ -1,7 +1,7 @@
 // Centro de Control · Mecánica y backlogs (solo lectura)
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { PackageCheck, PackageX, Clock, Wrench, ClipboardList } from 'lucide-react'
+import { PackageCheck, PackageX, Clock, Wrench, ClipboardList, FileSpreadsheet } from 'lucide-react'
 import { Card, CardHeader, KpiCard, StatusDot } from '../ui/Card'
 import { useRepuestosBacklogs, useSeguimiento } from '../../hooks/useBacklogs'
 import { usePlanPM, calcNextPM, proxEngrase } from '../../hooks/useMantenimiento'
@@ -12,6 +12,7 @@ import { cartillaDe } from '../../data/cartillasPM'
 import { claveStock } from '../mantenimiento/formatoCartilla'
 import { esKitDe } from '../../lib/kitsPM'
 import { normCodigo } from '../../lib/repuestos'
+import { bajarExcel, sello } from '../../lib/excelControl'
 
 const CERRADOS = ['resuelto', 'cancelado', 'ejecutado']
 const DISPONIBLES = ['entregado', 'llego', 'almacen']
@@ -42,7 +43,7 @@ function Lista({ titulo, tone, items, vacio, render }) {
 
 const todos = () => true
 // pasa(codigo): filtro global de estado + equipo; pasaEq: solo equipo (PM ya excluye fuera de servicio)
-export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResumen }) {
+export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResumen, onHoja, sufijo = '' }) {
   const reps = useRepuestosBacklogs()
   const seg = useSeguimiento(reps)
   const pm = usePlanPM()
@@ -109,7 +110,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
       por.set(k, g)
     }
     const equipos = [...por.values()].sort((a, b) => b.viejas - a.viejas || b.n - a.n)
-    return { total: ab.length, viejas: equipos.reduce((s, g) => s + g.viejas, 0), equipos }
+    return { total: ab.length, viejas: equipos.reduce((s, g) => s + g.viejas, 0), equipos, ab }
   }, [ots.data, pasa])
 
   // números para la barra de guardia de arriba
@@ -117,11 +118,37 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
   const pmVenc = pmLista.filas.filter(x => x.horasRest <= 0).length, pm50 = pmLista.filas.filter(x => x.horasRest > 0 && x.horasRest <= 50).length
   useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50, kitsInc } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50, kitsInc])
 
+  // Hojas del Excel: lo mismo que se ve en pantalla con el filtro activo
+  const hojaBl = useMemo(() => bl && otsInfo && [
+    ['Lista', 'Equipo', 'Descripción / repuesto', 'Cantidad', 'SOLPED', 'Días'],
+    ...bl.ejecutar.map(g => ['Ya se puede ejecutar', g.b.equipo?.codigo ?? '—', g.b.descripcion || 'Sin descripción', '', '', g.dias]),
+    ...bl.faltaPedir.map(({ r, dias }) => ['Falta pedir', r.equipo ?? '—', r.descripcion || r.codigo, r.cantidad ?? 1, 'SIN PEDIR', dias]),
+    ...bl.pedidos.map(({ r, solped, dias }) => ['Pedido esperando', r.equipo ?? '—', r.descripcion || r.codigo, r.cantidad ?? 1, solped?.numero ?? '—', dias]),
+    ...otsInfo.ab.map(o => ['OT abierta', o.equipo?.codigo ?? '—', o.titulo || o.descripcion || '', '', '', diasDesde(o.fecha_apertura)]),
+  ], [bl, otsInfo])
+  const hojaPm = useMemo(() => {
+    const estado = (h) => (h <= 0 ? 'Vencido' : h <= 50 ? '≤ 50 h' : '51–150 h')
+    const kitTxt = (k) => (!k ? '' : k.sinCartilla ? 'Sin cartilla' : !k.faltan.length ? `Kit completo${k.kit ? ' (kit armado)' : ''}` : `Faltan ${k.faltan.length} repuestos`)
+    const faltan = pmLista.filas.flatMap(({ e }) => (kitDe?.get(e.id)?.faltan ?? []).map(r => {
+      const ps = pend?.get(normCodigo(r.c)) ?? pend?.get(claveStock(r.c)) ?? []
+      return [e.codigo, r.c, r.d, `${r.n} ${r.u ?? ''}`.trim(), r.st, ps.length ? ps.map(p => `SOLPED N° ${p.numero} (faltan ${p.falta})`).join(', ') : 'SIN PEDIR']
+    }))
+    return [
+      ['Equipo', 'Tipo', 'Horas restantes', 'Estado', 'Kit'],
+      ...pmLista.filas.map(({ e, horasRest, tipo }) => [e.codigo, tipo, Math.round(horasRest), estado(horasRest), kitTxt(kitDe?.get(e.id))]),
+      ...(faltan.length ? [[], ['Repuestos que faltan'], ['Equipo', 'Código', 'Descripción', 'Necesita', 'Stock', 'SOLPED'], ...faltan] : []),
+    ]
+  }, [pmLista.filas, kitDe, pend])
+  useEffect(() => { if (hojaBl) onHoja?.('backlogs', hojaBl) }, [onHoja, hojaBl])
+  useEffect(() => { onHoja?.('pm', hojaPm) }, [onHoja, hojaPm])
+  const excel = () => bajarExcel([{ sheet: 'Backlogs y OTs', filas: hojaBl }, { sheet: 'PM próximos', filas: hojaPm }], `Mecanica_backlogs_${sello()}${sufijo}.xlsx`)
+
   const c = bl?.conteo ?? {}
   return (
     <div className="space-y-4">
       <div id="sec-backlogs" className="scroll-mt-40"><Card>
-        <CardHeader title="Backlogs ↔ repuestos" subtitle="Backlogs abiertos cruzados con SOLPED, almacén y entregas" />
+        <CardHeader title="Backlogs ↔ repuestos" subtitle="Backlogs abiertos cruzados con SOLPED, almacén y entregas"
+          action={<button type="button" onClick={excel} disabled={!hojaBl} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer disabled:opacity-50"><FileSpreadsheet size={14} />Excel</button>} />
         {!bl ? <p className="text-sm text-slate-500">Cargando…</p> : (
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
