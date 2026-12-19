@@ -1,5 +1,5 @@
 // Centro de Control · cobertura de neumáticos: stock nuevo vs llantas en retiro / por llegar a retiro (solo lectura)
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, CircleDot } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
@@ -62,7 +62,7 @@ export function calcular(historial, equipos, hoy = HOY()) {
   return { llantas, viejas, tasa }
 }
 
-export function resumen(llantas, tipo, stock) {
+export function resumen(llantas, tipo, stock, pasaEq = () => true) {
   const ls = llantas.filter(l => l.tipo === tipo)
   const retiro = ls.filter(l => l.mm <= NEU_PARAMS.retiro).length
   const alerta = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.mm <= NEU_PARAMS.alerta).length
@@ -70,12 +70,12 @@ export function resumen(llantas, tipo, stock) {
   const p60 = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.dias != null && l.dias <= 60).length
   const pedir = Math.max(0, retiro + p60 - stock)
   const tono = retiro + p30 > stock ? 'red' : retiro + p60 > stock ? 'amber' : 'emerald'
-  const criticas = ls.filter(l => l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60))
+  const criticas = ls.filter(l => pasaEq(l.codigo) && (l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60)))
     .sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999) || a.mm - b.mm).slice(0, 12)
-  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, criticas }
+  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, criticas, retiroEq: ls.filter(l => pasaEq(l.codigo) && l.mm <= NEU_PARAMS.retiro).length }
 }
 
-function Bloque({ titulo, tipo, stock, info, tasa }) {
+function Bloque({ titulo, tipo, stock, info, tasa, filtrado }) {
   const t = TONOS[info.tono]
   const Icon = info.tono === 'emerald' ? CheckCircle2 : AlertTriangle
   const msg = info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
@@ -117,25 +117,28 @@ function Bloque({ titulo, tipo, stock, info, tasa }) {
             </tbody>
           </table>
         </div>
-      ) : <p className="text-xs text-slate-500">Sin llantas críticas.</p>}
+      ) : <p className="text-xs text-slate-500">Sin llantas críticas{filtrado ? ' en este equipo' : ''}.</p>}
     </Card>
   )
 }
 
-export default function NeumaticosCobertura() {
+export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResumen }) {
   const { data, isLoading, error } = useCoberturaData()
   const { data: stock } = useNeuStock()
   const calc = useMemo(() => (data ? calcular(data.historial, data.equipos) : null), [data])
-  const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0) })), [calc, stock])
+  const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0, pasaEq) })), [calc, stock, pasaEq])
+  const retiro = bloques?.reduce((s, b) => s + b.info.retiroEq, 0), urgente = bloques?.filter(b => b.info.tono === 'red' && b.info.pedir > 0).map(b => b.t).join(',')
+  useEffect(() => { onResumen?.('neu', bloques ? { retiro, urgente } : null) }, [onResumen, bloques, retiro, urgente])
 
   if (isLoading) return <Card><p className="text-sm text-slate-500">Calculando cobertura de neumáticos…</p></Card>
   if (error || !calc) return <Card><p className="text-sm text-red-600">No se pudo cargar la cobertura de neumáticos.</p></Card>
 
   return (
     <div className="space-y-4">
+      {filtrado && <p className="text-xs text-slate-500">Semáforo y stock: toda la flota. La tabla de llantas críticas muestra solo el equipo elegido. No aplica a fuera de servicio.</p>}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {bloques.map(({ t, info }) => (
-          <Bloque key={t} titulo={t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES'} tipo={t} stock={stock?.[t]?.cantidad} info={info} tasa={calc.tasa[t]} />
+          <Bloque key={t} titulo={t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES'} tipo={t} stock={stock?.[t]?.cantidad} info={info} tasa={calc.tasa[t]} filtrado={filtrado} />
         ))}
       </div>
       {calc.viejas.length > 0 && (

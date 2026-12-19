@@ -1,5 +1,5 @@
 // Centro de Control · Mecánica y backlogs (solo lectura)
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { PackageCheck, PackageX, Clock, Wrench, ClipboardList } from 'lucide-react'
 import { Card, CardHeader, KpiCard, StatusDot } from '../ui/Card'
@@ -34,7 +34,9 @@ function Lista({ titulo, tone, items, vacio, render }) {
   )
 }
 
-export default function MecanicaBacklogs() {
+const todos = () => true
+// pasa(codigo): filtro global de estado + equipo; pasaEq: solo equipo (PM ya excluye fuera de servicio)
+export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResumen }) {
   const reps = useRepuestosBacklogs()
   const seg = useSeguimiento(reps)
   const pm = usePlanPM()
@@ -42,7 +44,7 @@ export default function MecanicaBacklogs() {
 
   const bl = useMemo(() => {
     if (!reps || !seg) return null
-    const abiertos = reps.filter(r => !CERRADOS.includes(r.backlog.estado))
+    const abiertos = reps.filter(r => !CERRADOS.includes(r.backlog.estado) && pasa(r.equipo))
     const porBl = new Map()
     for (const r of abiertos) {
       const g = porBl.get(r.backlog_id) ?? { b: r.backlog, reps: [] }
@@ -57,22 +59,22 @@ export default function MecanicaBacklogs() {
     const pedidos = abiertos.filter(r => estado(r) === 'pedido').map(r => ({ r, solped: seg.get(r.id)?.solped, dias: diasDesde(seg.get(r.id)?.solped?.fecha ?? r.fecha) }))
       .sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
     return { nBl: porBl.size, conteo, ejecutar, faltaPedir, pedidos }
-  }, [reps, seg])
+  }, [reps, seg, pasa])
 
   const pmLista = useMemo(() => {
     const { equipos, pmCounts } = pm
     const hoy = hoyISO()
-    const filas = equipos.filter(e => e.estado !== 'fuera_servicio' && e.horas_uso != null).flatMap(e => {
+    const filas = equipos.filter(e => e.estado !== 'fuera_servicio' && e.horas_uso != null && pasaEq(e.codigo)).flatMap(e => {
       const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
       return c.horasRest <= 50 ? [{ e, ...c }] : []
     }).sort((a, b) => a.horasRest - b.horasRest)
-    const engrase = equipos.filter(e => e.estado === 'operativo').filter(e => proxEngrase(e, equipos, hoy) === hoy)
+    const engrase = equipos.filter(e => e.estado === 'operativo' && pasaEq(e.codigo)).filter(e => proxEngrase(e, equipos, hoy) === hoy)
     return { filas, engrase }
-  }, [pm.equipos, pm.pmCounts])
+  }, [pm.equipos, pm.pmCounts, pasaEq])
 
   const otsInfo = useMemo(() => {
     if (!ots.data) return null
-    const ab = ots.data.filter(o => o.estado === 'abierta' || o.estado === 'en_proceso')
+    const ab = ots.data.filter(o => (o.estado === 'abierta' || o.estado === 'en_proceso') && pasa(o.equipo?.codigo))
     const por = new Map()
     for (const o of ab) {
       const k = o.equipo?.codigo ?? '—'
@@ -83,12 +85,17 @@ export default function MecanicaBacklogs() {
     }
     const equipos = [...por.values()].sort((a, b) => b.viejas - a.viejas || b.n - a.n)
     return { total: ab.length, viejas: equipos.reduce((s, g) => s + g.viejas, 0), equipos }
-  }, [ots.data])
+  }, [ots.data, pasa])
+
+  // números para la barra de guardia de arriba
+  const ejecutar = bl?.ejecutar.length, falta7 = bl?.faltaPedir.filter(x => x.dias > 7).length
+  const pmVenc = pmLista.filas.filter(x => x.horasRest <= 0).length, pm50 = pmLista.filas.length - pmVenc
+  useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50 } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50])
 
   const c = bl?.conteo ?? {}
   return (
     <div className="space-y-4">
-      <Card>
+      <div id="sec-backlogs" className="scroll-mt-40"><Card>
         <CardHeader title="Backlogs ↔ repuestos" subtitle="Backlogs abiertos cruzados con SOLPED, almacén y entregas" />
         {!bl ? <p className="text-sm text-slate-500">Cargando…</p> : (
           <div className="space-y-5">
@@ -126,11 +133,11 @@ export default function MecanicaBacklogs() {
             </div>
           </div>
         )}
-      </Card>
+      </Card></div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader title="Mecánica — PM" subtitle="PM vencido o con 50 h o menos (sin equipos fuera de servicio)" />
+        <div id="sec-pm" className="scroll-mt-40"><Card>
+          <CardHeader title="Mecánica — PM" subtitle="PM vencido o con 50 h o menos · no aplica a fuera de servicio" />
           {pm.isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
             <div className="space-y-4">
               <Lista titulo="PM por hacer" tone="red" items={pmLista.filas} vacio="Sin PM próximos"
@@ -148,7 +155,7 @@ export default function MecanicaBacklogs() {
                 )} />
             </div>
           )}
-        </Card>
+        </Card></div>
 
         <Card>
           <CardHeader title="OTs abiertas" subtitle="Abiertas o en proceso; en rojo las de más de 3 días" />

@@ -105,6 +105,7 @@ export function prellenarSolped(sel, pend) {
   return { filas: sel.map((r) => filaSolped(r.codigo, r.descripcion, Math.max(1, Math.ceil(r.cantidad) || 1))), avisos }
 }
 
+export const esUrgente = (r) => r.cobertura <= 30 || r.bajoMin
 const tono = (c) => (c <= 15 ? 'red' : c <= 30 ? 'amber' : 'emerald')
 
 async function descargar(filas) {
@@ -126,7 +127,7 @@ export default function PedidosAlmacen() {
   if (err) return <Card><p className="text-sm text-red-600">No se pudo cargar: {err.message}</p></Card>
   if (!res) return <Card><p className="text-sm text-slate-500">Cargando pedidos de almacén…</p></Card>
 
-  const urgentes = res.lista.filter((r) => r.cobertura <= 30 || r.bajoMin)
+  const urgentes = res.lista.filter(esUrgente)
   const visibles = verTodo ? res.lista : urgentes
   const excel = async () => { setBajando(true); try { await descargar(visibles) } finally { setBajando(false) } }
   const marcar = (cod) => setSel((s) => { const n = new Set(s); n.has(cod) ? n.delete(cod) : n.add(cod); return n })

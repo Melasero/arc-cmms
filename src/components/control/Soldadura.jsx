@@ -44,7 +44,7 @@ function useConsumibles() {
   })
 }
 
-export default function Soldadura() {
+export default function Soldadura({ pasa = () => true }) {
   const { data: filas = [], isLoading } = useConsumibles()
   const { data: salidas = [] } = useSalidas()
   const { data: backlogs = [] } = useBacklogs()
@@ -96,9 +96,9 @@ export default function Soldadura() {
       if (o.levantada || !(o.area === 'soldadura' || (!o.area && RE_TEXTO.test(o.descripcion ?? '')))) continue
       add(o.equipo, { tipo: 'obs', id: o.id, texto: o.descripcion, dias: diasDesde(o.fecha ?? o.created_at) })
     }
-    const lista = [...porEquipo.values()].sort((a, b) => b.items.length - a.items.length || a.codigo.localeCompare(b.codigo, 'es', { numeric: true }))
+    const lista = [...porEquipo.values()].filter(e => pasa(e.codigo === '—' ? null : e.codigo)).sort((a, b) => b.items.length - a.items.length || a.codigo.localeCompare(b.codigo, 'es', { numeric: true }))
     return { lista, total: lista.reduce((s, e) => s + e.items.length, 0), repetitivos: lista.filter(e => e.items.length >= 2).length }
-  }, [backlogs, obs])
+  }, [backlogs, obs, pasa])
 
   const g6011 = consumibles.grupos.find(g => g.id === '6011')
   const g7018 = consumibles.grupos.find(g => g.id === '7018')
