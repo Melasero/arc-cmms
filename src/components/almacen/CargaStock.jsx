@@ -6,7 +6,7 @@ import { prepararCarga, guiaCargada, useAplicarCarga, useAlmacen } from '../../h
 import { Input } from '../ui/Input'
 import { useRepuestosBacklogs } from '../../hooks/useBacklogs'
 import { normCodigo } from '../../lib/repuestos'
-import { codigoCorto, buscarStock } from '../../lib/stockAlmacen'
+import { codigoCorto, buscarStock, indexar, parecidos } from '../../lib/stockAlmacen'
 
 export const MODOS = {
   reemplazo: { titulo: 'Cargar Stock de Almacén', ayuda: 'El stock del archivo reemplaza al actual; lo que no figure en el archivo pasa a 0.' },
@@ -14,6 +14,13 @@ export const MODOS = {
 }
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const clave = (f) => `${f.franquicia}|${f.codigo}`
+// La fila pasa a sumar al repuesto r del stock (false si r ya está en otra fila de la guía)
+function sumarA(f, r, filas) {
+  if (filas.some(x => x !== f && !x.excluir && clave(x) === clave(r))) { alert(`${r.codigo} ya está en otra fila de esta guía`); return false }
+  Object.assign(f, { franquicia: r.franquicia, codigo: r.codigo, codigo_norm: r.codigo_norm, descripcion: r.descripcion,
+    ubicacion: r.ubicacion ?? null, antes: r.stock_gds ?? 0, stock_gds: (r.stock_gds ?? 0) + f.cantidad, editCod: false })
+  return true
+}
 
 // Código de un repuesto nuevo: buscar por nombre en el stock (→ suma al existente) o crear un código corto
 function CodigoNuevo({ f, almacen, filas, onCambio, onCancelar }) {
@@ -22,12 +29,7 @@ function CodigoNuevo({ f, almacen, filas, onCambio, onCancelar }) {
   const sugerido = codigoCorto(f.descripcion, usados)
   const res = buscarStock(almacen, q)
   const otraFila = (k) => filas.some(x => x !== f && !x.excluir && clave(x) === k)
-  const elegir = (r) => {
-    if (otraFila(clave(r))) return alert(`${r.codigo} ya está en otra fila de esta guía`)
-    Object.assign(f, { franquicia: r.franquicia, codigo: r.codigo, codigo_norm: r.codigo_norm, descripcion: r.descripcion,
-      ubicacion: r.ubicacion ?? null, antes: r.stock_gds ?? 0, stock_gds: (r.stock_gds ?? 0) + f.cantidad, editCod: false })
-    onCambio()
-  }
+  const elegir = (r) => { if (sumarA(f, r, filas)) onCambio() }
   const crear = (cod) => {
     cod = normCodigo(cod).toUpperCase()
     if (!cod) return
@@ -103,7 +105,9 @@ export function CargaStock({ modo, onClose }) {
     setPlan(p => ({ ...p, guia }))
     setRepetida(guia.trim() ? await guiaCargada(guia).catch(() => null) : null)
   }
-  const almacen = useAlmacen().data ?? []
+  const almacenQ = useAlmacen().data
+  const almacen = almacenQ ?? []
+  const indice = useMemo(() => indexar(almacenQ ?? []), [almacenQ])
   const sinCod = plan ? plan.nuevos.filter(f => f.editCod && !f.excluir) : []
   const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida || sinCod.length > 0)
   const refrescar = () => setPlan(p => ({ ...p }))
@@ -199,6 +203,11 @@ export function CargaStock({ modo, onClose }) {
                           {!('antes' in f) ? <span className="ml-1 text-emerald-600 font-sans">nuevo</span> : f.orig && f.codigo !== f.orig.codigo && <span className="ml-1 text-sky-600 font-sans">existente</span>}
                           {f.orig && <button type="button" onClick={() => { if (f.sinCodigo) deshacer(f); else { f.editCod = true; refrescar() } }}
                             className="ml-2 text-slate-500 hover:text-emerald-700 underline font-sans">cambiar</button>}
+                          {modo === 'ingreso' && !('antes' in f) && !f.excluir && (() => {
+                            const p = parecidos(indice, f.descripcion, 1)[0]
+                            return p && <span className="block mt-1 font-sans text-amber-800">¿Es el mismo que <b className="font-mono">{p.codigo}</b> (stock {nf(p.stock_gds)})?
+                              <button type="button" onClick={() => sumarA(f, p, filas) && refrescar()} className="ml-1 rounded px-1.5 py-0.5 border border-amber-400 bg-amber-50 hover:bg-amber-100">Sumar a ese</button></span>
+                          })()}
                         </>}
                       </td>
                       <td className="p-2 text-slate-600 max-w-[28rem] align-top" title={f.descripcion}>

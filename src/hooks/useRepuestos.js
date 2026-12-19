@@ -164,7 +164,8 @@ export function useAjustes() {
 export function useUnirRepuesto() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ dup, destino }) => {
+    mutationFn: async ({ dup, destino, responsable }) => {
+      if (!responsable?.trim()) throw new Error('Elige el responsable')
       const leer = async ({ franquicia, codigo }) => {
         const { data, error } = await supabase.from('repuestos_gds').select('franquicia,codigo,codigo_norm,stock_gds,stock_minimo,ubicacion,imagen')
           .eq('franquicia', franquicia).eq('codigo', codigo).single()
@@ -173,23 +174,36 @@ export function useUnirRepuesto() {
       }
       const [d, t] = await Promise.all([leer(dup.fila), leer(destino.fila)])
       if (d.codigo_norm === t.codigo_norm) throw new Error('Es el mismo repuesto')
-      const enT = (cambio) => supabase.from('repuestos_gds').update(cambio).eq('franquicia', t.franquicia).eq('codigo', t.codigo)
-      const { error } = await enT({
-        stock_gds: (t.stock_gds ?? 0) + (d.stock_gds ?? 0),
-        imagen: t.imagen ?? d.imagen, ubicacion: t.ubicacion ?? d.ubicacion, stock_minimo: t.stock_minimo ?? d.stock_minimo,
-      })
-      if (error) throw error
-      const { error: e2 } = await supabase.from('repuestos_gds').update({ stock_gds: 0, en_almacen: false, alias_de: t.codigo_norm }).eq('codigo_norm', d.codigo_norm)
-      if (e2) {
-        // sin esto el stock del duplicado quedaría contado dos veces
-        await enT({ stock_gds: t.stock_gds, imagen: t.imagen, ubicacion: t.ubicacion, stock_minimo: t.stock_minimo })
-        throw e2
+      // el paso de stock queda en el historial de ajustes (atómico: los dos o ninguno)
+      const p_items = [
+        { franquicia: d.franquicia, codigo: d.codigo, anterior: d.stock_gds ?? 0, fisico: 0 },
+        { franquicia: t.franquicia, codigo: t.codigo, anterior: t.stock_gds ?? 0, fisico: (t.stock_gds ?? 0) + (d.stock_gds ?? 0) },
+      ].filter(x => x.anterior !== x.fisico)
+      if (p_items.length) {
+        const { error } = await supabase.rpc('ajustar_stock', { p_items, p_motivo: 'Error de registro', p_responsable: responsable.trim(), p_conteo: `Unión ${d.codigo} → ${t.codigo}` })
+        if (error) throw new Error(error.message.includes('STOCK_CAMBIO') ? 'El stock cambió mientras tanto: cierra y vuelve a abrir' : error.message)
       }
+      // desde aquí el stock ya pasó; si algo falla, volver a Unir termina lo que falta (el duplicado ya está en 0)
+      const falta = (e) => new Error(`El stock ya se pasó, pero falta terminar (${e.message}). Vuelve a tocar Unir.`)
+      const { error } = await supabase.from('repuestos_gds').update({ imagen: t.imagen ?? d.imagen, ubicacion: t.ubicacion ?? d.ubicacion, stock_minimo: t.stock_minimo ?? d.stock_minimo })
+        .eq('franquicia', t.franquicia).eq('codigo', t.codigo)
+      if (error) throw falta(error)
+      const { error: e2 } = await supabase.from('repuestos_gds').update({ stock_gds: 0, en_almacen: false, alias_de: t.codigo_norm }).eq('codigo_norm', d.codigo_norm)
+      if (e2) throw falta(e2)
       // los que ya apuntaban al duplicado pasan a apuntar al correcto (sin cadenas de alias)
       const { error: e3 } = await supabase.from('repuestos_gds').update({ alias_de: t.codigo_norm }).eq('alias_de', d.codigo_norm)
-      if (e3) throw e3
+      if (e3) throw falta(e3)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
+// Códigos unidos (duplicado → correcto): para sumar el consumo de vales viejos al repuesto correcto
+export function useAliasCodigos() {
+  return useQuery({
+    queryKey: ['repuestos', 'alias-codigos'],
+    queryFn: () => fetchAll(() => supabase.from('repuestos_gds').select('codigo_norm,alias_de').not('alias_de', 'is', null)),
+    staleTime: 5 * 60 * 1000,
   })
 }
 

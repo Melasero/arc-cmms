@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { FileSpreadsheet, AlertTriangle, Copy, ClipboardList, FilePlus2 } from 'lucide-react'
 import { Card, CardHeader, StatusDot } from '../ui/Card'
-import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl, useItemsAlmacen } from '../../hooks/useRepuestos'
+import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl, useItemsAlmacen, useAliasCodigos } from '../../hooks/useRepuestos'
 import { Solped, filaSolped } from '../almacen/Solped'
 import { asignar, unirSolpeds, solpedsApp, solpedsHistoricas, lineasGuia } from '../../lib/contraste'
 import { normCodigo } from '../../lib/repuestos'
@@ -14,7 +14,8 @@ const diasDesde = (f) => (f ? Math.max(0, Math.round((new Date(hoyStr() + 'T00:0
 const fmt = (n) => (Number.isFinite(n) ? (Math.round(n * 10) / 10).toLocaleString('es-PE') : '—')
 
 // Cálculo puro: lista "pedir ya", duplicados de código y SOLPED pendientes
-export function calcularPedidos({ salidas, almacen, solpeds }) {
+export function calcularPedidos({ salidas, almacen, solpeds, alias = [] }) {
+  const unido = new Map(alias.map((a) => [a.codigo_norm, a.alias_de])) // vales de un código ya unido suman al correcto
   const stock = new Map(), fila = new Map() // fila con más stock por código: su mínimo es el que muestra Almacén
   for (const g of almacen) {
     if (!fila.has(g.codigo_norm) || (g.stock_gds ?? 0) > (fila.get(g.codigo_norm).stock_gds ?? 0)) fila.set(g.codigo_norm, g)
@@ -46,10 +47,10 @@ export function calcularPedidos({ salidas, almacen, solpeds }) {
     const f = String(v.fecha ?? v.created_at ?? '').slice(0, 10)
     if (f < c45) continue
     for (const l of v.items ?? []) {
-      const cod = normCodigo(l.codigo_norm)
+      const cod = unido.get(normCodigo(l.codigo_norm)) ?? normCodigo(l.codigo_norm)
       if (!cod) continue
       const neto = (Number(l.despachado) || 0) - (Number(l.devuelto) || 0)
-      const r = cons.get(cod) ?? { cod, codigo: l.codigo || cod, descripcion: l.descripcion, c30: 0, c45: 0, salidas30: 0 }
+      const r = cons.get(cod) ?? { cod, codigo: unido.has(normCodigo(l.codigo_norm)) ? cod : l.codigo || cod, descripcion: l.descripcion, c30: 0, c45: 0, salidas30: 0 }
       r.c45 += neto
       if (f >= c30) { r.c30 += neto; r.salidas30++ }
       cons.set(cod, r)
@@ -90,12 +91,12 @@ export function calcularPedidos({ salidas, almacen, solpeds }) {
 
 // Datos de "Pedir ya" compartidos por el Centro de Control y Almacén (solo lectura)
 export function usePedidos() {
-  const alm = useAlmacen(), sal = useSalidas(), app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
+  const alm = useAlmacen(), sal = useSalidas(), app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl(), ali = useAliasCodigos()
   const res = useMemo(() => {
     if (!alm.data || !sal.data || !app.data || !ing.data || !(hist.data || hist.error)) return null
     const solpeds = asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? [])
-    return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds })
-  }, [alm.data, sal.data, app.data, hist.data, hist.error, ing.data, ctl.data])
+    return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds, alias: ali.data ?? [] })
+  }, [alm.data, sal.data, app.data, hist.data, hist.error, ing.data, ctl.data, ali.data])
   return { res, error: alm.error || sal.error || app.error || ing.error }
 }
 

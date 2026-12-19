@@ -167,7 +167,7 @@ function Historial() {
                 <td className="px-2 py-1.5 text-right tabular-nums">{nf(a.stock_anterior)}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{nf(a.stock_fisico)}</td>
                 <td className={`px-2 py-1.5 text-right font-bold tabular-nums ${a.diferencia < 0 ? 'text-red-600' : a.diferencia > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{a.diferencia > 0 ? '+' : ''}{nf(a.diferencia)}</td>
-                <td className="px-2 py-1.5 whitespace-nowrap">{a.motivo}</td>
+                <td className="px-2 py-1.5 whitespace-nowrap">{a.motivo}{a.conteo?.startsWith('Unión') && <span className="block text-xs text-slate-500">{a.conteo}</span>}</td>
                 <td className="px-2 py-1.5 whitespace-nowrap">{a.responsable}</td>
               </tr>
             ))}

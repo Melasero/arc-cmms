@@ -1,11 +1,17 @@
 // Centro de Control · Mecánica y backlogs (solo lectura)
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PackageCheck, PackageX, Clock, Wrench, ClipboardList } from 'lucide-react'
 import { Card, CardHeader, KpiCard, StatusDot } from '../ui/Card'
 import { useRepuestosBacklogs, useSeguimiento } from '../../hooks/useBacklogs'
 import { usePlanPM, calcNextPM, proxEngrase } from '../../hooks/useMantenimiento'
 import { useOrdenes } from '../../hooks/useOrdenes'
+import { useGdsDe, useKitsPM } from '../../hooks/useRepuestos'
+import { usePedidos } from './PedidosAlmacen'
+import { cartillaDe } from '../../data/cartillasPM'
+import { claveStock } from '../mantenimiento/formatoCartilla'
+import { esKitDe } from '../../lib/kitsPM'
+import { normCodigo } from '../../lib/repuestos'
 
 const CERRADOS = ['resuelto', 'cancelado', 'ejecutado']
 const DISPONIBLES = ['entregado', 'llego', 'almacen']
@@ -66,11 +72,30 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
     const hoy = hoyISO()
     const filas = equipos.filter(e => e.estado !== 'fuera_servicio' && e.horas_uso != null && pasaEq(e.codigo)).flatMap(e => {
       const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
-      return c.horasRest <= 50 ? [{ e, ...c }] : []
+      return c.horasRest <= 150 ? [{ e, ...c, reps: cartillaDe(e, c.tipo)?.repuestos || [] }] : []
     }).sort((a, b) => a.horasRest - b.horasRest)
     const engrase = equipos.filter(e => e.estado === 'operativo' && pasaEq(e.codigo)).filter(e => proxEngrase(e, equipos, hoy) === hoy)
     return { filas, engrase }
   }, [pm.equipos, pm.pmCounts, pasaEq])
+
+  // Kit del PM: mismo cruce que /campo (cartilla vs stock, cada equipo por separado). Solo lectura.
+  const gds = useGdsDe(pmLista.filas.flatMap(x => x.reps.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)])))
+  const kits = useKitsPM().data
+  const pend = usePedidos().res?.pend
+  const kitDe = useMemo(() => {
+    // sin códigos la consulta queda apagada (idle): stock vacío
+    const datos = gds.data ?? (gds.fetchStatus === 'idle' && !gds.isError ? [] : null)
+    if (!datos || !kits) return null
+    const stock = new Map()
+    for (const g of datos) stock.set(claveStock(g.codigo_norm), (stock.get(claveStock(g.codigo_norm)) || 0) + (g.stock_gds || 0))
+    return new Map(pmLista.filas.map(({ e, tipo, reps }) => {
+      const kit = kits.find(k => esKitDe(k.descripcion, e, tipo))
+      const faltan = reps.map(r => ({ ...r, st: stock.get(claveStock(r.c)) || 0 })).filter(r => r.st < r.n)
+      return [e.id, { kit, faltan: kit ? [] : faltan, sinCartilla: !reps.length && !kit }]
+    }))
+  }, [gds.data, gds.fetchStatus, gds.isError, kits, pmLista.filas])
+  const kitsInc = kitDe ? [...kitDe.values()].filter(k => k.faltan.length).length : undefined
+  const [abierto, setAbierto] = useState(null)
 
   const otsInfo = useMemo(() => {
     if (!ots.data) return null
@@ -89,8 +114,8 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
 
   // números para la barra de guardia de arriba
   const ejecutar = bl?.ejecutar.length, falta7 = bl?.faltaPedir.filter(x => x.dias > 7).length
-  const pmVenc = pmLista.filas.filter(x => x.horasRest <= 0).length, pm50 = pmLista.filas.length - pmVenc
-  useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50 } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50])
+  const pmVenc = pmLista.filas.filter(x => x.horasRest <= 0).length, pm50 = pmLista.filas.filter(x => x.horasRest > 0 && x.horasRest <= 50).length
+  useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50, kitsInc } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50, kitsInc])
 
   const c = bl?.conteo ?? {}
   return (
@@ -137,18 +162,44 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div id="sec-pm" className="scroll-mt-40"><Card>
-          <CardHeader title="Mecánica — PM" subtitle="PM vencido o con 50 h o menos · no aplica a fuera de servicio" />
+          <CardHeader title="Mecánica — PM" subtitle="PM vencido o con 150 h o menos (en gris de 51 a 150 h) · kit cruzado con almacén · no aplica a fuera de servicio" />
           {pm.isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
             <div className="space-y-4">
               <Lista titulo="PM por hacer" tone="red" items={pmLista.filas} vacio="Sin PM próximos"
-                render={({ e, horasRest, tipo }) => (
-                  <Fila key={e.id} to="/mantenimiento" right={
-                    <span className={`text-xs font-semibold ${horasRest <= 0 ? 'text-red-600' : 'text-amber-600'}`}>
-                      {horasRest <= 0 ? `vencido ${Math.round(-horasRest)} h` : `faltan ${Math.round(horasRest)} h`}
-                    </span>}>
-                    <b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{tipo}</span>
-                  </Fila>
-                )} />
+                render={({ e, horasRest, tipo }) => {
+                  const k = kitDe?.get(e.id), lejos = horasRest > 50
+                  return (
+                    <div key={e.id} className={`border-b border-slate-100 last:border-0 ${lejos ? 'opacity-60' : ''}`}>
+                      <div className="flex items-center justify-between gap-3 py-2 px-1 text-sm">
+                        <Link to="/mantenimiento" className="min-w-0 flex-1 hover:underline"><b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{tipo}</span></Link>
+                        {!k ? <span className="text-xs text-slate-400">kit…</span>
+                          : k.sinCartilla ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">Sin cartilla</span>
+                          : !k.faltan.length ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700" title={k.kit ? k.kit.descripcion : undefined}>Kit completo{k.kit ? ' (kit armado)' : ''}</span>
+                          : <button type="button" onClick={() => setAbierto(abierto === e.id ? null : e.id)} aria-expanded={abierto === e.id}
+                              className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-200 cursor-pointer">
+                              Faltan {k.faltan.length} repuesto{k.faltan.length > 1 ? 's' : ''} {abierto === e.id ? '▴' : '▾'}</button>}
+                        <span className={`shrink-0 w-24 text-right text-xs font-semibold ${horasRest <= 0 ? 'text-red-600' : lejos ? 'text-slate-500' : 'text-amber-600'}`}>
+                          {horasRest <= 0 ? `vencido ${Math.round(-horasRest)} h` : `faltan ${Math.round(horasRest)} h`}
+                        </span>
+                      </div>
+                      {abierto === e.id && k?.faltan.length > 0 && (
+                        <ul className="mb-2 ml-2 rounded-lg bg-red-50/60 px-3 py-1 text-xs">
+                          {k.faltan.map((r, i) => {
+                            const ps = pend?.get(normCodigo(r.c)) ?? pend?.get(claveStock(r.c)) ?? []
+                            return (
+                              <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1 border-b border-red-100 last:border-0">
+                                <span className="min-w-0"><span className="font-mono text-slate-700">{r.c}</span> <span className="text-slate-600">{r.d}</span></span>
+                                <span className="whitespace-nowrap tabular-nums text-slate-600">necesita {r.n} {r.u} · stock {r.st} · {ps.length
+                                  ? <b className="text-amber-700">{ps.map(p => `SOLPED N° ${p.numero} (faltan ${p.falta})`).join(', ')}</b>
+                                  : <b className="text-red-700">SIN PEDIR</b>}</span>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                }} />
               <Lista titulo="Engrase hoy" tone="sky" items={pmLista.engrase} vacio="Nada que engrasar hoy"
                 render={e => (
                   <Fila key={e.id} to="/mantenimiento"><b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{e.nombre}</span></Fila>

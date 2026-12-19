@@ -246,9 +246,9 @@ export default function Almacen() {
         {ampliada && <img src={urls[ampliada.imagen]} alt={ampliada.descripcion} className="w-full max-h-[70vh] object-contain bg-white" />}
       </Modal>
       <Modal open={nuevo} onClose={() => setNuevo(false)} title="Agregar repuesto" size="md">
-        {nuevo && <NuevoRepuesto onClose={() => setNuevo(false)} />}
+        {nuevo && <NuevoRepuesto items={items} onClose={() => setNuevo(false)} onExiste={(c) => { setQ(c); setVer(PAGINA); setFiltro('todos'); setNuevo(false) }} />}
       </Modal>
-      <Modal open={!!unirDe} onClose={() => setUnirDe(null)} title={unirDe ? `Unir ${unirDe.codigo} con…` : ''} size="md">
+      <Modal open={!!unirDe} onClose={() => setUnirDe(null)} title={unirDe ? `Unir ${unirDe.codigo} con…` : ''} size="xl">
         {unirDe && <UnirRepuesto dup={unirDe} items={items} onClose={() => setUnirDe(null)} />}
       </Modal>
     </div>

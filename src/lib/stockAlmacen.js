@@ -194,18 +194,26 @@ export function datosGuia(texto) {
 // seguidos de los que comparten ≥2 palabras (≥60% de la descripción más corta) → candidatos a "Unir con…".
 // shortcut: comparación por palabras, no detecta sinónimos ni abreviaturas; mejorar si quedan duplicados sin listar.
 export const palabras = (s) => new Set(String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3))
+// palabras en común si se parecen (≥2 y ≥60% de la más corta), si no 0
+const comunes = (a, b) => { const c = [...a].filter(w => b.has(w)).length; return c >= 2 && c >= 0.6 * Math.min(a.size, b.size) ? c : 0 }
 export function similares(items) {
   const conFila = items.filter(f => f.fila).map(f => ({ f, w: palabras(f.descripcion) }))
   const out = new Map()
   for (const s of conFila) {
     if (normCodigo(s.f.codigo).toUpperCase() !== normCodigo(s.f.descripcion).toUpperCase()) continue
-    const pares = conFila.filter(o => o.f.key !== s.f.key && (() => {
-      const comun = [...s.w].filter(w => o.w.has(w)).length
-      return comun >= 2 && comun >= 0.6 * Math.min(s.w.size, o.w.size)
-    })())
+    const pares = conFila.filter(o => o.f.key !== s.f.key && comunes(s.w, o.w))
     if (!pares.length) continue
     out.set(s.f.key, s.f)
     for (const o of pares) out.set(o.f.key, o.f)
   }
   return [...out.values()]
+}
+
+// Aviso de posible duplicado: los repuestos de `indice` (de indexar) que se parecen a `desc`, más parecidos primero
+export const indexar = (lista) => lista.map(r => ({ r, w: palabras(r.descripcion) }))
+export function parecidos(indice, desc, max = 3) {
+  const w = palabras(desc)
+  if (w.size < 2) return []
+  return indice.map(x => ({ r: x.r, c: comunes(w, x.w) })).filter(x => x.c)
+    .sort((a, b) => b.c - a.c).slice(0, max).map(x => x.r)
 }
