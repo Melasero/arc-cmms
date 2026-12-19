@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck, FileSpreadsheet } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck, FileSpreadsheet, ClipboardCheck } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -17,7 +17,8 @@ import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBa
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { BuscadorRapido } from '../components/almacen/BuscadorRapido'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
-import { useIngresosTodos, useSalidas, useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
+import { ConteoFisico, Responsable, leerResponsable } from '../components/almacen/ConteoFisico'
+import { useIngresosTodos, useSalidas, useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico, useAjustarStock } from '../hooks/useRepuestos'
 import { normCodigo } from '../lib/repuestos'
 import { similares } from '../lib/stockAlmacen'
 import { excelAlmacen } from '../lib/excelAlmacen'
@@ -101,6 +102,7 @@ export default function Almacen() {
       <div className="flex flex-wrap gap-2 mb-4">
         <Button variant="outline" onClick={() => setCarga('ingreso')}><PackagePlus size={16} />Ingresar guía</Button>
         <Button variant="outline" onClick={() => setCarga('salida')} disabled={cargando}><PackageMinus size={16} />Salidas</Button>
+        <Button variant="outline" onClick={() => setCarga('conteo')} disabled={cargando} className="border-amber-300 text-amber-800 hover:bg-amber-50"><ClipboardCheck size={16} />Conteo físico</Button>
         <Button variant="outline" onClick={() => setCarga('reporte')}><BarChart3 size={16} />Reporte de salidas</Button>
         <Button variant="outline" onClick={() => setCarga('solped')}><FileText size={16} />SOLPED</Button>
         <Button variant="outline" onClick={() => setCarga('solpedHist')}><History size={16} />Historial de SOLPED</Button>
@@ -205,6 +207,7 @@ export default function Almacen() {
       {carga === 'ingreso' && <CargaStock modo={carga} onClose={() => setCarga(null)} />}
       <ValeSalida open={carga === 'salida'} onClose={() => { setCarga(null); setValeInicial(null) }} items={items} inicial={valeInicial} />
       {carga === 'entregar' && <PorEntregar lista={porEntregar} onClose={() => setCarga(null)} onEntregar={(filas) => { setValeInicial(filas); setCarga('salida') }} />}
+      {carga === 'conteo' && <ConteoFisico items={items} onClose={() => setCarga(null)} />}
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
       {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
       {carga === 'contraste' && <Contraste onClose={() => setCarga(null)} items={items} />}
@@ -225,13 +228,32 @@ export default function Almacen() {
 // Valor con lápiz: al tocarlo se vuelve un cuadrito editable (Enter guarda, Esc cancela)
 function Editable({ item, campo, valor, texto = valor }) {
   const editar = useEditarRepuesto()
+  const ajustar = useAjustarStock()
   const [editando, setEditando] = useState(false)
+  const [corregir, setCorregir] = useState(null) // stock nuevo: pide responsable antes de guardar
+  const [resp, setResp] = useState(leerResponsable)
   const numero = campo === 'stock' || campo === 'stock_minimo'
-  if (editar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
+  if (editar.isPending || ajustar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
+  if (corregir != null) return (
+    <Modal open onClose={() => setCorregir(null)} title={`Corrección manual · ${item.codigo}`} size="sm">
+      <div className="flex flex-col gap-3 text-left">
+        <p className="text-sm text-slate-700">{item.descripcion}</p>
+        <p className="text-lg font-bold tabular-nums">Stock {nf(valor)} → {nf(corregir)}</p>
+        <Responsable value={resp} onChange={setResp} />
+        <p className="text-xs text-slate-500">Queda registrado en el historial de ajustes (motivo: Corrección manual).</p>
+        <Button disabled={!resp.trim()} onClick={() => {
+          ajustar.mutate({ filas: [{ item, fisico: corregir }], motivo: 'Corrección manual', responsable: resp.trim() },
+            { onError: (err) => alert('No se pudo guardar: ' + err.message) })
+          setCorregir(null)
+        }}>Guardar corrección</Button>
+      </div>
+    </Modal>
+  )
   if (editando) {
     const confirmar = (v) => {
       setEditando(false)
       if (String(v).trim() === String(valor ?? '').trim()) return
+      if (campo === 'stock') return setCorregir(Math.max(0, Number(v) || 0))
       editar.mutate({ item, campo, valor: v }, { onError: (err) => alert('No se pudo guardar: ' + err.message) })
     }
     return (

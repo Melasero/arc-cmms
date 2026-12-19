@@ -81,6 +81,8 @@ export function useEditarRepuesto() {
       const num = campo === 'stock' || campo === 'stock_minimo'
       const txt = String(valor ?? '').trim()
       // el mínimo se puede borrar (queda sin mínimo); el resto no puede quedar vacío
+      // el stock solo cambia con useAjustarStock (queda registro con responsable)
+      if (campo === 'stock') throw new Error('El stock se cambia con un ajuste (pide responsable)')
       const v = campo === 'stock_minimo' && txt === '' ? null : num ? Math.max(0, Number(txt) || 0) : txt
       if (v === '') throw new Error('No puede quedar vacío')
       const pn = campo === 'codigo' ? normCodigo(v) : null
@@ -110,6 +112,50 @@ export function useEditarRepuesto() {
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
+// Conteo físico / corrección manual: cambia el stock y deja el registro en ajustes_almacen.
+// La función ajustar_stock lo hace todo o nada, y no pisa un stock que cambió desde que se contó.
+// filas: [{ item, fisico }] con item de useItemsAlmacen (item.stock = lo que mostraba la pantalla)
+export function useAjustarStock() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ filas, motivo, responsable }) => {
+      const p_items = []
+      for (const { item, fisico } of filas) {
+        let fila = item.fila, anterior = item.stock ?? 0
+        if (!fila) {
+          // crítico sin fila de almacén: entra en 0 y el ajuste lo lleva al físico
+          const { data: hay, error } = await supabase.from('repuestos_gds').select('franquicia,codigo,stock_gds')
+            .eq('codigo_norm', item.codigo_norm).order('stock_gds', { ascending: false }).limit(1)
+          if (error) throw error
+          if (hay.length) { fila = hay[0]; anterior = hay[0].stock_gds ?? 0 }
+          else {
+            const { error: e2 } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: item.codigo, codigo_norm: item.codigo_norm, descripcion: item.descripcion, stock_gds: 0, en_almacen: true })
+            if (e2) throw e2
+            fila = { franquicia: '', codigo: item.codigo }; anterior = 0
+          }
+        }
+        p_items.push({ franquicia: fila.franquicia, codigo: fila.codigo, anterior, fisico: Math.max(0, Number(fisico) || 0) })
+      }
+      const { data, error } = await supabase.rpc('ajustar_stock', { p_items, p_motivo: motivo, p_responsable: responsable, p_conteo: new Date().toISOString() })
+      if (error?.message?.startsWith('STOCK_CAMBIO')) throw new Error(`El stock de ${error.message.slice(14)} cambió mientras contabas (salió un vale o entró una guía). No se guardó nada: vuelve a contar esos.`)
+      if (error) throw error
+      return data
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
+export function useAjustes() {
+  return useQuery({
+    queryKey: ['repuestos', 'ajustes'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('ajustes_almacen').select('*').order('created_at', { ascending: false }).limit(2000)
+      if (error) throw error
+      return data
+    },
   })
 }
 

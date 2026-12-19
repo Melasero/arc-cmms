@@ -137,3 +137,17 @@ export async function excelSolpeds(lista, archivo, logo) {
   const { default: writeExcelFile } = await import('write-excel-file/browser')
   await writeExcelFile(hojas, { fontFamily: 'Calibri', fontSize: 10 }).toFile(archivo)
 }
+
+// Historial de ajustes de stock (conteo físico / correcciones). Solo lee.
+export function excelAjustes(lista, archivo) {
+  const local = (t) => new Date(t)
+  return guardar([{
+    sheet: 'Ajustes',
+    data: [
+      ['Fecha', 'Hora', 'Código', 'Descripción', 'Antes', 'Físico', 'Diferencia', 'Motivo', 'Responsable'].map(B),
+      ...lista.map((a) => [dia(local(a.created_at).toLocaleDateString('en-CA')), local(a.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+        a.codigo ?? '', a.descripcion ?? '', num(a.stock_anterior), num(a.stock_fisico), num(a.diferencia), a.motivo ?? '', a.responsable ?? '']),
+    ],
+    columns: [{ width: 11 }, { width: 7 }, { width: 18 }, { width: 45 }, { width: 8 }, { width: 8 }, { width: 10 }, { width: 20 }, { width: 20 }],
+  }], archivo)
+}

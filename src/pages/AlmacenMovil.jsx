@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, Wrench, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search } from 'lucide-react'
+import { ChevronLeft, Wrench, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search, ClipboardCheck } from 'lucide-react'
 import Campo, { BuscarAlmacen } from './Campo'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { ValeSalida } from '../components/almacen/ValeSalida'
@@ -11,6 +11,7 @@ import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBa
 import { useItemsAlmacen } from '../hooks/useRepuestos'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
 import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
+import { ConteoFisico } from '../components/almacen/ConteoFisico'
 
 // Link solo para almacén: lo mismo que la PC, en botones grandes para el celular
 const MODOS = {
@@ -18,6 +19,7 @@ const MODOS = {
   buscar:     { label: 'Buscar repuesto', icon: Search, color: 'bg-blue-700' },
   ingreso:    { label: 'Ingresar guía', icon: PackagePlus, color: 'bg-emerald-700' },
   salida:     { label: 'Vale de salida', icon: PackageMinus, color: 'bg-orange-600' },
+  conteo:     { label: 'Conteo físico', icon: ClipboardCheck, color: 'bg-amber-700' },
   entregar:   { label: 'Por entregar a backlogs', icon: PackageCheck, color: 'bg-green-700' },
   contraste:  { label: 'Contraste SOLPED', icon: Layers, color: 'bg-violet-700' },
   solped:     { label: 'Nueva SOLPED', icon: FileText, color: 'bg-slate-700' },
@@ -57,7 +59,7 @@ export default function AlmacenMovil() {
         {modo !== 'ubicar' && modo !== 'buscar' && (
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(MODOS).map(([k, m]) => (
-              <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste')}
+              <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste' || k === 'conteo')}
                 style={m.vivo ? { animation: 'vivo-brillo 1.6s ease-in-out infinite' } : undefined}
                 className={`relative ${m.vivo ? 'relevo-parpadeo col-span-2 py-5' : 'aspect-[4/3]'} flex flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform disabled:opacity-50`}>
                 <m.icon size={34} />
@@ -76,6 +78,7 @@ export default function AlmacenMovil() {
       </main>
 
       {/* Las mismas ventanas de la PC */}
+      {modo === 'conteo' && <ConteoFisico items={items} onClose={atras} />}
       {modo === 'ingreso' && <CargaStock modo="ingreso" onClose={atras} />}
       <ValeSalida open={modo === 'salida'} onClose={() => { setValeInicial(null); atras() }} items={items} inicial={valeInicial} />
       {modo === 'entregar' && <PorEntregar lista={porEntregar} onClose={atras} onEntregar={(filas) => { setValeInicial(filas); ir('salida', true) }} />}
