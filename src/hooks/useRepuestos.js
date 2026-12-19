@@ -220,19 +220,29 @@ export function useMarcarCritico() {
 export function useAgregarRepuesto() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ codigo, descripcion, ubicacion, stock, critico }) => {
+    mutationFn: async ({ codigo, descripcion, ubicacion, stock, critico, responsable }) => {
       const pn = normCodigo(codigo)
       if (!pn) throw new Error('Falta el código')
       const ubic = ubicacion.trim().toUpperCase() || null
       const cant = Math.max(0, Number(stock) || 0)
-      const { data: hay, error: e1 } = await supabase.from('repuestos_gds').select('en_almacen').eq('codigo_norm', pn)
+      const { data: hay, error: e1 } = await supabase.from('repuestos_gds').select('franquicia,codigo,stock_gds,en_almacen').eq('codigo_norm', pn).order('stock_gds', { ascending: false })
       if (e1) throw e1
       if (hay.some(r => r.en_almacen)) throw new Error(`${pn} ya está en el almacén; su stock se cambia con guías o con el archivo de stock`)
-      if (hay.length) {
-        const { error } = await supabase.from('repuestos_gds').update({ en_almacen: true, stock_gds: cant, ubicacion: ubic }).eq('codigo_norm', pn)
+      // El stock entra con ajuste (queda en el historial): la 1.ª fila toma el stock dado y las demás filas ocultas del código quedan en 0
+      const filas = hay.length ? hay : [{ franquicia: '', codigo: codigo.trim(), stock_gds: 0 }]
+      const p_items = filas.map((r, i) => ({ franquicia: r.franquicia, codigo: r.codigo, anterior: r.stock_gds ?? 0, fisico: i ? 0 : cant }))
+        .filter((x) => x.anterior !== x.fisico)
+      if (p_items.length && !responsable?.trim()) throw new Error('Elige el responsable: el stock queda registrado en el historial de ajustes')
+      if (!hay.length) {
+        const { error } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: codigo.trim(), codigo_norm: pn, descripcion: descripcion.trim(), stock_gds: 0, ubicacion: ubic, en_almacen: true })
         if (error) throw error
-      } else {
-        const { error } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: codigo.trim(), codigo_norm: pn, descripcion: descripcion.trim(), stock_gds: cant, ubicacion: ubic, en_almacen: true })
+      }
+      if (p_items.length) {
+        const { error } = await supabase.rpc('ajustar_stock', { p_items, p_motivo: 'Corrección manual', p_responsable: responsable.trim(), p_conteo: new Date().toISOString() })
+        if (error) throw error
+      }
+      if (hay.length) {
+        const { error } = await supabase.from('repuestos_gds').update({ en_almacen: true, ubicacion: ubic }).eq('codigo_norm', pn)
         if (error) throw error
       }
       if (critico) {
