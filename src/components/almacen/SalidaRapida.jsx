@@ -7,6 +7,9 @@ import { normCodigo } from '../../lib/repuestos'
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const TALLER = 'TALLER'
 const DIAS = 60
+const UMS = ['UND', 'KG', 'GLN', 'MT']
+// Sin historial: soldadura en KG, lo demás en UND
+const umPorDefecto = (d) => (/electrodo|soldadura/i.test(d ?? '') ? 'KG' : 'UND')
 const leerLS = (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const ponerLS = (k, v) => { try { localStorage.setItem(k, v) } catch { /* sin almacenamiento */ } }
 // EXP-YYMMDD-HHMMSS (hora de Lima del celular)
@@ -54,7 +57,7 @@ export function SalidaRapida({ items = [] }) {
     const prev = carrito.find((c) => c.item.key === item.key)
     // si había una línea abierta, pasa al vale antes de editar otra
     setCarrito((c) => [...c, ...(linea && linea.cant > 0 && linea.item.key !== item.key ? [linea] : [])].filter((x) => x.item.key !== item.key))
-    setLinea(prev ?? { item, cant: 1, um: umDe.get(item.codigo_norm) || 'UND' })
+    setLinea(prev ?? { item, cant: 1, um: umDe.get(item.codigo_norm) || umPorDefecto(item.descripcion) })
     setQ('')
   }
   const cant = (v) => setLinea((l) => ({ ...l, cant: Math.max(0, Math.round((Number(v) || 0) * 100) / 100) }))
@@ -126,7 +129,12 @@ export function SalidaRapida({ items = [] }) {
             <button aria-label="Más uno" onClick={() => cant(linea.cant + 1)} className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100"><Plus size={24} /></button>
             <button onClick={() => cant(linea.cant + 2)} className="h-14 w-14 rounded-xl bg-slate-100 text-lg font-bold">+2</button>
           </div>
-          <p className="mt-1 text-center text-xs text-slate-500">{linea.um}</p>
+          <div className="mt-2 grid grid-cols-4 gap-1" role="radiogroup" aria-label="Unidad de medida">
+            {[...new Set([...UMS, linea.um])].map((u) => (
+              <button key={u} role="radio" aria-checked={linea.um === u} onClick={() => setLinea((l) => ({ ...l, um: u }))}
+                className={`h-11 rounded-lg text-sm font-bold ${linea.um === u ? 'bg-orange-600 text-white' : 'bg-slate-100 text-slate-700'}`}>{u}</button>
+            ))}
+          </div>
           <button onClick={() => { if (linea.cant > 0) setCarrito((c) => [...c, linea]); setLinea(null) }} className="mt-3 h-11 w-full rounded-xl border border-slate-300 text-sm font-semibold text-slate-700">+ Agregar otro repuesto</button>
         </div>
       ) : (
