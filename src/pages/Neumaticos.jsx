@@ -1,4 +1,5 @@
-import { useState, lazy, Suspense } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 const Visor3D = lazy(() => import('../components/neumaticos/Visor3D'))
 import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge, Pencil, Trash2 } from 'lucide-react'
@@ -794,6 +795,15 @@ export default function Neumaticos() {
   const [filtro, setFiltro] = useState('todos')
   const [detalle, setDetalle] = useState(null)
   const [vista, setVista] = useState('2d') // '3d' | '2d' | 'desgaste'
+  // ?equipo=ARC-001 (enlace desde el Centro de Control): abre la ficha de ese equipo
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    const cod = params.get('equipo')
+    if (!cod || isLoading) return
+    const m = mediciones.find(x => x.equipo?.codigo === cod)
+    if (m) setDetalle(m)
+    setParams({}, { replace: true })
+  }, [params, mediciones, isLoading, setParams])
 
   const posMin = (m) => POSICIONES.map(p => minCocada(m[p.keyE], m[p.keyI]))
 
