@@ -14,8 +14,11 @@ const fmt = (n) => (Number.isFinite(n) ? (Math.round(n * 10) / 10).toLocaleStrin
 
 // Cálculo puro: lista "pedir ya", duplicados de código y SOLPED pendientes
 export function calcularPedidos({ salidas, almacen, solpeds }) {
-  const stock = new Map()
-  for (const g of almacen) stock.set(g.codigo_norm, Math.max(stock.get(g.codigo_norm) ?? 0, g.stock_gds ?? 0))
+  const stock = new Map(), fila = new Map() // fila con más stock por código: su mínimo es el que muestra Almacén
+  for (const g of almacen) {
+    if (!fila.has(g.codigo_norm) || (g.stock_gds ?? 0) > (fila.get(g.codigo_norm).stock_gds ?? 0)) fila.set(g.codigo_norm, g)
+    stock.set(g.codigo_norm, Math.max(stock.get(g.codigo_norm) ?? 0, g.stock_gds ?? 0))
+  }
 
   // Ítems de SOLPED no cerradas que aún esperan algo
   const pend = new Map() // cod → [{ numero, fecha, falta }]
@@ -52,14 +55,19 @@ export function calcularPedidos({ salidas, almacen, solpeds }) {
     }
   }
 
-  const lista = [...cons.values()].filter((r) => r.salidas30 > 0 && r.c30 > 0).map((r) => {
+  // Con consumo en 30 días, o con stock ≤ mínimo definido aunque no tenga consumo
+  const base = [...cons.values()].filter((r) => r.salidas30 > 0 && r.c30 > 0)
+  for (const [cod, g] of fila) if (g.stock_minimo > 0 && (g.stock_gds ?? 0) <= g.stock_minimo && !base.some((r) => r.cod === cod))
+    base.push({ cod, codigo: g.codigo, descripcion: g.descripcion, c30: 0, c45: 0, salidas30: 0 })
+  const lista = base.map((r) => {
     const st = stock.get(r.cod) ?? 0
+    const minimo = fila.get(r.cod)?.stock_minimo > 0 ? fila.get(r.cod).stock_minimo : 0
     const porDia = r.c30 / 30
-    const cobertura = st <= 0 ? 0 : st / porDia
+    const cobertura = st <= 0 ? 0 : porDia ? st / porDia : Infinity
     const ps = pend.get(r.cod) ?? []
     const enSolped = ps.reduce((a, p) => a + p.falta, 0)
     const ultima = [...ps].sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? ''))[0]
-    return { ...r, stock: st, porDia, cobertura, enSolped, solped: ultima, sugerido: Math.max(0, Math.ceil(r.c45 - st - enSolped)) }
+    return { ...r, stock: st, minimo, bajoMin: minimo > 0 && st <= minimo, porDia, cobertura, enSolped, solped: ultima, sugerido: Math.max(0, Math.ceil(r.c45 + minimo - st - enSolped)) }
   }).sort((a, b) => a.cobertura - b.cobertura || b.c30 - a.c30)
 
   // Mismo repuesto con otro código: solo para los ítems críticos (≤ 30 días) sin stock
@@ -85,7 +93,7 @@ async function descargar(filas) {
   const { default: writeExcelFile } = await import('write-excel-file/browser')
   const H = (value) => ({ value, fontWeight: 'bold' })
   const cols = ['Código', 'Descripción', 'Consumo 30 d', 'Stock', 'Consumo/día', 'Días de cobertura', 'Pendiente en SOLPED', 'N° SOLPED', 'Sugerido a pedir']
-  const data = [cols.map(H), ...filas.map((r) => [r.codigo, r.descripcion, r.c30, r.stock, Math.round(r.porDia * 100) / 100, Math.round(r.cobertura * 10) / 10, r.enSolped, r.solped?.numero ?? 'SIN PEDIR', r.sugerido])]
+  const data = [cols.map(H), ...filas.map((r) => [r.codigo, r.descripcion, r.c30, r.stock, Math.round(r.porDia * 100) / 100, Number.isFinite(r.cobertura) ? Math.round(r.cobertura * 10) / 10 : "", r.enSolped, r.solped?.numero ?? 'SIN PEDIR', r.sugerido])]
   await writeExcelFile([{ sheet: 'Pedir', data, columns: [{ width: 16 }, { width: 44 }, ...Array(7).fill({ width: 14 }) ], stickyRowsCount: 1 }]).toFile(`pedir_almacen_${hoyStr()}.xlsx`)
 }
 
@@ -104,7 +112,7 @@ export default function PedidosAlmacen() {
   if (err) return <Card><p className="text-sm text-red-600">No se pudo cargar: {err.message}</p></Card>
   if (!res) return <Card><p className="text-sm text-slate-500">Cargando pedidos de almacén…</p></Card>
 
-  const urgentes = res.lista.filter((r) => r.cobertura <= 30)
+  const urgentes = res.lista.filter((r) => r.cobertura <= 30 || r.bajoMin)
   const visibles = verTodo ? res.lista : urgentes
   const excel = async () => { setBajando(true); try { await descargar(visibles) } finally { setBajando(false) } }
 
@@ -135,7 +143,8 @@ export default function PedidosAlmacen() {
                     <td className="py-2 pr-3"><span className="font-mono text-xs text-slate-700">{r.codigo}</span><span className="block text-xs text-slate-500 max-w-[280px] truncate">{r.descripcion}</span></td>
                     <td className="py-2 px-2 text-right tabular-nums">{fmt(r.c30)}</td>
                     <td className="py-2 px-2 text-right tabular-nums">{fmt(r.stock)}</td>
-                    <td className="py-2 px-2 text-right"><StatusDot tone={tono(r.cobertura)}>{r.stock <= 0 ? 'Sin stock' : `${fmt(r.cobertura)} d`}</StatusDot></td>
+                    <td className="py-2 px-2 text-right"><StatusDot tone={r.bajoMin && r.cobertura > 15 ? 'amber' : tono(r.cobertura)}>{r.stock <= 0 ? 'Sin stock' : Number.isFinite(r.cobertura) ? `${fmt(r.cobertura)} d` : 'Sin consumo'}</StatusDot>
+                      {r.bajoMin && <span className="block text-[11px] font-semibold text-amber-700">Bajo mínimo ({fmt(r.minimo)})</span>}</td>
                     <td className="py-2 px-2 text-xs">
                       {r.solped ? <span className="text-slate-700">Pedido N° {r.solped.numero} ({fmt(r.enSolped)} und, hace {diasDesde(r.solped.fecha) ?? '?'} días)</span>
                         : <span className="font-semibold text-red-600">SIN PEDIR</span>}
@@ -152,7 +161,7 @@ export default function PedidosAlmacen() {
             {verTodo ? 'Ver solo lo urgente' : `Ver también los ${res.lista.length - urgentes.length} con más de 30 días de cobertura`}
           </button>
         )}
-        <p className="text-xs text-slate-400 mt-3">Sugerido = consumo de 45 días − stock − pendiente en SOLPED.</p>
+        <p className="text-xs text-slate-400 mt-3">Sugerido = consumo de 45 días + mínimo − stock − pendiente en SOLPED. También salen los que están en o bajo su mínimo.</p>
       </Card>
 
       <Card>
