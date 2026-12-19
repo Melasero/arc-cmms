@@ -3,13 +3,14 @@ import { NavLink } from 'react-router-dom'
 import {
   Activity, Wrench, ClipboardList, CalendarClock,
   Truck, CircleDot, PackageSearch,
-  Wind, ShieldCheck, Gauge, Smartphone, LogOut, MessageSquare, Boxes, Timer, Users, Radio
+  Wind, ShieldCheck, Gauge, Smartphone, LogOut, MessageSquare, Boxes, Timer, Users, Radio, Siren
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
 const GRUPOS = [
   ['Principal', [
     { to: '/', icon: Activity, label: 'Disponibilidad' },
+    { to: '/control', icon: Siren, label: 'Centro de Control' },
     { to: '/equipos', icon: Truck, label: 'Equipos' },
     { to: '/en-vivo', icon: Radio, label: 'Operativos en vivo', vivo: true },
   ]],

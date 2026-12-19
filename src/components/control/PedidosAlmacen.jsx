@@ -1,0 +1,200 @@
+// Centro de Control · sección PedidosAlmacen (solo lectura)
+import { useMemo, useState } from 'react'
+import { FileSpreadsheet, AlertTriangle, Copy, ClipboardList } from 'lucide-react'
+import { Card, CardHeader, StatusDot } from '../ui/Card'
+import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl } from '../../hooks/useRepuestos'
+import { asignar, unirSolpeds, solpedsApp, solpedsHistoricas, lineasGuia } from '../../lib/contraste'
+import { normCodigo } from '../../lib/repuestos'
+import { palabras, claveAlterna } from '../../lib/stockAlmacen'
+
+const MS_DIA = 86400000
+const hoyStr = () => new Date().toLocaleDateString('sv-SE')
+const diasDesde = (f) => (f ? Math.max(0, Math.round((new Date(hoyStr() + 'T00:00:00') - new Date(String(f).slice(0, 10) + 'T00:00:00')) / MS_DIA)) : null)
+const fmt = (n) => (Number.isFinite(n) ? (Math.round(n * 10) / 10).toLocaleString('es-PE') : '—')
+
+// Cálculo puro: lista "pedir ya", duplicados de código y SOLPED pendientes
+export function calcularPedidos({ salidas, almacen, solpeds }) {
+  const stock = new Map()
+  for (const g of almacen) stock.set(g.codigo_norm, Math.max(stock.get(g.codigo_norm) ?? 0, g.stock_gds ?? 0))
+
+  // Ítems de SOLPED no cerradas que aún esperan algo
+  const pend = new Map() // cod → [{ numero, fecha, falta }]
+  const porSolped = new Map()
+  for (const s of solpeds) {
+    if (s.cerrada) continue
+    for (const it of s.items) {
+      if (it.estado !== 'pendiente' && it.estado !== 'parcial') continue
+      const falta = it.cantidad - it.recibido
+      if (falta <= 0) continue
+      if (it.cod) pend.set(it.cod, [...(pend.get(it.cod) ?? []), { numero: s.numero, fecha: s.fecha, falta }])
+      const g = porSolped.get(s.numero) ?? { numero: s.numero, fecha: s.fecha, items: [] }
+      g.items.push({ descripcion: it.descripcion, cod: it.cod, falta, cantidad: it.cantidad, estado: it.estado })
+      porSolped.set(s.numero, g)
+    }
+  }
+
+  // Consumo 30 y 45 días por código
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return x.toLocaleDateString('sv-SE') }
+  const c30 = d(30), c45 = d(45)
+  const cons = new Map()
+  for (const v of salidas) {
+    if (v.anulado) continue
+    const f = String(v.fecha ?? v.created_at ?? '').slice(0, 10)
+    if (f < c45) continue
+    for (const l of v.items ?? []) {
+      const cod = normCodigo(l.codigo_norm)
+      if (!cod) continue
+      const neto = (Number(l.despachado) || 0) - (Number(l.devuelto) || 0)
+      const r = cons.get(cod) ?? { cod, codigo: l.codigo || cod, descripcion: l.descripcion, c30: 0, c45: 0, salidas30: 0 }
+      r.c45 += neto
+      if (f >= c30) { r.c30 += neto; r.salidas30++ }
+      cons.set(cod, r)
+    }
+  }
+
+  const lista = [...cons.values()].filter((r) => r.salidas30 > 0 && r.c30 > 0).map((r) => {
+    const st = stock.get(r.cod) ?? 0
+    const porDia = r.c30 / 30
+    const cobertura = st <= 0 ? 0 : st / porDia
+    const ps = pend.get(r.cod) ?? []
+    const enSolped = ps.reduce((a, p) => a + p.falta, 0)
+    const ultima = [...ps].sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? ''))[0]
+    return { ...r, stock: st, porDia, cobertura, enSolped, solped: ultima, sugerido: Math.max(0, Math.ceil(r.c45 - st - enSolped)) }
+  }).sort((a, b) => a.cobertura - b.cobertura || b.c30 - a.c30)
+
+  // Mismo repuesto con otro código: solo para los ítems críticos (≤ 30 días) sin stock
+  const conStock = almacen.filter((g) => (g.stock_gds ?? 0) > 0).map((g) => ({ g, w: palabras(g.descripcion), n: normCodigo(g.codigo_norm) }))
+  const duplicados = lista.filter((r) => r.stock <= 0).map((r) => {
+    const w = palabras(r.descripcion), alt = claveAlterna(r)
+    const otros = conStock.filter(({ g, w: w2, n }) => {
+      if (n === r.cod) return false
+      if (alt && (n === alt || normCodigo(g.descripcion).includes(alt))) return true
+      const comun = [...w].filter((x) => w2.has(x)).length
+      return comun >= 2 && comun >= 0.6 * Math.min(w.size, w2.size) && comun >= 0.6 * Math.max(w.size, w2.size)
+    }).slice(0, 3).map(({ g }) => ({ codigo: g.codigo, descripcion: g.descripcion, stock: g.stock_gds }))
+    return { ...r, otros }
+  }).filter((r) => r.otros.length)
+
+  const grupos = [...porSolped.values()].map((g) => ({ ...g, dias: diasDesde(g.fecha) })).sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1))
+  return { lista, duplicados, grupos }
+}
+
+const tono = (c) => (c <= 15 ? 'red' : c <= 30 ? 'amber' : 'emerald')
+
+async function descargar(filas) {
+  const { default: writeExcelFile } = await import('write-excel-file/browser')
+  const H = (value) => ({ value, fontWeight: 'bold' })
+  const cols = ['Código', 'Descripción', 'Consumo 30 d', 'Stock', 'Consumo/día', 'Días de cobertura', 'Pendiente en SOLPED', 'N° SOLPED', 'Sugerido a pedir']
+  const data = [cols.map(H), ...filas.map((r) => [r.codigo, r.descripcion, r.c30, r.stock, Math.round(r.porDia * 100) / 100, Math.round(r.cobertura * 10) / 10, r.enSolped, r.solped?.numero ?? 'SIN PEDIR', r.sugerido])]
+  await writeExcelFile([{ sheet: 'Pedir', data, columns: [{ width: 16 }, { width: 44 }, ...Array(7).fill({ width: 14 }) ], stickyRowsCount: 1 }]).toFile(`pedir_almacen_${hoyStr()}.xlsx`)
+}
+
+export default function PedidosAlmacen() {
+  const alm = useAlmacen(), sal = useSalidas(), app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
+  const [verTodo, setVerTodo] = useState(false)
+  const [bajando, setBajando] = useState(false)
+
+  const res = useMemo(() => {
+    if (!alm.data || !sal.data || !app.data || !ing.data || !(hist.data || hist.error)) return null
+    const solpeds = asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? [])
+    return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds })
+  }, [alm.data, sal.data, app.data, hist.data, hist.error, ing.data, ctl.data])
+
+  const err = alm.error || sal.error || app.error || ing.error
+  if (err) return <Card><p className="text-sm text-red-600">No se pudo cargar: {err.message}</p></Card>
+  if (!res) return <Card><p className="text-sm text-slate-500">Cargando pedidos de almacén…</p></Card>
+
+  const urgentes = res.lista.filter((r) => r.cobertura <= 30)
+  const visibles = verTodo ? res.lista : urgentes
+  const excel = async () => { setBajando(true); try { await descargar(visibles) } finally { setBajando(false) } }
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader
+          title="Pedir ya — cobertura de almacén"
+          subtitle={`Consumo de los últimos 30 días (vales no anulados) contra stock actual · ${urgentes.filter((r) => r.cobertura <= 15).length} en rojo, ${urgentes.filter((r) => r.cobertura > 15).length} en ámbar`}
+          action={<button type="button" onClick={excel} disabled={bajando || !visibles.length} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"><FileSpreadsheet size={14} />Excel</button>}
+        />
+        {visibles.length === 0 ? <p className="text-sm text-slate-500">Nada con menos de 30 días de cobertura.</p> : (
+          <div className="overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm min-w-[760px]">
+              <thead>
+                <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                  <th className="py-2 pr-3 font-medium">Repuesto</th>
+                  <th className="py-2 px-2 font-medium text-right">Cons. 30 d</th>
+                  <th className="py-2 px-2 font-medium text-right">Stock</th>
+                  <th className="py-2 px-2 font-medium text-right">Cobertura</th>
+                  <th className="py-2 px-2 font-medium">Pedido en SOLPED</th>
+                  <th className="py-2 pl-2 font-medium text-right">Sugerido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibles.map((r) => (
+                  <tr key={r.cod} className="border-b border-slate-100 align-top">
+                    <td className="py-2 pr-3"><span className="font-mono text-xs text-slate-700">{r.codigo}</span><span className="block text-xs text-slate-500 max-w-[280px] truncate">{r.descripcion}</span></td>
+                    <td className="py-2 px-2 text-right tabular-nums">{fmt(r.c30)}</td>
+                    <td className="py-2 px-2 text-right tabular-nums">{fmt(r.stock)}</td>
+                    <td className="py-2 px-2 text-right"><StatusDot tone={tono(r.cobertura)}>{r.stock <= 0 ? 'Sin stock' : `${fmt(r.cobertura)} d`}</StatusDot></td>
+                    <td className="py-2 px-2 text-xs">
+                      {r.solped ? <span className="text-slate-700">Pedido N° {r.solped.numero} ({fmt(r.enSolped)} und, hace {diasDesde(r.solped.fecha) ?? '?'} días)</span>
+                        : <span className="font-semibold text-red-600">SIN PEDIR</span>}
+                    </td>
+                    <td className="py-2 pl-2 text-right tabular-nums font-semibold">{r.sugerido}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {res.lista.length > urgentes.length && (
+          <button type="button" onClick={() => setVerTodo((v) => !v)} className="mt-3 text-xs text-sky-600 hover:underline">
+            {verTodo ? 'Ver solo lo urgente' : `Ver también los ${res.lista.length - urgentes.length} con más de 30 días de cobertura`}
+          </button>
+        )}
+        <p className="text-xs text-slate-400 mt-3">Sugerido = consumo de 45 días − stock − pendiente en SOLPED.</p>
+      </Card>
+
+      <Card>
+        <CardHeader title="Mismo repuesto, dos códigos" subtitle="Sin stock en un código pero hay en otro parecido: revisar antes de pedir" />
+        {res.duplicados.length === 0 ? <p className="text-sm text-slate-500">Sin casos detectados.</p> : (
+          <ul className="space-y-2">
+            {res.duplicados.map((r) => (
+              <li key={r.cod} className="flex items-start gap-2 text-sm bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <Copy size={16} className="text-amber-600 mt-0.5 shrink-0" />
+                <span className="min-w-0">
+                  <b className="font-mono text-xs">{r.codigo}</b> {r.descripcion} <span className="text-red-600">(stock 0)</span>
+                  {r.otros.map((o) => <span key={o.codigo} className="block text-xs text-slate-600">→ <b className="font-mono">{o.codigo}</b> {o.descripcion}: stock {fmt(o.stock)}</span>)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader title="SOLPED pendientes" subtitle={`${res.grupos.length} SOLPED con ítems que aún no llegaron completos`} />
+        {res.grupos.length === 0 ? <p className="text-sm text-slate-500">No hay SOLPED pendientes.</p> : (
+          <div className="space-y-3 max-h-[32rem] overflow-y-auto pr-1">
+            {res.grupos.map((g) => (
+              <div key={g.numero} className="border border-slate-200 rounded-lg overflow-hidden">
+                <div className={`flex items-center justify-between px-3 py-2 text-sm ${g.dias > 15 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-700'}`}>
+                  <span className="font-semibold flex items-center gap-1.5">{g.dias > 15 ? <AlertTriangle size={14} /> : <ClipboardList size={14} />}SOLPED {g.numero}</span>
+                  <span className="text-xs">{g.dias == null ? 'sin fecha' : `hace ${g.dias} días`} · {g.items.length} ítem(s)</span>
+                </div>
+                <ul className="divide-y divide-slate-100">
+                  {g.items.map((it, i) => (
+                    <li key={i} className="flex justify-between gap-3 px-3 py-1.5 text-xs">
+                      <span className="min-w-0 truncate text-slate-700">{it.descripcion}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">falta {fmt(it.falta)} de {fmt(it.cantidad)}{it.estado === 'parcial' ? ' (parcial)' : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  )
+}

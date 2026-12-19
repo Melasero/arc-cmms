@@ -1,0 +1,173 @@
+// Centro de Control · Mecánica y backlogs (solo lectura)
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { PackageCheck, PackageX, Clock, Wrench, ClipboardList } from 'lucide-react'
+import { Card, CardHeader, KpiCard, StatusDot } from '../ui/Card'
+import { useRepuestosBacklogs, useSeguimiento } from '../../hooks/useBacklogs'
+import { usePlanPM, calcNextPM, proxEngrase } from '../../hooks/useMantenimiento'
+import { useOrdenes } from '../../hooks/useOrdenes'
+
+const CERRADOS = ['resuelto', 'cancelado', 'ejecutado']
+const DISPONIBLES = ['entregado', 'llego', 'almacen']
+const hoyISO = () => new Date().toLocaleDateString('sv')
+const diasDesde = (f) => f ? Math.max(0, Math.floor((Date.now() - new Date(String(f).slice(0, 10) + 'T12:00:00')) / 864e5)) : null
+
+function Fila({ to, children, right }) {
+  return (
+    <Link to={to} className="flex items-center justify-between gap-3 py-2 px-1 border-b border-slate-100 last:border-0 hover:bg-slate-50 rounded text-sm">
+      <span className="min-w-0 flex-1">{children}</span>
+      <span className="shrink-0 text-right">{right}</span>
+    </Link>
+  )
+}
+
+function Lista({ titulo, tone, items, vacio, render }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-2 mb-2">
+        <StatusDot tone={tone}>{titulo}</StatusDot>
+        <span className="text-xs text-slate-500">{items.length}</span>
+      </div>
+      {items.length === 0 ? <p className="text-xs text-slate-400 py-2">{vacio}</p>
+        : <div className="max-h-80 overflow-y-auto">{items.map(render)}</div>}
+    </div>
+  )
+}
+
+export default function MecanicaBacklogs() {
+  const reps = useRepuestosBacklogs()
+  const seg = useSeguimiento(reps)
+  const pm = usePlanPM()
+  const ots = useOrdenes()
+
+  const bl = useMemo(() => {
+    if (!reps || !seg) return null
+    const abiertos = reps.filter(r => !CERRADOS.includes(r.backlog.estado))
+    const porBl = new Map()
+    for (const r of abiertos) {
+      const g = porBl.get(r.backlog_id) ?? { b: r.backlog, reps: [] }
+      g.reps.push(r); porBl.set(r.backlog_id, g)
+    }
+    const estado = (r) => seg.get(r.id)?.estado ?? 'sin'
+    const conteo = {}
+    for (const r of abiertos) conteo[estado(r)] = (conteo[estado(r)] ?? 0) + 1
+    const ejecutar = [...porBl.values()].filter(g => g.reps.every(r => DISPONIBLES.includes(estado(r))))
+      .map(g => ({ ...g, dias: diasDesde(g.b.fecha) })).sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
+    const faltaPedir = abiertos.filter(r => estado(r) === 'sin').map(r => ({ r, dias: diasDesde(r.fecha) })).sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
+    const pedidos = abiertos.filter(r => estado(r) === 'pedido').map(r => ({ r, solped: seg.get(r.id)?.solped, dias: diasDesde(seg.get(r.id)?.solped?.fecha ?? r.fecha) }))
+      .sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0))
+    return { nBl: porBl.size, conteo, ejecutar, faltaPedir, pedidos }
+  }, [reps, seg])
+
+  const pmLista = useMemo(() => {
+    const { equipos, pmCounts } = pm
+    const hoy = hoyISO()
+    const filas = equipos.filter(e => e.estado !== 'fuera_servicio' && e.horas_uso != null).flatMap(e => {
+      const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
+      return c.horasRest <= 50 ? [{ e, ...c }] : []
+    }).sort((a, b) => a.horasRest - b.horasRest)
+    const engrase = equipos.filter(e => e.estado === 'operativo').filter(e => proxEngrase(e, equipos, hoy) === hoy)
+    return { filas, engrase }
+  }, [pm.equipos, pm.pmCounts])
+
+  const otsInfo = useMemo(() => {
+    if (!ots.data) return null
+    const ab = ots.data.filter(o => o.estado === 'abierta' || o.estado === 'en_proceso')
+    const por = new Map()
+    for (const o of ab) {
+      const k = o.equipo?.codigo ?? '—'
+      const g = por.get(k) ?? { cod: k, n: 0, viejas: 0 }
+      g.n++
+      if ((diasDesde(o.fecha_apertura) ?? 0) > 3) g.viejas++
+      por.set(k, g)
+    }
+    const equipos = [...por.values()].sort((a, b) => b.viejas - a.viejas || b.n - a.n)
+    return { total: ab.length, viejas: equipos.reduce((s, g) => s + g.viejas, 0), equipos }
+  }, [ots.data])
+
+  const c = bl?.conteo ?? {}
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader title="Backlogs ↔ repuestos" subtitle="Backlogs abiertos cruzados con SOLPED, almacén y entregas" />
+        {!bl ? <p className="text-sm text-slate-500">Cargando…</p> : (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <KpiCard icon={ClipboardList} label="Backlogs abiertos" value={bl.nBl} tone="slate" />
+              <KpiCard icon={PackageCheck} label="Ya se puede ejecutar" value={bl.ejecutar.length} tone="emerald" />
+              <KpiCard icon={PackageX} label="Falta pedir" value={c.sin ?? 0} tone="red" sub="repuestos" alert={(c.sin ?? 0) > 0} />
+              <KpiCard icon={Clock} label="Pedido, esperando" value={c.pedido ?? 0} tone="amber" sub={`parcial ${c.parcial ?? 0}`} />
+            </div>
+            <p className="text-xs text-slate-500">
+              Repuestos: entregado {c.entregado ?? 0} · llegó {c.llego ?? 0} · en almacén {c.almacen ?? 0} · parcial {c.parcial ?? 0} · pedido {c.pedido ?? 0} · sin pedir {c.sin ?? 0}
+            </p>
+            <div className="grid lg:grid-cols-3 gap-5">
+              <Lista titulo="YA SE PUEDE EJECUTAR" tone="emerald" items={bl.ejecutar} vacio="Ningún backlog con todos sus repuestos disponibles"
+                render={g => (
+                  <Fila key={g.b.id} to="/backlogs" right={<span className="text-xs text-slate-500">{g.dias ?? '—'} d</span>}>
+                    <b className="text-slate-800">{g.b.equipo?.codigo ?? '—'}</b>
+                    <span className="block text-slate-600 truncate">{g.b.descripcion || 'Sin descripción'}</span>
+                  </Fila>
+                )} />
+              <Lista titulo="FALTA PEDIR" tone="red" items={bl.faltaPedir} vacio="Todo está pedido o en almacén"
+                render={({ r, dias }) => (
+                  <Fila key={r.id} to="/backlogs" right={<span className={`text-xs ${dias > 7 ? 'font-bold text-red-600' : 'text-slate-500'}`}>{dias ?? '—'} d</span>}>
+                    <b className="text-slate-800">{r.equipo ?? '—'}</b> <span className="text-slate-500">× {r.cantidad ?? 1}</span>
+                    <span className="block text-slate-600 truncate">{r.descripcion || r.codigo}</span>
+                  </Fila>
+                )} />
+              <Lista titulo="PEDIDO Y ESPERANDO" tone="amber" items={bl.pedidos} vacio="Sin repuestos esperando"
+                render={({ r, solped, dias }) => (
+                  <Fila key={r.id} to="/backlogs" right={<span className="text-xs text-slate-500">{dias ?? '—'} d</span>}>
+                    <b className="text-slate-800">{r.equipo ?? '—'}</b> <span className="text-slate-500">SOLPED {solped?.numero ?? '—'}</span>
+                    <span className="block text-slate-600 truncate">{r.descripcion || r.codigo}</span>
+                  </Fila>
+                )} />
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader title="Mecánica — PM" subtitle="PM vencido o con 50 h o menos (sin equipos fuera de servicio)" />
+          {pm.isLoading ? <p className="text-sm text-slate-500">Cargando…</p> : (
+            <div className="space-y-4">
+              <Lista titulo="PM por hacer" tone="red" items={pmLista.filas} vacio="Sin PM próximos"
+                render={({ e, horasRest, tipo }) => (
+                  <Fila key={e.id} to="/mantenimiento" right={
+                    <span className={`text-xs font-semibold ${horasRest <= 0 ? 'text-red-600' : 'text-amber-600'}`}>
+                      {horasRest <= 0 ? `vencido ${Math.round(-horasRest)} h` : `faltan ${Math.round(horasRest)} h`}
+                    </span>}>
+                    <b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{tipo}</span>
+                  </Fila>
+                )} />
+              <Lista titulo="Engrase hoy" tone="sky" items={pmLista.engrase} vacio="Nada que engrasar hoy"
+                render={e => (
+                  <Fila key={e.id} to="/mantenimiento"><b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{e.nombre}</span></Fila>
+                )} />
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader title="OTs abiertas" subtitle="Abiertas o en proceso; en rojo las de más de 3 días" />
+          {!otsInfo ? <p className="text-sm text-slate-500">Cargando…</p> : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <KpiCard icon={Wrench} label="OTs abiertas" value={otsInfo.total} tone="sky" />
+                <KpiCard icon={Clock} label="Más de 3 días" value={otsInfo.viejas} tone="red" alert={otsInfo.viejas > 0} />
+              </div>
+              <Lista titulo="Por equipo" tone="slate" items={otsInfo.equipos} vacio="Sin OTs abiertas"
+                render={g => (
+                  <Fila key={g.cod} to="/ordenes" right={<span className={`text-xs ${g.viejas ? 'font-bold text-red-600' : 'text-slate-500'}`}>{g.viejas ? `${g.viejas} > 3 d` : ''}</span>}>
+                    <b className="text-slate-800">{g.cod}</b> <span className="text-slate-500">{g.n} OT</span>
+                  </Fila>
+                )} />
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  )
+}

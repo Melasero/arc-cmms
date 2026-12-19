@@ -1,0 +1,150 @@
+// Centro de Control · cobertura de neumáticos: stock nuevo vs llantas en retiro / por llegar a retiro (solo lectura)
+import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { AlertTriangle, CheckCircle2, CircleDot } from 'lucide-react'
+import { supabase } from '../../lib/supabase'
+import { Card, CardHeader, KpiCard, TONOS } from '../ui/Card'
+import { NEU_PARAMS, cocadaNueva, minCocada, rendimientoPos, useNeuStock } from '../../hooks/useNeumaticos'
+
+const POS = Array.from({ length: 10 }, (_, i) => ({ label: `P${i + 1}`, keyE: `p${i + 1}e`, keyI: `p${i + 1}i` }))
+const N_NEU = { motoniveladora: 6, minicargador: 4 }
+const posDe = (tipo) => POS.slice(0, N_NEU[tipo?.toLowerCase().replace(/\s/g, '')] ?? 10)
+const esDelantera = (label) => label === 'P1' || label === 'P2'
+const COLS = 'equipo_id,fecha,horometro,' + POS.map(p => `${p.keyE},${p.keyI}`).join(',')
+const DIAS_VIEJO = 30
+const HOY = () => new Date().toISOString().slice(0, 10)
+const diasEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5)
+
+function useCoberturaData() {
+  return useQuery({
+    queryKey: ['neu_cobertura'],
+    queryFn: async () => {
+      const [h, e] = await Promise.all([
+        supabase.from('neu_cocada').select(COLS).order('fecha', { ascending: true }),
+        supabase.from('equipos').select('id,codigo,tipo,estado'),
+      ])
+      if (h.error) throw h.error
+      if (e.error) throw e.error
+      return { historial: h.data ?? [], equipos: e.data ?? [] }
+    },
+  })
+}
+
+const mediana = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
+
+// Calcula todas las llantas montadas de equipos con medición y no fuera de servicio
+export function calcular(historial, equipos, hoy = HOY()) {
+  const porEq = {}
+  for (const r of historial) (porEq[r.equipo_id] ??= []).push(r)
+  const llantas = []
+  const viejas = []
+  for (const eq of equipos) {
+    const filas = porEq[eq.id]
+    if (!filas?.length || eq.estado === 'fuera_servicio') continue
+    const ult = filas[filas.length - 1]
+    const edad = diasEntre(ult.fecha, hoy)
+    if (edad > DIAS_VIEJO) viejas.push({ codigo: eq.codigo, fecha: ult.fecha, edad })
+    for (const p of posDe(eq.tipo)) {
+      const mm = minCocada(ult[p.keyE], ult[p.keyI])
+      if (mm == null) continue
+      const r = rendimientoPos(filas, p.keyE, p.keyI, cocadaNueva(p.label))
+      llantas.push({ codigo: eq.codigo, label: p.label, tipo: esDelantera(p.label) ? 'delantero' : 'posterior', mm, edad, fecha: ult.fecha, porMm: r?.porMm ?? null })
+    }
+  }
+  // tasa de flota (días por mm) por tipo: mediana de las llantas con historial propio
+  const tasa = {}
+  for (const t of ['delantero', 'posterior']) tasa[t] = mediana(llantas.filter(l => l.tipo === t && l.porMm).map(l => l.porMm))
+  for (const l of llantas) {
+    l.propia = !!l.porMm
+    const ritmo = l.porMm ?? tasa[l.tipo]
+    l.dias = l.mm <= NEU_PARAMS.retiro ? 0 : ritmo ? Math.max(0, Math.round((l.mm - NEU_PARAMS.retiro) * ritmo - l.edad)) : null
+  }
+  return { llantas, viejas, tasa }
+}
+
+export function resumen(llantas, tipo, stock) {
+  const ls = llantas.filter(l => l.tipo === tipo)
+  const retiro = ls.filter(l => l.mm <= NEU_PARAMS.retiro).length
+  const alerta = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.mm <= NEU_PARAMS.alerta).length
+  const p30 = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.dias != null && l.dias <= 30).length
+  const p60 = ls.filter(l => l.mm > NEU_PARAMS.retiro && l.dias != null && l.dias <= 60).length
+  const pedir = Math.max(0, retiro + p60 - stock)
+  const tono = retiro + p30 > stock ? 'red' : retiro + p60 > stock ? 'amber' : 'emerald'
+  const criticas = ls.filter(l => l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60))
+    .sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999) || a.mm - b.mm).slice(0, 12)
+  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, criticas }
+}
+
+function Bloque({ titulo, tipo, stock, info, tasa }) {
+  const t = TONOS[info.tono]
+  const Icon = info.tono === 'emerald' ? CheckCircle2 : AlertTriangle
+  const msg = info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
+  return (
+    <Card>
+      <CardHeader title={titulo} subtitle={`${info.montadas} llantas montadas en equipos con medición`} />
+      <div className={`rounded-xl border ${t.border} ${t.bg} p-4 mb-4`}>
+        <div className={`flex items-center gap-2 text-xl font-bold ${t.txt}`}><Icon size={22} />{msg}</div>
+        <p className="text-xs text-slate-600 mt-1">
+          Necesidad 60 días = {info.retiro} en retiro + {info.p60} que llegan a {NEU_PARAMS.retiro} mm en 60 d = {info.retiro + info.p60}; stock nuevo {stock ?? '—'}
+          {' '}→ pedir {info.pedir}. {info.tono === 'red' ? `Con solo 30 días ya faltan (${info.retiro + info.p30} > ${stock ?? 0}).` : ''}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-3">
+        <KpiCard icon={CircleDot} label="Stock nuevo" value={stock ?? '—'} tone="sky" />
+        <KpiCard icon={AlertTriangle} label={`En retiro (≤${NEU_PARAMS.retiro} mm)`} value={info.retiro} tone="red" alert={info.retiro > 0} />
+        <KpiCard icon={AlertTriangle} label={`En alerta (≤${NEU_PARAMS.alerta} mm)`} value={info.alerta} tone="amber" />
+        <KpiCard label="Llegan a retiro en 30 d" value={info.p30} tone="amber" />
+        <KpiCard label="Llegan a retiro en 60 d" value={info.p60} tone="amber" />
+        <KpiCard label="Sugerido a pedir" value={info.pedir} tone={info.tono} alert={info.pedir > 0} />
+      </div>
+      <p className="text-[11px] text-slate-500 mb-3">
+        Ritmo de desgaste: el propio de cada llanta si tiene historial; si no, promedio de flota {tasa ? `(${tasa.toFixed(1)} días/mm, mediana de ${titulo.toLowerCase()})` : '(sin datos suficientes: no se proyecta)'}.
+      </p>
+      {info.criticas.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-slate-500 border-b border-slate-200"><th className="py-1 pr-2">Equipo</th><th className="pr-2">Pos.</th><th className="pr-2">mm</th><th className="pr-2">Días a retiro</th><th>Ritmo</th></tr></thead>
+            <tbody>
+              {info.criticas.map(l => (
+                <tr key={l.codigo + l.label} className="border-b border-slate-100">
+                  <td className="py-1 pr-2 font-medium text-slate-800">{l.codigo}</td>
+                  <td className="pr-2">{l.label}</td>
+                  <td className={`pr-2 font-semibold tabular-nums ${l.mm <= NEU_PARAMS.retiro ? 'text-red-600' : 'text-amber-600'}`}>{l.mm}</td>
+                  <td className="pr-2 tabular-nums">{l.mm <= NEU_PARAMS.retiro ? 'YA en retiro' : l.dias != null ? `~${l.dias} d` : 's/d'}</td>
+                  <td className="text-slate-500">{l.propia ? 'propio' : 'flota'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="text-xs text-slate-500">Sin llantas críticas.</p>}
+    </Card>
+  )
+}
+
+export default function NeumaticosCobertura() {
+  const { data, isLoading, error } = useCoberturaData()
+  const { data: stock } = useNeuStock()
+  const calc = useMemo(() => (data ? calcular(data.historial, data.equipos) : null), [data])
+  const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0) })), [calc, stock])
+
+  if (isLoading) return <Card><p className="text-sm text-slate-500">Calculando cobertura de neumáticos…</p></Card>
+  if (error || !calc) return <Card><p className="text-sm text-red-600">No se pudo cargar la cobertura de neumáticos.</p></Card>
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        {bloques.map(({ t, info }) => (
+          <Bloque key={t} titulo={t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES'} tipo={t} stock={stock?.[t]?.cantidad} info={info} tasa={calc.tasa[t]} />
+        ))}
+      </div>
+      {calc.viejas.length > 0 && (
+        <Card className="!border-amber-200 !bg-amber-50">
+          <p className="text-sm font-semibold text-amber-700 flex items-center gap-2"><AlertTriangle size={16} />Mediciones con más de {DIAS_VIEJO} días (dato viejo, la proyección puede ser optimista)</p>
+          <p className="text-xs text-slate-700 mt-1">{calc.viejas.map(v => `${v.codigo}: ${v.fecha} (${v.edad} d)`).join(' · ')}</p>
+        </Card>
+      )}
+      <p className="text-[11px] text-slate-500">Última medición por equipo: {[...new Set(calc.llantas.map(l => `${l.codigo} ${l.fecha}`))].join(' · ')}</p>
+    </div>
+  )
+}
