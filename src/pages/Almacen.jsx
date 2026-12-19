@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck } from 'lucide-react'
+import { Boxes, Search, PackagePlus, PackageMinus, CheckCircle2, XCircle, MapPin, ImagePlus, ShieldAlert, Plus, ArrowUp, ArrowDown, ArrowUpDown, Pencil, BarChart3, FileText, AlertTriangle, Merge, History, Layers, PackageCheck, FileSpreadsheet } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SURFACE, KpiCard, StatusDot } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
@@ -17,9 +17,10 @@ import { PorEntregar, usePorEntregar } from '../components/almacen/SeguimientoBa
 import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { BuscadorRapido } from '../components/almacen/BuscadorRapido'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
-import { useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
+import { useIngresosTodos, useSalidas, useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico } from '../hooks/useRepuestos'
 import { normCodigo } from '../lib/repuestos'
 import { similares } from '../lib/stockAlmacen'
+import { excelAlmacen } from '../lib/excelAlmacen'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const PAGINA = 60
@@ -49,6 +50,8 @@ export default function Almacen() {
   const [carga, setCarga] = useState(null)
   const [valeInicial, setValeInicial] = useState(null)
   const porEntregar = usePorEntregar()
+  const ingresos = useIngresosTodos()
+  const salidas = useSalidas()
   const [solpedEdit, setSolpedEdit] = useState(null)
   const [nuevo, setNuevo] = useState(false)
   const [unirDe, setUnirDe] = useState(null)
@@ -105,6 +108,10 @@ export default function Almacen() {
         <Button variant="outline" onClick={() => setCarga('entregar')} className={porEntregar?.length ? 'border-emerald-400 text-emerald-700 hover:bg-emerald-50' : ''}>
           <PackageCheck size={16} />Por entregar a backlogs
           {porEntregar?.length > 0 && <span className="rounded-full bg-emerald-600 text-white text-[11px] font-bold px-1.5 tabular-nums">{porEntregar.length}</span>}
+        </Button>
+        <Button variant="outline" disabled={cargando || !ingresos.data || !salidas.data} title="Inventario, por revisar y movimientos (ingresos + salidas)"
+          onClick={() => excelAlmacen(items, ingresos.data, salidas.data).catch((e) => alert('No se pudo generar el Excel: ' + e.message))}>
+          <FileSpreadsheet size={16} />Descargar Excel
         </Button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={alElegir} />
