@@ -16,7 +16,7 @@ const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const clave = (f) => `${f.franquicia}|${f.codigo}`
 
 // Código de un repuesto nuevo: buscar por nombre en el stock (→ suma al existente) o crear un código corto
-function CodigoNuevo({ f, almacen, filas, onCambio }) {
+function CodigoNuevo({ f, almacen, filas, onCambio, onCancelar }) {
   const [q, setQ] = useState('')
   const usados = new Set([...almacen, ...filas.filter(x => x !== f)].map(x => x.codigo))
   const sugerido = codigoCorto(f.descripcion, usados)
@@ -34,6 +34,8 @@ function CodigoNuevo({ f, almacen, filas, onCambio }) {
     const ex = almacen.find(r => r.franquicia === '' && normCodigo(r.codigo).toUpperCase() === cod)
     if (ex) return elegir(ex) // ya existe: suma a ese
     if (otraFila(`|${cod}`)) return alert(`${cod} ya está en otra fila de esta guía`)
+    // código nuevo en una fila que sumaba a uno existente: ya no hay stock previo
+    if ('antes' in f) { delete f.antes; f.stock_gds = f.cantidad }
     Object.assign(f, { franquicia: '', codigo: cod, codigo_norm: cod, editCod: false })
     onCambio()
   }
@@ -53,6 +55,8 @@ function CodigoNuevo({ f, almacen, filas, onCambio }) {
         className="self-start rounded px-2 py-0.5 border border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-sans">
         Crear código <b className="font-mono">{sugerido}</b>
       </button>
+      {!f.sinCodigo && <button type="button" onClick={onCancelar} className="self-start text-slate-500 hover:text-slate-800 underline font-sans">
+        Dejar {f.orig.codigo}</button>}
     </div>
   )
 }
@@ -90,6 +94,7 @@ export function CargaStock({ modo, onClose }) {
       for (const f of [...p.actualizar, ...p.nuevos]) f.excluir = /rancho|v[ií]veres|alimento/i.test(f.descripcion ?? '')
       // sin código en la guía: el código queda en blanco hasta buscarlo en el stock o crear uno corto
       for (const f of p.nuevos) { f.orig = { ...f }; f.editCod = modo === 'ingreso' && f.sinCodigo }
+      if (modo === 'ingreso') for (const f of p.actualizar) f.orig = { ...f }
       setPlan(p)
       setRepetida(p.guia ? await guiaCargada(p.guia) : null)
     } catch (err) { setError(err.message) } finally { setCargando(false) }
@@ -104,6 +109,12 @@ export function CargaStock({ modo, onClose }) {
   const refrescar = () => setPlan(p => ({ ...p }))
   const borrar = (f) => { setEditando(null); setPlan(p => ({ ...p, actualizar: p.actualizar.filter(x => x !== f), nuevos: p.nuevos.filter(x => x !== f) })) }
   const deshacer = (f) => { Object.assign(f, f.orig, { editCod: true, excluir: f.excluir }); if (!('antes' in f.orig)) delete f.antes; refrescar() }
+  // vuelve al código que traía la guía, conservando la cantidad corregida
+  const restaurar = (f) => {
+    Object.assign(f, f.orig, { editCod: false, excluir: f.excluir, cantidad: f.cantidad, stock_gds: (f.orig.antes ?? 0) + f.cantidad })
+    if (!('antes' in f.orig)) delete f.antes
+    refrescar()
+  }
   const usarSugeridos = () => {
     const usados = new Set([...almacen, ...plan.actualizar, ...plan.nuevos.filter(f => !f.editCod)].map(x => x.codigo))
     for (const f of sinCod) { const c = codigoCorto(f.descripcion, usados); usados.add(c); Object.assign(f, { codigo: c, codigo_norm: c, editCod: false }) }
@@ -183,9 +194,9 @@ export function CargaStock({ modo, onClose }) {
                       <td className="p-2"><input type="checkbox" checked={!f.excluir} aria-label={`Sumar ${f.descripcion}`}
                         onChange={() => { f.excluir = !f.excluir; setPlan(p => ({ ...p })) }} /></td>
                       <td className="p-2 font-mono align-top">
-                        {f.editCod ? <CodigoNuevo f={f} almacen={almacen} filas={filas} onCambio={refrescar} /> : <>
+                        {f.editCod ? <CodigoNuevo f={f} almacen={almacen} filas={filas} onCambio={refrescar} onCancelar={() => restaurar(f)} /> : <>
                           {f.codigo}
-                          {!('antes' in f) ? <span className="ml-1 text-emerald-600 font-sans">nuevo</span> : f.orig && <span className="ml-1 text-sky-600 font-sans">existente</span>}
+                          {!('antes' in f) ? <span className="ml-1 text-emerald-600 font-sans">nuevo</span> : f.orig && f.codigo !== f.orig.codigo && <span className="ml-1 text-sky-600 font-sans">existente</span>}
                           {f.orig && <button type="button" onClick={() => { if (f.sinCodigo) deshacer(f); else { f.editCod = true; refrescar() } }}
                             className="ml-2 text-slate-500 hover:text-emerald-700 underline font-sans">cambiar</button>}
                         </>}
