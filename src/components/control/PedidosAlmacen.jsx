@@ -1,8 +1,9 @@
 // Centro de Control · sección PedidosAlmacen (solo lectura)
 import { useMemo, useState } from 'react'
-import { FileSpreadsheet, AlertTriangle, Copy, ClipboardList } from 'lucide-react'
+import { FileSpreadsheet, AlertTriangle, Copy, ClipboardList, FilePlus2 } from 'lucide-react'
 import { Card, CardHeader, StatusDot } from '../ui/Card'
-import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl } from '../../hooks/useRepuestos'
+import { useAlmacen, useSalidas, useSolpeds, useSolpedHistorico, useIngresosTodos, useSolpedControl, useItemsAlmacen } from '../../hooks/useRepuestos'
+import { Solped, filaSolped } from '../almacen/Solped'
 import { asignar, unirSolpeds, solpedsApp, solpedsHistoricas, lineasGuia } from '../../lib/contraste'
 import { normCodigo } from '../../lib/repuestos'
 import { palabras, claveAlterna } from '../../lib/stockAlmacen'
@@ -84,7 +85,24 @@ export function calcularPedidos({ salidas, almacen, solpeds }) {
   }).filter((r) => r.otros.length)
 
   const grupos = [...porSolped.values()].map((g) => ({ ...g, dias: diasDesde(g.fecha) })).sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1))
-  return { lista, duplicados, grupos }
+  return { lista, duplicados, grupos, pend }
+}
+
+// Datos de "Pedir ya" compartidos por el Centro de Control y Almacén (solo lectura)
+export function usePedidos() {
+  const alm = useAlmacen(), sal = useSalidas(), app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
+  const res = useMemo(() => {
+    if (!alm.data || !sal.data || !app.data || !ing.data || !(hist.data || hist.error)) return null
+    const solpeds = asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? [])
+    return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds })
+  }, [alm.data, sal.data, app.data, hist.data, hist.error, ing.data, ctl.data])
+  return { res, error: alm.error || sal.error || app.error || ing.error }
+}
+
+// sel = [{ cod, codigo, descripcion, cantidad }] → filas del editor SOLPED + avisos de lo que ya está pedido
+export function prellenarSolped(sel, pend) {
+  const avisos = sel.flatMap((r) => (pend?.get(r.cod) ?? []).map((p) => `${r.codigo} ${r.descripcion ?? ''} — ya en SOLPED N° ${p.numero}, faltan ${fmt(p.falta)}`))
+  return { filas: sel.map((r) => filaSolped(r.codigo, r.descripcion, Math.max(1, Math.ceil(r.cantidad) || 1))), avisos }
 }
 
 const tono = (c) => (c <= 15 ? 'red' : c <= 30 ? 'amber' : 'emerald')
@@ -98,23 +116,22 @@ async function descargar(filas) {
 }
 
 export default function PedidosAlmacen() {
-  const alm = useAlmacen(), sal = useSalidas(), app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
+  const { res, error: err } = usePedidos()
+  const { items } = useItemsAlmacen()
   const [verTodo, setVerTodo] = useState(false)
   const [bajando, setBajando] = useState(false)
+  const [sel, setSel] = useState(() => new Set())
+  const [solped, setSolped] = useState(null)
 
-  const res = useMemo(() => {
-    if (!alm.data || !sal.data || !app.data || !ing.data || !(hist.data || hist.error)) return null
-    const solpeds = asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? [])
-    return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds })
-  }, [alm.data, sal.data, app.data, hist.data, hist.error, ing.data, ctl.data])
-
-  const err = alm.error || sal.error || app.error || ing.error
   if (err) return <Card><p className="text-sm text-red-600">No se pudo cargar: {err.message}</p></Card>
   if (!res) return <Card><p className="text-sm text-slate-500">Cargando pedidos de almacén…</p></Card>
 
   const urgentes = res.lista.filter((r) => r.cobertura <= 30 || r.bajoMin)
   const visibles = verTodo ? res.lista : urgentes
   const excel = async () => { setBajando(true); try { await descargar(visibles) } finally { setBajando(false) } }
+  const marcar = (cod) => setSel((s) => { const n = new Set(s); n.has(cod) ? n.delete(cod) : n.add(cod); return n })
+  const marcarSinPedir = () => setSel(new Set(visibles.filter((r) => !r.solped).map((r) => r.cod)))
+  const generar = () => setSolped(prellenarSolped(res.lista.filter((r) => sel.has(r.cod)).map((r) => ({ ...r, cantidad: r.sugerido })), res.pend))
 
   return (
     <div className="space-y-4">
@@ -124,11 +141,19 @@ export default function PedidosAlmacen() {
           subtitle={`Consumo de los últimos 30 días (vales no anulados) contra stock actual · ${urgentes.filter((r) => r.cobertura <= 15).length} en rojo, ${urgentes.filter((r) => r.cobertura > 15).length} en ámbar`}
           action={<button type="button" onClick={excel} disabled={bajando || !visibles.length} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"><FileSpreadsheet size={14} />Excel</button>}
         />
+        {visibles.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <button type="button" onClick={marcarSinPedir} className="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Marcar los SIN PEDIR</button>
+            {sel.size > 0 && <button type="button" onClick={() => setSel(new Set())} className="text-xs text-slate-500 hover:underline">Quitar marcas</button>}
+            <button type="button" onClick={generar} disabled={!sel.size} className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"><FilePlus2 size={14} />Generar SOLPED con seleccionados ({sel.size})</button>
+          </div>
+        )}
         {visibles.length === 0 ? <p className="text-sm text-slate-500">Nada con menos de 30 días de cobertura.</p> : (
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[760px]">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                  <th className="py-2 pr-2 w-6"><span className="sr-only">Seleccionar</span></th>
                   <th className="py-2 pr-3 font-medium">Repuesto</th>
                   <th className="py-2 px-2 font-medium text-right">Cons. 30 d</th>
                   <th className="py-2 px-2 font-medium text-right">Stock</th>
@@ -139,14 +164,15 @@ export default function PedidosAlmacen() {
               </thead>
               <tbody>
                 {visibles.map((r) => (
-                  <tr key={r.cod} className="border-b border-slate-100 align-top">
+                  <tr key={r.cod} className={`border-b border-slate-100 align-top ${sel.has(r.cod) ? 'bg-emerald-50/60' : ''}`}>
+                    <td className="py-2 pr-2"><input type="checkbox" checked={sel.has(r.cod)} onChange={() => marcar(r.cod)} aria-label={`Seleccionar ${r.codigo}`} className="w-4 h-4 accent-emerald-600 cursor-pointer" /></td>
                     <td className="py-2 pr-3"><span className="font-mono text-xs text-slate-700">{r.codigo}</span><span className="block text-xs text-slate-500 max-w-[280px] truncate">{r.descripcion}</span></td>
                     <td className="py-2 px-2 text-right tabular-nums">{fmt(r.c30)}</td>
                     <td className="py-2 px-2 text-right tabular-nums">{fmt(r.stock)}</td>
                     <td className="py-2 px-2 text-right"><StatusDot tone={r.bajoMin && r.cobertura > 15 ? 'amber' : tono(r.cobertura)}>{r.stock <= 0 ? 'Sin stock' : Number.isFinite(r.cobertura) ? `${fmt(r.cobertura)} d` : 'Sin consumo'}</StatusDot>
                       {r.bajoMin && <span className="block text-[11px] font-semibold text-amber-700">Bajo mínimo ({fmt(r.minimo)})</span>}</td>
                     <td className="py-2 px-2 text-xs">
-                      {r.solped ? <span className="text-slate-700">Pedido N° {r.solped.numero} ({fmt(r.enSolped)} und, hace {diasDesde(r.solped.fecha) ?? '?'} días)</span>
+                      {r.solped ? <span className={sel.has(r.cod) ? 'text-amber-700 font-medium' : 'text-slate-700'}>Pedido N° {r.solped.numero} ({fmt(r.enSolped)} und, hace {diasDesde(r.solped.fecha) ?? '?'} días)</span>
                         : <span className="font-semibold text-red-600">SIN PEDIR</span>}
                     </td>
                     <td className="py-2 pl-2 text-right tabular-nums font-semibold">{r.sugerido}</td>
@@ -163,6 +189,7 @@ export default function PedidosAlmacen() {
         )}
         <p className="text-xs text-slate-400 mt-3">Sugerido = consumo de 45 días + mínimo − stock − pendiente en SOLPED. También salen los que están en o bajo su mínimo.</p>
       </Card>
+      {solped && <Solped items={items} prellenado={solped} onClose={() => { setSolped(null); setSel(new Set()) }} />}
 
       <Card>
         <CardHeader title="Mismo repuesto, dos códigos" subtitle="Sin stock en un código pero hay en otro parecido: revisar antes de pedir" />

@@ -18,6 +18,7 @@ import { PanelAlmacen } from '../components/almacen/PanelAlmacen'
 import { BuscadorRapido } from '../components/almacen/BuscadorRapido'
 import { UnirRepuesto } from '../components/almacen/UnirRepuesto'
 import { MinimosCriticos } from '../components/almacen/MinimosCriticos'
+import { usePedidos, prellenarSolped } from '../components/control/PedidosAlmacen'
 import { ConteoFisico, Responsable, leerResponsable } from '../components/almacen/ConteoFisico'
 import { useIngresosTodos, useSalidas, useItemsAlmacen, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones, useEditarRepuesto, useMarcarCritico, useAjustarStock } from '../hooks/useRepuestos'
 import { normCodigo } from '../lib/repuestos'
@@ -55,6 +56,9 @@ export default function Almacen() {
   const ingresos = useIngresosTodos()
   const salidas = useSalidas()
   const [solpedEdit, setSolpedEdit] = useState(null)
+  const [prellenado, setPrellenado] = useState(null)
+  const [sel, setSel] = useState(() => new Set())
+  const pedidos = usePedidos().res
   const [nuevo, setNuevo] = useState(false)
   const [unirDe, setUnirDe] = useState(null)
   const [orden, setOrden] = useState(null) // { col, dir: 1 | -1 }
@@ -85,6 +89,18 @@ export default function Almacen() {
     .filter(f => !t || normCodigo(f.codigo).toLowerCase().includes(cod) || f.descripcion?.toLowerCase().includes(t) || f.ubicacion?.toLowerCase().includes(t))
   if (orden) vista.sort(comparar(orden.col, orden.dir))
   const visibles = vista.slice(0, ver)
+  // Generar SOLPED desde Bajo mínimo / Sin stock (no toca stock)
+  const conSel = filtro === 'bajo' || filtro === 'faltan'
+  const pendDe = (f) => pedidos?.pend.get(normCodigo(f.codigo_norm)) ?? []
+  const marcar = (k) => setSel((s0) => { const n = new Set(s0); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const generarSolped = () => {
+    const sug = new Map((pedidos?.lista ?? []).map((r) => [r.cod, r.sugerido]))
+    const elegidos = items.filter((f) => sel.has(f.key)).map((f) => {
+      const cod = normCodigo(f.codigo_norm)
+      return { cod, codigo: f.codigo_norm, descripcion: f.descripcion, cantidad: sug.get(cod) || (f.minimo > 0 ? f.minimo - f.stock : 1) }
+    })
+    setPrellenado(prellenarSolped(elegidos, pedidos?.pend)); setCarga('solped')
+  }
   const urls = useImagenesRepuestos(visibles.map(f => f.imagen).filter(Boolean)).data ?? {}
 
   const elegirFoto = (f) => { setSubiendo(f); fileRef.current?.click() }
@@ -152,15 +168,25 @@ export default function Almacen() {
               </div>
               <Button onClick={() => setNuevo(true)}><Plus size={14} /> Agregar repuesto</Button>
             </div>
+            {conSel && (
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200/80 bg-slate-50/60">
+                <Button variant="outline" onClick={() => setSel(new Set(visibles.filter((f) => !pendDe(f).length).map((f) => f.key)))} disabled={!pedidos}>Marcar los SIN PEDIR</Button>
+                {sel.size > 0 && <button type="button" onClick={() => setSel(new Set())} className="text-xs text-slate-500 hover:underline cursor-pointer">Quitar marcas</button>}
+                <span className="text-xs text-slate-500">Marca solo los que se ven en pantalla.</span>
+                <Button className="ml-auto" onClick={generarSolped} disabled={!sel.size}><FileText size={14} />Generar SOLPED con seleccionados ({sel.size})</Button>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[940px]">
                 <thead className="bg-slate-50"><tr>
+                  {conSel && <th className={`${TH} w-8`}><span className="sr-only">Seleccionar</span></th>}
                   <Th col="codigo">Código</Th><Th col="descripcion">Descripción</Th><th className={TH}>Imagen</th>
                   <Th col="ubicacion">Ubicación</Th><Th col="stock" className="text-right">Stock</Th><Th col="minimo" className="text-right">Mínimo</Th><Th col="estado">Estado</Th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibles.map(f => (
-                    <tr key={f.key} className="hover:bg-slate-50">
+                    <tr key={f.key} className={sel.has(f.key) && conSel ? 'bg-emerald-50/60' : 'hover:bg-slate-50'}>
+                      {conSel && <td className={TD}><input type="checkbox" checked={sel.has(f.key)} onChange={() => marcar(f.key)} aria-label={`Seleccionar ${f.codigo}`} className="w-4 h-4 accent-emerald-600 cursor-pointer" /></td>}
                       <td className={`${TD} font-mono text-slate-900 whitespace-nowrap`}>
                         <Editable item={f} campo="codigo" valor={f.codigo} />
                         {/* los críticos no se unen: su lista se enlaza por este código */}
@@ -193,7 +219,8 @@ export default function Almacen() {
                       <td className={TD}><Ubicacion item={f} /></td>
                       <td className={`${TD} text-right tabular-nums`}><Editable item={f} campo="stock" valor={f.stock} texto={nf(f.stock)} /></td>
                       <td className={`${TD} text-right tabular-nums`}><Editable item={f} campo="stock_minimo" valor={f.minimo} texto={f.minimo > 0 ? nf(f.minimo) : <span className="text-slate-400">—</span>} /></td>
-                      <td className={TD}>{f.stock <= 0 ? <StatusDot tone="red">Sin stock</StatusDot> : bajo(f) ? <StatusDot tone="amber">Bajo mínimo</StatusDot> : <StatusDot tone="emerald">Con stock</StatusDot>}</td>
+                      <td className={TD}>{f.stock <= 0 ? <StatusDot tone="red">Sin stock</StatusDot> : bajo(f) ? <StatusDot tone="amber">Bajo mínimo</StatusDot> : <StatusDot tone="emerald">Con stock</StatusDot>}
+                        {conSel && pendDe(f).map((p) => <span key={p.numero} className="block text-[11px] font-medium text-amber-700">Ya en SOLPED N° {p.numero} (faltan {nf(p.falta)})</span>)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -212,7 +239,7 @@ export default function Almacen() {
       {carga === 'minimos' && <MinimosCriticos items={items} onClose={() => setCarga(null)} />}
       {carga === 'conteo' && <ConteoFisico items={items} onClose={() => setCarga(null)} />}
       {carga === 'reporte' && <ReporteSalidas open onClose={() => setCarga(null)} />}
-      {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null) }} items={items} inicial={solpedEdit} />}
+      {carga === 'solped' && <Solped onClose={() => { setCarga(solpedEdit ? 'solpedHist' : null); setSolpedEdit(null); if (prellenado) { setPrellenado(null); setSel(new Set()) } }} items={items} inicial={solpedEdit} prellenado={prellenado} />}
       {carga === 'contraste' && <Contraste onClose={() => setCarga(null)} items={items} />}
       {carga === 'solpedHist' && <HistorialSolped onClose={() => setCarga(null)} onEditar={(x) => { setSolpedEdit(x); setCarga('solped') }} />}
       <Modal open={!!ampliada} onClose={() => setAmpliada(null)} title={ampliada ? `${ampliada.codigo} · ${ampliada.descripcion}` : ''} size="lg">

@@ -98,15 +98,16 @@ const abrirImpresion = (h, filas) => {
 }
 
 // SOLPED: genera el formato oficial para imprimir y lo guarda en el histórico; no toca el stock.
-// inicial = fila del histórico a editar (borrador o emitida)
-export function Solped({ onClose, items, inicial }) {
+// inicial = fila del histórico a editar (borrador o emitida); prellenado = { filas, avisos } desde faltantes (nada se guarda hasta Guardar/Imprimir/PDF)
+export const filaSolped = (codigo, descripcion, cantidad) => ({ ...filaVacia(), parte: codigo, descripcion: `${codigo} - ${descripcion ?? ''}`, cantidad: String(cantidad) })
+export function Solped({ onClose, items, inicial, prellenado }) {
   const prefs = leerPrefs()
   const [id, setId] = useState(inicial?.id ?? null)
   const [h, setH] = useState(() => inicial ? { ...inicial.cabecera, numero: inicial.numero } : {
     numero: prefs.numero ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
     area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG',
   })
-  const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : [filaVacia()])
+  const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : prellenado?.filas.length ? prellenado.filas : [filaVacia()])
   const equipos = useEquiposSelect().data ?? []
   const guardar = useGuardarSolped()
   const porNorm = useMemo(() => new Map(items.map((i) => [i.codigo_norm, i])), [items])
@@ -149,6 +150,12 @@ export function Solped({ onClose, items, inicial }) {
 
   return (
     <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
+      {prellenado?.avisos?.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Ya tienen SOLPED pendiente — revisa si los quitas:</p>
+          <ul className="mt-1 text-xs space-y-0.5">{prellenado.avisos.map((a) => <li key={a}>{a}</li>)}</ul>
+        </div>
+      )}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
         <Input label="N° de solicitud *" value={h.numero} onChange={setHdr('numero')} placeholder="368" />
         <div className="md:col-span-2"><Input label="Solicitante" value={h.solicitante} onChange={setHdr('solicitante')} placeholder="ABEL ROQUE" /></div>
