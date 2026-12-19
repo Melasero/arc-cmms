@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Upload, Pencil } from 'lucide-react'
+import { Upload, Pencil, Trash2 } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { prepararCarga, guiaCargada, useAplicarCarga, useAlmacen } from '../../hooks/useRepuestos'
@@ -85,6 +85,8 @@ export function CargaStock({ modo, onClose }) {
     try {
       const p = await prepararCarga(file, modo)
       // víveres y similares vienen en la misma guía pero no son stock de almacén: se proponen excluidos
+      // k: clave estable de la fila (se pueden borrar filas)
+      ;[...p.actualizar, ...p.nuevos].forEach((f, i) => { f.k = i })
       for (const f of [...p.actualizar, ...p.nuevos]) f.excluir = /rancho|v[ií]veres|alimento/i.test(f.descripcion ?? '')
       // sin código en la guía: el código queda en blanco hasta buscarlo en el stock o crear uno corto
       for (const f of p.nuevos) { f.orig = { ...f }; f.editCod = modo === 'ingreso' && f.sinCodigo }
@@ -100,6 +102,7 @@ export function CargaStock({ modo, onClose }) {
   const sinCod = plan ? plan.nuevos.filter(f => f.editCod && !f.excluir) : []
   const falta = modo === 'ingreso' && (!plan?.guia?.trim() || repetida || sinCod.length > 0)
   const refrescar = () => setPlan(p => ({ ...p }))
+  const borrar = (f) => { setEditando(null); setPlan(p => ({ ...p, actualizar: p.actualizar.filter(x => x !== f), nuevos: p.nuevos.filter(x => x !== f) })) }
   const deshacer = (f) => { Object.assign(f, f.orig, { editCod: true, excluir: f.excluir }); if (!('antes' in f.orig)) delete f.antes; refrescar() }
   const usarSugeridos = () => {
     const usados = new Set([...almacen, ...plan.actualizar, ...plan.nuevos.filter(f => !f.editCod)].map(x => x.codigo))
@@ -172,11 +175,11 @@ export function CargaStock({ modo, onClose }) {
                 <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr>
                   <th className="p-2 w-8"><span className="sr-only">Sumar</span></th>
                   <th className="text-left p-2">Código</th><th className="text-left p-2">Descripción</th>
-                  <th className="text-right p-2">Antes</th><th className="text-right p-2">{modo === 'ingreso' ? '+ Ingreso' : 'Cantidad'}</th><th className="text-right p-2">Nuevo</th>
+                  <th className="text-right p-2">Antes</th><th className="text-right p-2">{modo === 'ingreso' ? '+ Ingreso' : 'Cantidad'}</th><th className="text-right p-2">Nuevo</th>{modo === 'ingreso' && <th className="p-2 w-8"><span className="sr-only">Eliminar</span></th>}
                 </tr></thead>
                 <tbody>
                   {filas.slice(0, 200).map((f, i) => (
-                    <tr key={i} className={`border-t border-slate-100 ${f.excluir ? 'opacity-40 line-through' : ''}`}>
+                    <tr key={f.k ?? i} className={`border-t border-slate-100 ${f.excluir ? 'opacity-40 line-through' : ''}`}>
                       <td className="p-2"><input type="checkbox" checked={!f.excluir} aria-label={`Sumar ${f.descripcion}`}
                         onChange={() => { f.excluir = !f.excluir; setPlan(p => ({ ...p })) }} /></td>
                       <td className="p-2 font-mono align-top">
@@ -187,7 +190,12 @@ export function CargaStock({ modo, onClose }) {
                             className="ml-2 text-slate-500 hover:text-emerald-700 underline font-sans">cambiar</button>}
                         </>}
                       </td>
-                      <td className="p-2 text-slate-600 max-w-[28rem] align-top" title={f.descripcion}>{f.descripcion}</td>
+                      <td className="p-2 text-slate-600 max-w-[28rem] align-top" title={f.descripcion}>
+                        {modo === 'ingreso'
+                          ? <input value={f.descripcion ?? ''} onChange={e => { f.descripcion = e.target.value; refrescar() }} aria-label={`Descripción de ${f.codigo || 'repuesto'}`}
+                              className="w-full min-w-[14rem] bg-transparent border border-transparent hover:border-slate-300 focus:border-emerald-500 focus:bg-white rounded px-1 py-0.5 outline-none" />
+                          : f.descripcion}
+                      </td>
                       <td className="p-2 text-right">{nf(f.antes ?? 0)}</td>
                       <td className="p-2 text-right whitespace-nowrap">
                         {!f.cilindro && modo !== 'ingreso' ? nf(f.cantidad) : editando === i
@@ -200,6 +208,10 @@ export function CargaStock({ modo, onClose }) {
                         {'cantGuia' in f && f.cantGuia !== f.cantidad && <div className="text-[10px] text-slate-400">guía: {nf(f.cantGuia)}</div>}
                       </td>
                       <td className="p-2 text-right font-semibold">{nf(f.stock_gds)}</td>
+                      {modo === 'ingreso' && <td className="p-2 text-right">
+                        <button type="button" onClick={() => borrar(f)} title="Eliminar fila" aria-label={`Eliminar fila ${f.descripcion}`}
+                          className="p-1 text-slate-400 hover:text-red-600 rounded"><Trash2 size={14} aria-hidden /></button>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
