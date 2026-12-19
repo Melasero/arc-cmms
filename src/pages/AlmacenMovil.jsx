@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, Wrench, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search, ClipboardCheck } from 'lucide-react'
+import { ChevronLeft, Wrench, ImagePlus, PackagePlus, PackageMinus, PackageCheck, Layers, FileText, History, BarChart3, Search, ClipboardCheck, Zap } from 'lucide-react'
 import Campo, { BuscarAlmacen } from './Campo'
 import { CargaStock } from '../components/almacen/CargaStock'
 import { ValeSalida } from '../components/almacen/ValeSalida'
@@ -12,12 +12,14 @@ import { useItemsAlmacen } from '../hooks/useRepuestos'
 import { HistorialIngresos } from '../components/almacen/HistorialIngresos'
 import { HistorialSalidas } from '../components/almacen/HistorialSalidas'
 import { ConteoFisico } from '../components/almacen/ConteoFisico'
+import { SalidaRapida } from '../components/almacen/SalidaRapida'
 
 // Link solo para almacén: lo mismo que la PC, en botones grandes para el celular
 const MODOS = {
   ubicar:     { label: 'Foto y ubicación', icon: ImagePlus, color: 'bg-sky-700' },
   buscar:     { label: 'Buscar repuesto', icon: Search, color: 'bg-blue-700' },
   ingreso:    { label: 'Ingresar guía', icon: PackagePlus, color: 'bg-emerald-700' },
+  rapida:     { label: 'Salida rápida', icon: Zap, color: 'bg-orange-700' },
   salida:     { label: 'Vale de salida', icon: PackageMinus, color: 'bg-orange-600' },
   conteo:     { label: 'Conteo físico', icon: ClipboardCheck, color: 'bg-amber-700' },
   entregar:   { label: 'Por entregar a backlogs', icon: PackageCheck, color: 'bg-green-700' },
@@ -56,10 +58,10 @@ export default function AlmacenMovil() {
       <main className="mx-auto w-full max-w-md px-4 pb-8 pt-4">
         {error && <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Sin conexión con la base de datos: {error.message}</p>}
 
-        {modo !== 'ubicar' && modo !== 'buscar' && (
+        {modo !== 'ubicar' && modo !== 'buscar' && modo !== 'rapida' && (
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(MODOS).map(([k, m]) => (
-              <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste' || k === 'conteo')}
+              <button key={k} onClick={() => ir(k)} disabled={isLoading && (k === 'salida' || k === 'solped' || k === 'contraste' || k === 'conteo' || k === 'rapida')}
                 style={m.vivo ? { animation: 'vivo-brillo 1.6s ease-in-out infinite' } : undefined}
                 className={`relative ${m.vivo ? 'relevo-parpadeo col-span-2 py-5' : 'aspect-[4/3]'} flex flex-col items-center justify-center gap-2 rounded-2xl ${m.color} p-3 text-white shadow-sm active:scale-[0.97] transition-transform disabled:opacity-50`}>
                 <m.icon size={34} />
@@ -75,6 +77,7 @@ export default function AlmacenMovil() {
         {!modo && <div className="mt-5"><HistorialIngresos /><HistorialSalidas /></div>}
         {modo === 'ubicar' && <BuscarAlmacen editar />}
         {modo === 'buscar' && <BuscarAlmacen />}
+        {modo === 'rapida' && <SalidaRapida items={items} />}
       </main>
 
       {/* Las mismas ventanas de la PC */}
