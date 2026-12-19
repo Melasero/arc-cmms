@@ -217,7 +217,7 @@ export function HistorialSolped({ onClose, onEditar }) {
     <Modal open onClose={onClose} title="Historial de SOLPED" size="xl">
       <div className="flex flex-wrap items-center gap-3 mb-2">
         <p className="text-sm text-slate-600"><span className="tabular-nums">{data.length}</span> guardadas · {data.filter((x) => x.cabecera?.emitida === false).length} borradores</p>
-        <Button variant="outline" size="sm" className="ml-auto" disabled={!vista.length} onClick={() => excelSolpeds(vista, `solpeds_${new Date().toLocaleDateString('en-CA')}.xlsx`)}>
+        <Button variant="outline" size="sm" className="ml-auto" disabled={!vista.length} onClick={() => excelSolpeds(vista, `solpeds_${new Date().toLocaleDateString('en-CA')}.xlsx`, LOGO).catch(alert)}>
           <FileSpreadsheet size={14} />Excel{t ? ' (filtradas)' : ' (todas)'}
         </Button>
         <div className="relative w-full sm:w-72">
@@ -244,7 +244,7 @@ export function HistorialSolped({ onClose, onEditar }) {
                 <span className="flex gap-1">
                   <Button variant="outline" size="sm" onClick={() => onEditar(x)}><PencilLine size={14} />Editar</Button>
                   <Button variant="outline" size="sm" onClick={() => abrirImpresion(x.cabecera, x.filas)}><Printer size={14} />Reimprimir</Button>
-                  <Button variant="outline" size="sm" onClick={() => excelSolpeds([x], `solped_${x.numero}.xlsx`)}><FileSpreadsheet size={14} />Excel</Button>
+                  <Button variant="outline" size="sm" onClick={() => excelSolpeds([x], `solped_${x.numero}.xlsx`, LOGO).catch(alert)}><FileSpreadsheet size={14} />Excel</Button>
                   <button type="button" onClick={() => alBorrar(x)} disabled={borrar.isPending} title="Borrar SOLPED"
                     className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 size={15} aria-label="Borrar SOLPED" /></button>
                 </span>

@@ -62,10 +62,69 @@ export function excelAlmacen(items, ingresos, salidas) {
   ], `almacen_${hoy()}.xlsx`)
 }
 
-// Una fila por ítem; sirve para una SOLPED o para todas
-export function excelSolpeds(lista, archivo) {
-  return guardar([{
-    sheet: 'SOLPED',
+// Hoja de una SOLPED con el mismo formato que el PDF de logística (8 columnas A–H, todo con borde)
+const AZ = '#9bc2e6', GR = '#d9d9d9'
+export function hojaSolped(x) {
+  const h = x.cabecera ?? {}, fecha = h.fecha || x.fecha || ''
+  const ff = fecha ? fecha.split('-').reverse().join('/') : ''
+  const items = [...x.filas, {}] // queda una fila numerada en blanco, como el formato
+  const pie = 11 + items.length // índice (base 0) de la fila después de los ítems
+  const g = Array.from({ length: pie + 8 }, () => Array.from({ length: 8 }, () => ({ value: null, borderStyle: 'thin' })))
+  const put = (r, c, value, st = {}, cs = 1, rs = 1) => {
+    for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) g[i][j] = null // celdas tapadas por la combinación
+    g[r][c] = { value, borderStyle: 'thin', align: 'center', alignVertical: 'center', ...st, ...(cs > 1 && { columnSpan: cs }), ...(rs > 1 && { rowSpan: rs }) }
+  }
+  const gris = { backgroundColor: GR, fontWeight: 'bold' }, azul = { backgroundColor: AZ, fontWeight: 'bold' }, b = { fontWeight: 'bold' }
+  put(0, 0, null, {}, 3, 5) // logo
+  put(0, 3, null, {}, 5)
+  put(1, 3, 'REGISTRO LOGISTICA - ARC - 2025', { backgroundColor: GR }, 5)
+  put(2, 3, `SOLICITUD DE PEDIDO ${x.numero ?? ''} REG-LOGC-${fecha.slice(0, 4)}`, { fontSize: 18, fontWeight: 'bold' }, 4, 3)
+  put(2, 7, 'Versión: 003'); put(3, 7, 'Pág. 1 de 1'); put(4, 7, 'REV-DIC25-OP', b)
+  put(5, 0, 'SOLICITANTE', gris, 2, 2); put(5, 2, h.solicitante ?? '', b, 3, 2)
+  put(5, 5, 'FECHA', gris, 1, 2); put(5, 6, 'UNIDAD OPERATIVA', { ...gris, wrap: true }, 1, 2); put(5, 7, 'REGISTRO', gris, 1, 2)
+  put(7, 0, 'AREA', gris, 2, 2); put(7, 2, h.area ?? '', b, 3, 2)
+  put(7, 5, ff, { ...b, fontSize: 12 }, 1, 2); put(7, 6, h.unidad ?? '', { ...b, fontSize: 14 }, 1, 2); put(7, 7, h.registro ?? '', b, 1, 2)
+  put(9, 0, ff, azul, 8)
+  ;['N°', 'CATEGORIA DE PEDIDO', 'N.PARTE', 'DESCRIPCION', 'CANTD. SOLIC.', 'UNIDAD MEDIDA', 'MARCA', 'TIPO DE ATENCION'].forEach((t, c) => put(10, c, t, { ...b, wrap: true, ...(c === 0 && { height: 33 }) }))
+  items.forEach((f, i) => {
+    const r = 11 + i
+    put(r, 0, i + 1); put(r, 1, f.categoria ?? ''); put(r, 2, f.parte ?? ''); put(r, 3, f.descripcion ?? '', { align: 'left', wrap: true })
+    put(r, 4, num(f.cantidad) ?? ''); put(r, 5, f.descripcion ? f.um ?? '' : '', {}); put(r, 6, f.marca ?? '')
+    put(r, 7, f.descripcion ? f.atencion ?? '' : '', f.atencion === 'URGENTE' && f.descripcion ? { backgroundColor: '#ff0000', textColor: '#ffffff', fontWeight: 'bold' } : b)
+  })
+  put(pie, 0, null, {}, 6); put(pie, 6, null, {}, 2)
+  put(pie + 1, 0, 'SOLICITANTE', azul, 4); put(pie + 1, 4, null, azul, 3); put(pie + 1, 7, null, azul)
+  put(pie + 2, 0, 'V°B° LOGISTICA - UNIDAD OPERATIVA', b, 4); put(pie + 2, 4, 'V°B° JEFE DE AREA', b, 3)
+  put(pie + 3, 0, null, {}, 4, 4); put(pie + 3, 4, null, {}, 3, 4); put(pie + 3, 7, null, {}, 1, 4)
+  put(pie + 7, 0, 'Firma y Sello', b, 4); put(pie + 7, 4, 'Firma y Sello', b, 3)
+  return {
+    sheet: `SOLPED ${x.numero ?? ''}`.slice(0, 31), data: g, orientation: 'landscape', showGridLines: false,
+    columns: [{ width: 5 }, { width: 22 }, { width: 16 }, { width: 50 }, { width: 10 }, { width: 12 }, { width: 22 }, { width: 16 }],
+  }
+}
+
+// Logo SVG → PNG para incrustarlo en el Excel (solo en el navegador)
+async function logoPng(svg) {
+  const img = new Image()
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/style="[^"]*"/, 'width="560" height="130"'))
+  await img.decode()
+  const cv = Object.assign(document.createElement('canvas'), { width: 1120, height: 260 })
+  cv.getContext('2d').drawImage(img, 0, 0, 1120, 260)
+  return new Promise((ok) => cv.toBlob(ok, 'image/png'))
+}
+
+// Una hoja por SOLPED con el formato del PDF; si son varias, primero una hoja "Lista" con todas las filas
+export async function excelSolpeds(lista, archivo, logo) {
+  const png = logo ? await logoPng(logo).catch(() => null) : null
+  const hojas = lista.map((x, i) => ({
+    ...hojaSolped(x),
+    sheet: `SOLPED ${x.numero ?? i + 1}${lista.slice(0, i).some((y) => y.numero === x.numero) ? ` (${i + 1})` : ''}`.slice(0, 31),
+    ...(png && { images: [{ content: png, contentType: 'image/png', width: 270, height: 63, dpi: 96, anchor: { row: 1, column: 1 }, offsetX: 12, offsetY: 18 }] }),
+  }))
+  if (lista.length > 1) hojas.unshift({
+    sheet: 'Lista',
+    stickyRowsCount: 1,
+    dateFormat: 'dd/mm/yyyy',
     data: [
       ['N° SOLPED', 'Fecha', 'Solicitante', 'Área', 'Unidad', 'Estado', 'Ítem', 'Categoría (equipo)', 'N° Parte', 'Descripción', 'Cantidad', 'U.M.', 'Marca', 'Atención'].map(B),
       ...lista.flatMap((x) => x.filas.map((f, i) => [
@@ -74,5 +133,7 @@ export function excelSolpeds(lista, archivo) {
       ])),
     ],
     columns: [{ width: 10 }, { width: 11 }, { width: 20 }, { width: 14 }, { width: 16 }, { width: 10 }, { width: 5 }, { width: 14 }, { width: 18 }, { width: 45 }, { width: 9 }, { width: 7 }, { width: 12 }, { width: 10 }],
-  }], archivo)
+  })
+  const { default: writeExcelFile } = await import('write-excel-file/browser')
+  await writeExcelFile(hojas, { fontFamily: 'Calibri', fontSize: 10 }).toFile(archivo)
 }
