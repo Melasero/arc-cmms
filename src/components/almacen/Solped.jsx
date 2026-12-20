@@ -15,6 +15,8 @@ const IN = 'w-full border border-slate-200/80 rounded-lg px-2 py-1.5 text-sm bg-
 const TH = 'px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500'
 const filaVacia = () => ({ categoria: '', parte: '', descripcion: '', cantidad: '', um: 'UND', marca: '', atencion: 'URGENTE', obs: '' })
 const KEY = 'arc-solped'
+// Imagen "Mejora continua" de la columna K del formato de logística (URL absoluta: la hoja se abre en otra ventana)
+export const MEJORA = new URL(import.meta.env.BASE_URL + 'solped-mejora.png', location.href).href
 const leerPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {} } catch { return {} } }
 
 // Logo American Rent a Car redibujado en vector para que imprima nítido
@@ -48,24 +50,24 @@ export function htmlSolped(h, filas, imprimir = true) {
   @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   </style></head><body><table>
   <colgroup>${[0, 47, 330, 106, 647, 120, 158, 362, 195, 709].map((w) => `<col style="width:${(w / 26.74).toFixed(2)}%">`).join('')}</colgroup>
-  <tr>${n(1)}<td class="logo" colspan="3" rowspan="5">${LOGO}</td>${C('', '', 'colspan="5"')}${C('', '', 'rowspan="9"')}</tr>
-  <tr>${n(2)}${C('REGISTRO LOGISTICA - ARC - 2025', 'c', 'colspan="5" style="background:#d9d9d9"')}</tr>
+  <tr>${n(1)}<td class="logo" colspan="3" rowspan="5">${LOGO}</td>${C('', '', 'colspan="5"')}${C(`<img src="${MEJORA}" style="width:50%">`, 'c', 'rowspan="9"')}</tr>
+  <tr>${n(2)}${C(`REGISTRO LOGISTICA - ARC - ${h.fecha.slice(0, 4)}`, 'c', 'colspan="5" style="background:#d9d9d9"')}</tr>
   <tr>${n(3)}${C(`SOLICITUD DE PEDIDO ${esc(h.numero)} REG-LOGC-${h.fecha.slice(0, 4)}`, 'tit', 'colspan="4" rowspan="3"')}${C('<b>Versión:</b> 003', 'c')}</tr>
   <tr>${n(4)}${C('<b>Pág.</b> 1 de 1', 'c')}</tr>
-  <tr>${n(5)}${C('REV-DIC25-OP', 'c b')}</tr>
+  <tr>${n(5)}${C('REV-DIC23-OP', 'c b')}</tr>
   <tr>${n(6)}${C('SOLICITANTE', 'g', 'colspan="2" rowspan="2"')}${C(esc(h.solicitante), 'c b', 'colspan="3" rowspan="2"')}${C('FECHA', 'g', 'rowspan="2"')}${C('UNIDAD OPERATIVA', 'g', 'rowspan="2"')}${C('REGISTRO', 'g', 'rowspan="2"')}</tr>
   <tr>${n(7)}</tr>
   <tr>${n(8)}${C('AREA', 'g', 'colspan="2" rowspan="2"')}${C(esc(h.area), 'c b', 'colspan="3" rowspan="2"')}${C(fmt(h.fecha), 'c b', 'rowspan="2" style="font-size:13px"')}${C(esc(h.unidad), 'grande', 'rowspan="2"')}${C(esc(h.registro), 'c b', 'rowspan="2"')}</tr>
   <tr>${n(9)}</tr>
-  <tr>${n(10)}${C(fmt(h.fecha), 'az', 'colspan="9"')}</tr>
-  <tr class="hd">${n(11)}${C('N°')}${C('CATEGORIA DE PEDIDO')}${C('N.PARTE')}${C('DESCRIPCION')}${C('CANTD. SOLIC.')}${C('UNIDAD MEDIDA')}${C('MARCA')}${C('TIPO DE ATENCION')}${C('OBSERVACIONES /CONDICION')}</tr>
+  <tr>${n(10)}${C('SOLICITUD DE REPUESTOS', 'az', 'colspan="9"')}</tr>
+  <tr class="hd">${n(11)}${C('N°')}${C('PLACA O CATEGORIA DE PEDIDO')}${C('N° PARTE')}${C('DESCRIPCION DE REPUESTO')}${C('CANTD. SOLIC.')}${C('UNIDAD MEDIDA')}${C('DETALLES / MARCA')}${C('TIPO DE ATENCION')}${C('OBSERVACIONES /CONDICION')}</tr>
   ${filasItems}
   <tr>${n(pie)}${C('', '', 'colspan="6"')}${C('', '', 'colspan="3"')}</tr>
   <tr>${n(pie + 1)}${C('SOLICITANTE', 'az', 'colspan="4"')}${C('', 'az', 'colspan="3"')}${C('', 'az', 'colspan="2"')}</tr>
-  <tr>${n(pie + 2)}${C('V°B° LOGISTICA - UNIDAD OPERATIVA', 'c b', 'colspan="4"')}${C('V°B° JEFE DE AREA', 'c b', 'colspan="3"')}${C('', '', 'colspan="2"')}</tr>
+  <tr>${n(pie + 2)}${C('V°B° LOGISTICA - UNIDAD OPERATIVA', 'c b', 'colspan="4"')}${C('V°B° JEFE DE AREA', 'c b', 'colspan="3"')}${C('V°B° RESIDENCIA', 'c b', 'colspan="2"')}</tr>
   <tr>${n(pie + 3)}${C('', '', 'colspan="4" rowspan="4"')}${C('', '', 'colspan="3" rowspan="4"')}${C('', '', 'colspan="2" rowspan="4"')}</tr>
   <tr>${n(pie + 4)}</tr><tr>${n(pie + 5)}</tr><tr>${n(pie + 6)}</tr>
-  <tr>${n(pie + 7)}${C('Firma y Sello', 'c b', 'colspan="4"')}${C('Firma y Sello', 'c b', 'colspan="3"')}${C('', '', 'colspan="2"')}</tr>
+  <tr>${n(pie + 7)}${C('Firma y Sello', 'c b', 'colspan="4"')}${C('Firma y Sello', 'c b', 'colspan="3"')}${C('Firma y Sello', 'c b', 'colspan="2"')}</tr>
   </table>${imprimir ? '<script>window.onload = () => window.print()</script>' : ''}</body></html>`
 }
 
@@ -78,6 +80,7 @@ async function descargarPdf(h, filas) {
   try {
     fr.contentDocument.open(); fr.contentDocument.write(htmlSolped(h, filas, false)); fr.contentDocument.close()
     await new Promise((r) => setTimeout(r, 300))
+    await Promise.all([...fr.contentDocument.images].map((i) => i.decode().catch(() => {})))
     const body = fr.contentDocument.body
     const w = body.scrollWidth, alto = body.scrollHeight
     const img = await toJpeg(body, { quality: 0.9, pixelRatio: 2, backgroundColor: '#fff', width: w, height: alto })
@@ -150,7 +153,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
   const excel = async () => {
     if (!valido()) return
     alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`, true)
-    try { await excelSolpeds([{ numero: h.numero, cabecera: h, filas: validas }], `solped_${h.numero}.xlsx`, LOGO) }
+    try { await excelSolpeds([{ numero: h.numero, cabecera: h, filas: validas }], `solped_${h.numero}.xlsx`, LOGO, MEJORA) }
     catch (e) { alert('No se pudo generar el Excel (la SOLPED sí quedó guardada): ' + (e?.message ?? e)) }
   }
 
@@ -232,7 +235,7 @@ export function HistorialSolped({ onClose, onEditar }) {
     <Modal open onClose={onClose} title="Historial de SOLPED" size="xl">
       <div className="flex flex-wrap items-center gap-3 mb-2">
         <p className="text-sm text-slate-600"><span className="tabular-nums">{data.length}</span> guardadas · {data.filter((x) => x.cabecera?.emitida === false).length} borradores</p>
-        <Button variant="outline" size="sm" className="ml-auto" disabled={!vista.length} onClick={() => excelSolpeds(vista, `solpeds_${new Date().toLocaleDateString('en-CA')}.xlsx`, LOGO).catch(alert)}>
+        <Button variant="outline" size="sm" className="ml-auto" disabled={!vista.length} onClick={() => excelSolpeds(vista, `solpeds_${new Date().toLocaleDateString('en-CA')}.xlsx`, LOGO, MEJORA).catch(alert)}>
           <FileSpreadsheet size={14} />Excel{t ? ' (filtradas)' : ' (todas)'}
         </Button>
         <div className="relative w-full sm:w-72">
@@ -259,7 +262,7 @@ export function HistorialSolped({ onClose, onEditar }) {
                 <span className="flex gap-1">
                   <Button variant="outline" size="sm" onClick={() => onEditar(x)}><PencilLine size={14} />Editar</Button>
                   <Button variant="outline" size="sm" onClick={() => abrirImpresion(x.cabecera, x.filas)}><Printer size={14} />Reimprimir</Button>
-                  <Button variant="outline" size="sm" onClick={() => excelSolpeds([x], `solped_${x.numero}.xlsx`, LOGO).catch(alert)}><FileSpreadsheet size={14} />Excel</Button>
+                  <Button variant="outline" size="sm" onClick={() => excelSolpeds([x], `solped_${x.numero}.xlsx`, LOGO, MEJORA).catch(alert)}><FileSpreadsheet size={14} />Excel</Button>
                   <button type="button" onClick={() => alBorrar(x)} disabled={borrar.isPending} title="Borrar SOLPED"
                     className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"><Trash2 size={15} aria-label="Borrar SOLPED" /></button>
                 </span>
