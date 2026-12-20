@@ -1,12 +1,12 @@
 import { useState, useRef, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus, Radio } from 'lucide-react'
+import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus, Radio, Droplet } from 'lucide-react'
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
 import { useBacklogs, useBacklogDetail } from '../hooks/useBacklogs'
 import { useGdsDe, useKitsPM, useBuscarRepuesto, useImagenesRepuestos, useSubirImagenCritico, useGuardarUbicaciones } from '../hooks/useRepuestos'
 import { useHerramientas, useCrearHerramienta, useResolverHerramienta } from '../hooks/useHerramientas'
-import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM } from '../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, intervaloPM, pmVis, pmTipo, horasDia, useUpdateHorometro, useGuardarObsPM, useRegistrarPM, OT_ENGRASE, ultimosEngrases, estadoEngrase } from '../hooks/useMantenimiento'
 import { useCreateOT, useOTsEquipo, useOrdenes } from '../hooks/useOrdenes'
 import { textoDe, coincide, enTurno, hoyISO } from '../lib/buscar'
 import { useNeuCocada, useNeuHistorial, useRegistrarCocada, cocadaStatus, minCocada } from '../hooks/useNeumaticos'
@@ -36,6 +36,7 @@ const MODOS = {
   co:        { label: 'Monóxido CO',      icon: Wind,          color: 'bg-teal-600' },
   rt:        { label: 'Revisión técnica', icon: ShieldCheck,   color: 'bg-violet-600' },
   frenos:    { label: 'Frenos',           icon: Disc,          color: 'bg-orange-600' },
+  engrase:   { label: 'Engrase',          icon: Droplet,       color: 'bg-yellow-600' },
   repuestos: { label: 'Backlogs',  icon: PackageSearch, color: 'bg-rose-600', sinEquipo: true },
   neumaticos: { label: 'Neumáticos', icon: CircleDot, color: 'bg-zinc-700' },
   herramientas: { label: 'Herramientas en mal estado', icon: Wrench, color: 'bg-orange-600', sinEquipo: true },
@@ -279,6 +280,34 @@ function RepuestosPM({ e, tipo }) {
     </div>
     {kitBox}
     </>
+  )
+}
+
+const txtEngr = (s) => s.dias == null ? 'no operativo' : s.dias < 0 ? `atrasado ${-s.dias} d` : s.dias === 0 ? 'toca hoy' : `en ${s.dias} d`
+
+// Engrase de un toque: OT preventiva cerrada de 30 min que no baja la DM ni corre el ciclo de PM
+function FormEngrase({ e, s, nombre, onOk }) {
+  const crear = useCreateOT()
+  const hecho = async () => {
+    const fin = new Date(), ini = new Date(fin.getTime() - 30 * 60000) // recién terminado: cierra ahora (no pasa al día siguiente)
+    await crear.mutateAsync({
+      equipo_id: e.id, tipo: 'preventivo', titulo: OT_ENGRASE, sistema: 'LUBRICACION / FLUIDOS',
+      trabajos_realizados: OT_ENGRASE, creado_por: nombre || null, estado: 'cerrada',
+      fecha_apertura: ini.toISOString(), fecha_inicio: ini.toISOString(), fecha_cierre: fin.toISOString(),
+      horas_trabajo: 0.5, aplica_dm: false,
+    })
+    onOk('Engrase registrado')
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 text-slate-700">
+        {s.real ? <>Último engrase: <b>{fmtF(s.ultimo)}</b> (hace {s.hace} d) · <b>{txtEngr(s)}</b></> : <>Sin engrase registrado · <span className="text-slate-500">(Proyectado) {txtEngr(s)}</span></>}
+        {s.real && s.hace === 0 && <p className="mt-2 text-sm text-amber-700">Ya hay un engrase registrado hoy para este equipo.</p>}
+      </div>
+      <form onSubmit={(ev) => { ev.preventDefault(); hecho() }}>
+        <BotonGuardar busy={crear.isPending} error={crear.error}>Engrase hecho ahora</BotonGuardar>
+      </form>
+    </div>
   )
 }
 
@@ -1328,7 +1357,9 @@ export default function Campo({ perfil }) {
   const [ok, setOk] = useState('')
   const [nombre, setNombre] = useState(leerNombre)
 
-  const { equipos, pmCounts, pmBase, pmFechas, isLoading, error } = usePlanPM()
+  const { equipos, pmCounts, pmBase, pmFechas, pmHechos, isLoading, error } = usePlanPM()
+  const ultEngr = useMemo(() => ultimosEngrases(pmHechos, equipos), [pmHechos, equipos])
+  const engrDe = (e) => estadoEngrase(e, equipos, ultEngr[e.id])
   const reg = { co: useMonoxido(), rt: useRevisionesTecnicas(), frenos: useFrenosData() }
   const { data: neu = [] } = useNeuCocada()
   const INTERVALOS = { co: MONOXIDO_INTERVALO, rt: RT_INTERVALO, frenos: FRENOS_INTERVALO }
@@ -1351,6 +1382,10 @@ export default function Campo({ perfil }) {
       const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e), e.linea)
       const t = `PM#${pmVis(nextNum, pmBase[e.id])} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
       return { t, c: horasRest < 30 ? 'rojo' : horasRest <= 150 ? 'ambar' : 'verde' }
+    }
+    if (modo === 'engrase') {
+      const s = engrDe(e)
+      return s.real ? { t: `Último hace ${s.hace} d · ${txtEngr(s)}`, c: s.dias < 0 ? 'rojo' : s.dias === 0 ? 'ambar' : 'verde' } : { t: `(Proyectado) ${txtEngr(s)}`, c: 'gris' }
     }
     if (modo === 'neumaticos') {
       const r = neu.find(x => x.equipo_id === e.id)
@@ -1499,6 +1534,7 @@ export default function Campo({ perfil }) {
           : modo === 'horometro' ? <FormHorometro e={equipo} onOk={onOk} />
           : modo === 'pm' ? <VistaPM e={equipo} pmDone={pmDone(equipo)} base={pmBase[equipo.id]} fechas={pmFechas[equipo.id]} soloVer={ops || perfil === 'almacen'} />
           : modo === 'ot' ? <FormOT e={equipo} nombre={nombre} onOk={onOk} />
+          : modo === 'engrase' ? <FormEngrase key={equipo.id} e={equipo} s={engrDe(equipo)} nombre={nombre} onOk={onOk} />
           : MODOS[modo].area ? <FormObs modo={modo} e={equipo} nombre={nombre} onOk={onOk} />
           : <><VistaRegistro modo={modo} e={equipo} u={reg[modo].ultimos[equipo.id]} />{!ops && <FormRegistro modo={modo} e={equipo} nombre={nombre} onOk={onOk} />}</>
         )}

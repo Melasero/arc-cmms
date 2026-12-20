@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { fetchAll } from './useKpis'
 import { OT_VIVO } from './useEquipos'
 
-const invalidar = (qc) => { qc.invalidateQueries({ queryKey: ['ordenes'] }); qc.invalidateQueries({ queryKey: ['kpis'] }) }
+const invalidar = (qc) => { qc.invalidateQueries({ queryKey: ['ordenes'] }); qc.invalidateQueries({ queryKey: ['kpis'] }); qc.invalidateQueries({ queryKey: ['preventivos_cerrados'] }) }
 
 export function useOrdenes() {
   return useQuery({

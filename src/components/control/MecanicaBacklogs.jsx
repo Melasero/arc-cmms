@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { PackageCheck, PackageX, Clock, Wrench, ClipboardList, FileSpreadsheet } from 'lucide-react'
 import { Card, CardHeader, KpiCard, StatusDot } from '../ui/Card'
 import { useRepuestosBacklogs, useSeguimiento } from '../../hooks/useBacklogs'
-import { usePlanPM, calcNextPM, proxEngrase } from '../../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, ultimosEngrases, estadoEngrase } from '../../hooks/useMantenimiento'
 import { useOrdenes } from '../../hooks/useOrdenes'
 import { useGdsDe, useKitsPM } from '../../hooks/useRepuestos'
 import { usePedidos } from './PedidosAlmacen'
@@ -41,6 +41,9 @@ function Lista({ titulo, tone, items, vacio, render }) {
   )
 }
 
+const fmtD = (f) => f ? f.slice(8, 10) + '/' + f.slice(5, 7) : '—'
+const txtEngrase = (x) => (x.dias == null ? '—' : x.dias < 0 ? `Atrasado ${-x.dias} d` : x.dias === 0 ? 'Toca hoy' : `Al día · en ${x.dias} d`) + (x.real ? '' : ' (Proyectado)')
+
 const todos = () => true
 // pasa(codigo): filtro global de estado + equipo; pasaEq: solo equipo (PM ya excluye fuera de servicio)
 export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResumen, onHoja, sufijo = '' }) {
@@ -75,9 +78,13 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
       const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
       return c.horasRest <= 150 ? [{ e, ...c, reps: cartillaDe(e, c.tipo)?.repuestos || [] }] : []
     }).sort((a, b) => a.horasRest - b.horasRest)
-    const engrase = equipos.filter(e => e.estado === 'operativo' && pasaEq(e.codigo)).filter(e => proxEngrase(e, equipos, hoy) === hoy)
+    // Engrase: real si hay OT "ENGRASE GENERAL" (o PM en amarilla), si no la proyección. Atrasados primero.
+    const ult = ultimosEngrases(pm.pmHechos, equipos)
+    const engrase = equipos.filter(e => e.estado === 'operativo' && pasaEq(e.codigo))
+      .map(e => ({ e, ...estadoEngrase(e, equipos, ult[e.id], hoy) }))
+      .sort((a, b) => (a.dias ?? 99) - (b.dias ?? 99) || a.e.codigo.localeCompare(b.e.codigo))
     return { filas, engrase }
-  }, [pm.equipos, pm.pmCounts, pasaEq])
+  }, [pm.equipos, pm.pmCounts, pm.pmHechos, pasaEq])
 
   // Kit del PM: mismo cruce que /campo (cartilla vs stock, cada equipo por separado). Solo lectura.
   const gds = useGdsDe(pmLista.filas.flatMap(x => x.reps.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)])))
@@ -116,7 +123,8 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
   // números para la barra de guardia de arriba
   const ejecutar = bl?.ejecutar.length, falta7 = bl?.faltaPedir.filter(x => x.dias > 7).length
   const pmVenc = pmLista.filas.filter(x => x.horasRest <= 0).length, pm50 = pmLista.filas.filter(x => x.horasRest > 0 && x.horasRest <= 50).length
-  useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50, kitsInc } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50, kitsInc])
+  const engrAtr = pmLista.engrase.filter(x => x.real && x.dias < 0).length // solo registros reales
+  useEffect(() => { onResumen?.('mec', bl ? { ejecutar, falta7, pmVenc, pm50, kitsInc, engrAtr } : null) }, [onResumen, bl, ejecutar, falta7, pmVenc, pm50, kitsInc, engrAtr])
 
   // Hojas del Excel: lo mismo que se ve en pantalla con el filtro activo
   const hojaBl = useMemo(() => bl && otsInfo && [
@@ -137,8 +145,10 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
       ['Equipo', 'Tipo', 'Horas restantes', 'Estado', 'Kit'],
       ...pmLista.filas.map(({ e, horasRest, tipo }) => [e.codigo, tipo, Math.round(horasRest), estado(horasRest), kitTxt(kitDe?.get(e.id))]),
       ...(faltan.length ? [[], ['Repuestos que faltan'], ['Equipo', 'Código', 'Descripción', 'Necesita', 'Stock', 'SOLPED'], ...faltan] : []),
+      [], ['Engrase'], ['Equipo', 'Último engrase', 'Hace (días)', 'Próximo', 'Estado'],
+      ...pmLista.engrase.map(x => [x.e.codigo, x.real ? x.ultimo : '', x.real ? x.hace : '', x.prox ?? '', txtEngrase(x)]),
     ]
-  }, [pmLista.filas, kitDe, pend])
+  }, [pmLista.filas, pmLista.engrase, kitDe, pend])
   useEffect(() => { if (hojaBl) onHoja?.('backlogs', hojaBl) }, [onHoja, hojaBl])
   useEffect(() => { onHoja?.('pm', hojaPm) }, [onHoja, hojaPm])
   const excel = () => bajarExcel([{ sheet: 'Backlogs y OTs', filas: hojaBl }, { sheet: 'PM próximos', filas: hojaPm }], `Mecanica_backlogs_${sello()}${sufijo}.xlsx`)
@@ -227,9 +237,12 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
                     </div>
                   )
                 }} />
-              <Lista titulo="Engrase hoy" tone="sky" items={pmLista.engrase} vacio="Nada que engrasar hoy"
-                render={e => (
-                  <Fila key={e.id} to="/mantenimiento"><b className="text-slate-800">{e.codigo}</b> <span className="text-slate-500">{e.nombre}</span></Fila>
+              <Lista titulo="Engrase" tone="sky" items={pmLista.engrase} vacio="Ningún equipo operativo"
+                render={x => (
+                  <Fila key={x.e.id} to="/mantenimiento" right={<span className={`text-xs font-semibold ${!x.real ? 'text-slate-400' : x.dias < 0 ? 'text-red-600' : x.dias === 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{txtEngrase(x)}</span>}>
+                    <b className="text-slate-800">{x.e.codigo}</b> <span className="text-slate-500">{x.e.nombre}</span>
+                    <span className="block text-xs text-slate-500">{x.real ? `Último ${fmtD(x.ultimo)} · hace ${x.hace} d` : 'Sin registro real'}</span>
+                  </Fila>
                 )} />
             </div>
           )}

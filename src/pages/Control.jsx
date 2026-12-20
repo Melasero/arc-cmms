@@ -80,6 +80,7 @@ export default function Control() {
       ['PM vencidos', mec?.pmVenc],
       ['PM ≤ 50 h', mec?.pm50],
       ['Kits incompletos', mec?.kitsInc],
+      ['Engrases atrasados (reales)', mec?.engrAtr],
       ['Neumáticos en retiro', neu?.retiro],
       ['Mediciones > 30 d (equipos)', neu?.nVenc],
       ['Equipos sin medición', neu?.nSin],
@@ -109,7 +110,7 @@ export default function Control() {
           </div>
           <Contador titulo="Pedir ya" destino="sec-pedir" partes={[[sinSolped, 'sin SOLPED', 'text-red-600']]} />
           <Contador titulo="Backlogs" destino="sec-backlogs" partes={[[mec?.ejecutar, 'listos para ejecutar', 'text-emerald-600'], [mec?.falta7, 'falta pedir > 7 d', 'text-red-600']]} />
-          <Contador titulo="PM" destino="sec-pm" partes={[[mec?.pmVenc, 'vencidos', 'text-red-600'], [mec?.pm50, '≤ 50 h', 'text-amber-600'], [mec?.kitsInc, 'kits incompletos', 'text-red-600']]} />
+          <Contador titulo="PM" destino="sec-pm" partes={[[mec?.pmVenc, 'vencidos', 'text-red-600'], [mec?.pm50, '≤ 50 h', 'text-amber-600'], [mec?.kitsInc, 'kits incompletos', 'text-red-600'], [mec?.engrAtr, 'engrases atrasados', 'text-red-600']]} />
           <Contador titulo="Neumáticos" destino="sec-neu" partes={[[neu?.retiro, 'en retiro', 'text-red-600'], ...(neu?.urgente ? neu.urgente.split(',').map((t) => [1, `PEDIR URGENTE ${t === 'delantero' ? 'delanteros' : 'posteriores'}`, 'text-red-600']) : []), [neu?.nVenc, 'medición > 30 d', 'text-amber-600'], ...(neu?.nSin ? [[neu.nSin, 'sin medición', 'text-amber-600']] : [])]} />
         </div>
         <div className="flex flex-wrap items-center gap-2">

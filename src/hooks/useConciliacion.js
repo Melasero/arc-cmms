@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { fetchDatos, horasUnion } from './useKpis'
 import { r1 } from '../lib/disponibilidad'
+import { esEngraseOT } from './useMantenimiento'
 
 const H = 3600000
 const ABIERTAS = new Set(['abierta', 'en_proceso', 'pendiente'])
@@ -22,7 +23,7 @@ export function estadoCmms({ equipos, ordenes }, fecha) {
     const iv = [], ots = []
     for (const o of ordenes) {
       const ini = o.fecha_inicio ?? o.fecha_apertura
-      if (o.equipo_id !== e.id || o.estado === 'cancelada' || !ini) continue
+      if (o.equipo_id !== e.id || o.estado === 'cancelada' || !ini || esEngraseOT(o)) continue // el engrase no es parada ni PM
       const s = +new Date(ini)
       const f = o.fecha_cierre ? +new Date(o.fecha_cierre) : ABIERTAS.has(o.estado) ? now : s + (o.horas_trabajo ?? 0) * H
       if (s < b && f > a) { if (o.aplica_dm !== false) iv.push([s, f]); ots.push({ numero: o.numero, tipo: o.tipo }) }

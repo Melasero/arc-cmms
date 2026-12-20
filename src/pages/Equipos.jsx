@@ -6,7 +6,7 @@ import { Button } from '../components/ui/Button'
 import { useEquipos, useDeleteEquipo } from '../hooks/useEquipos'
 import { EquipoForm } from '../components/equipos/EquipoForm'
 import { ESTADO_EQUIPO } from '../lib/constants'
-import { proxEngrase, calcNextPM, horasDia, usePlanPM } from '../hooks/useMantenimiento'
+import { ultimosEngrases, estadoEngrase, calcNextPM, horasDia, usePlanPM } from '../hooks/useMantenimiento'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData, RT_INTERVALO, MONOXIDO_INTERVALO, FRENOS_INTERVALO } from '../hooks/useMonoxidoRT'
 
 // Vencimiento = último registro de su pestaña + intervalo (YYYY-MM-DD local)
@@ -106,8 +106,9 @@ function EquipoRow({ equipo, done, onEdit, onDelete }) {
           <CompliancePill label="CO" dias={diasCO2} />
           <CompliancePill label="Frenos" dias={diasFreno} />
           {diasEngr != null && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[12px] font-medium border bg-sky-50 text-sky-700 border-sky-200" title="Engrase proyectado (informativo)">
-              Engrase {diasEngr === 0 ? 'hoy' : `en ${diasEngr}d`}
+            <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[12px] font-medium border ${diasEngr < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}
+              title={equipo.engr_ultimo ? `Engrase real · último ${equipo.engr_ultimo.split('-').reverse().join('/')}` : 'Engrase proyectado (sin registro real)'}>
+              {diasEngr < 0 ? `Engrase atrasado ${-diasEngr}d` : `Engrase ${diasEngr === 0 ? 'hoy' : `en ${diasEngr}d`}`}{!equipo.engr_ultimo && ' · proy.'}
             </span>
           )}
         </div>
@@ -148,13 +149,16 @@ export function Equipos() {
   const [selected, setSelected] = useState(null)
 
   const { data: base = [], isLoading, error } = useEquipos()
-  const { pmCounts } = usePlanPM()
+  const { pmCounts, pmHechos } = usePlanPM()
+  const ultEngr = ultimosEngrases(pmHechos ?? [], base)
   const rt = useRevisionesTecnicas().ultimos, co = useMonoxido().ultimos, fr = useFrenosData().ultimos
   const equipos = base.map(e => ({ ...e,
     venc_revision_tecnica: vence(rt[e.id], RT_INTERVALO),
     venc_monoxido: vence(co[e.id], MONOXIDO_INTERVALO),
     venc_frenos: e.linea === 'amarilla' ? null : vence(fr[e.id], FRENOS_INTERVALO), // línea amarilla no tiene programa de frenos
-    prox_engrase: proxEngrase(e, base), // proyectado, informativo
+    // misma función que /control: real si hay registro, si no proyectado. Solo operativos.
+    prox_engrase: e.estado === 'operativo' ? estadoEngrase(e, base, ultEngr[e.id]).prox : null,
+    engr_ultimo: ultEngr[e.id] ?? null,
   }))
   const del = useDeleteEquipo()
 

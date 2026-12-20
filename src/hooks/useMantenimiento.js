@@ -39,6 +39,33 @@ export function proxEngrase(equipo, equipos, desde = new Date().toLocaleDateStri
   }
   return null
 }
+// Engrase real: OT "ENGRASE GENERAL" (botón de /campo). En línea amarilla el PM también cuenta: su cartilla trae engrase.
+export const OT_ENGRASE = 'ENGRASE GENERAL'
+export const esEngraseOT = (o) => (o?.titulo ?? '').startsWith(OT_ENGRASE)
+const diaLocal = (ts) => new Date(ts).toLocaleDateString('sv')
+const difDias = (a, b) => Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 864e5)
+// hechos: OTs preventivas cerradas (usePlanPM().pmHechos) → { [equipo_id]: 'YYYY-MM-DD' del último engrase real }
+export function ultimosEngrases(hechos, equipos) {
+  const linea = new Map(equipos.map(e => [e.id, e.linea]))
+  const ult = {}
+  for (const o of hechos) {
+    if (!o.fecha_cierre || !(esEngraseOT(o) || (linea.get(o.equipo_id) === 'amarilla' && /^PM#\d+/.test(o.titulo ?? '')))) continue
+    const f = diaLocal(o.fecha_cierre)
+    if (!(ult[o.equipo_id] >= f)) ult[o.equipo_id] = f
+  }
+  return ult
+}
+// Con registro real: próximo = último + 7 d (blanca) / 3 d (amarilla). Sin registro: el calendario proyectado de siempre.
+// dias = días hasta el próximo (0 hoy, negativo = atrasado)
+export function estadoEngrase(equipo, equipos, ultimo, hoy = new Date().toLocaleDateString('sv')) {
+  if (!ultimo) {
+    const prox = proxEngrase(equipo, equipos, hoy)
+    return { real: false, prox, dias: prox ? difDias(prox, hoy) : null }
+  }
+  const t = new Date(ultimo + 'T12:00:00'); t.setDate(t.getDate() + (ENGRASE_DIAS[equipo.linea] ?? 7))
+  const prox = t.toLocaleDateString('sv')
+  return { real: true, ultimo, hace: difDias(hoy, ultimo), prox, dias: difDias(prox, hoy) }
+}
 const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 3600000).toISOString()
 
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
@@ -109,6 +136,7 @@ export function usePlanPM() {
       if (error) throw error
       const counts = {}, base = {}, fechas = {}
       for (const ot of data ?? []) {
+        if (esEngraseOT(ot)) continue // el engrase no es un PM: no corre el ciclo
         counts[ot.equipo_id] = (counts[ot.equipo_id] ?? 0) + 1
         const n = Number(ot.titulo?.match(/PM#(\d+)/)?.[1])
         if (n && ot.horometro_cierre != null) base[ot.equipo_id] = Math.min(base[ot.equipo_id] ?? n, n)
