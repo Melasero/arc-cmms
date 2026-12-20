@@ -147,6 +147,12 @@ export function Solped({ onClose, items, inicial, prellenado }) {
     catch (e) { alert('No se pudo generar el PDF (la SOLPED sí quedó guardada): ' + (e?.message ?? e)) }
     finally { setHaciendoPdf(false) }
   }
+  const excel = async () => {
+    if (!valido()) return
+    alHistorico(`SOLPED N° ${h.numero} guardada en el histórico.`, true)
+    try { await excelSolpeds([{ numero: h.numero, cabecera: h, filas: validas }], `solped_${h.numero}.xlsx`, LOGO) }
+    catch (e) { alert('No se pudo generar el Excel (la SOLPED sí quedó guardada): ' + (e?.message ?? e)) }
+  }
 
   return (
     <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
@@ -201,6 +207,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
         <span className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" onClick={guardarSolo} disabled={guardar.isPending}><Save size={16} />{h.emitida ? 'Guardar' : 'Guardar borrador'}</Button>
           <Button variant="outline" onClick={pdf} disabled={haciendoPdf}><FileDown size={16} />{haciendoPdf ? 'Generando PDF…' : 'Guardar PDF'}</Button>
+          <Button variant="outline" onClick={excel}><FileSpreadsheet size={16} />Excel</Button>
           <Button onClick={imprimir}><Printer size={16} />Imprimir</Button>
         </span>
       </div>
