@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Gauge, Wrench, ClipboardList, Wind, ShieldCheck, Disc, ChevronLeft, ChevronRight, Search, CheckCircle2, Cog, Flame, Camera, X, PackageSearch, History, CircleDot, Repeat, ImagePlus, Pencil, Trash2, Plus, AlertTriangle, CheckCheck, LayoutGrid, Truck, MessageSquarePlus, Radio, Droplet } from 'lucide-react'
 import { useRelevos, useCrearRelevo, useMarcarRelevo, turnoRelevo } from '../hooks/useRelevos'
 import { useCrearObservacion, useActualizarObservacion, useEliminarObservacion, useLevantarObservacion, useObservaciones, uploadFotoObs } from '../hooks/useObservaciones'
@@ -1483,6 +1483,11 @@ export default function Campo({ perfil }) {
                 </button>
               ))}
             </div>
+            {!ops && (
+              <Link to="/almacen-movil" className="mx-auto mt-2 inline-flex min-h-11 items-center gap-1.5 px-3 text-sm text-slate-400 active:text-slate-600">
+                <PackageSearch size={16} aria-hidden />Ir a almacén<ChevronRight size={16} aria-hidden />
+              </Link>
+            )}
           </div>
         )}
 
