@@ -439,7 +439,7 @@ const ponerStock = async (r, stock) => {
 export function useGuardarSalida() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ vale, fecha, unidad, requerimiento, filas }) => {
+    mutationFn: async ({ vale, fecha, unidad, requerimiento, filas, anexar }) => {
       const normas = [...new Set(filas.map(f => normCodigo(f.codigo)).filter(Boolean))]
       const alm = await filasAlmacen(normas)
       const stock = new Map([...alm].map(([k, r]) => [k, r.stock_gds ?? 0]))
@@ -451,8 +451,19 @@ export function useGuardarSalida() {
         if (antes != null) stock.set(pn, despues)
         return { codigo_norm: pn || null, codigo: f.codigo || null, descripcion: f.descripcion, solicitado: n(f.solicitado), despachado: n(f.despachado), devuelto: n(f.devuelto), um: f.um, equipo: f.equipo || null, mecanico: f.mecanico || null, antes, despues }
       })
-      const { data, error } = await supabase.from('salidas_almacen')
-        .insert({ vale: vale.trim().toUpperCase(), fecha: fecha || null, unidad: unidad || null, requerimiento: requerimiento || null, items }).select('id').single()
+      const v = vale.trim().toUpperCase()
+      let { data, error } = await supabase.from('salidas_almacen')
+        .insert({ vale: v, fecha: fecha || null, unidad: unidad || null, requerimiento: requerimiento || null, items }).select('id').single()
+      // anexar (Salida rápida): el vale ya existe → se le suman estas líneas
+      let previo = null
+      if (error?.code === '23505' && anexar) {
+        const { data: ex, error: e2 } = await supabase.from('salidas_almacen').select('id, items, anulado').eq('vale', v).single()
+        if (e2) throw e2
+        if (ex.anulado) throw new Error(`El vale ${v} está anulado`)
+        const { error: e3 } = await supabase.from('salidas_almacen').update({ items: [...(ex.items ?? []), ...items] }).eq('id', ex.id)
+        if (e3) throw e3
+        previo = ex; data = { id: ex.id }; error = null
+      }
       if (error?.code === '23505') throw new Error(`El vale ${vale} ya fue registrado`)
       if (error) throw error
       const hechos = []
@@ -460,13 +471,15 @@ export function useGuardarSalida() {
         for (const [pn, r] of alm) if (stock.get(pn) !== r.stock_gds) { await ponerStock(r, stock.get(pn)); hechos.push(r) }
       } catch (e) {
         for (const r of hechos) await ponerStock(r, r.stock_gds).catch(() => {})
-        await supabase.from('salidas_almacen').delete().eq('id', data.id)
+        if (previo) await supabase.from('salidas_almacen').update({ items: previo.items }).eq('id', previo.id)
+        else await supabase.from('salidas_almacen').delete().eq('id', data.id)
         throw e
       }
       // guardar el vale = el usuario confirmó qué código es cada texto leído de la foto
       const alias = filas.filter(f => f.texto && normCodigo(f.codigo)).map(f => ({ texto: textoAlias(f.texto), codigo_norm: normCodigo(f.codigo) }))
       const unicos = [...new Map(alias.filter(a => a.texto).map(a => [a.texto, a])).values()]
       if (unicos.length) await supabase.from('alias_repuestos').upsert(unicos)
+      return { anexado: !!previo }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })

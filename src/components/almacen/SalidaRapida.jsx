@@ -69,15 +69,15 @@ export function SalidaRapida({ items = [] }) {
     const vale = valeFisico.trim() || numeroExp()
     if (mecanico.trim()) ponerLS('arc.mecanico', mecanico.trim())
     const filas = todo.map((l) => ({ codigo: l.item.codigo, descripcion: l.item.descripcion, solicitado: l.cant, despachado: l.cant, devuelto: 0, um: l.um, equipo, mecanico: mecanico.trim(), texto: '' }))
-    guardar.mutate({ vale, fecha: new Date().toLocaleDateString('sv-SE'), unidad: 'ANDAYCHAGUA', requerimiento: null, filas }, {
-      onSuccess: () => { setHecho({ vale, equipo, lineas: todo }); reiniciar() },
+    guardar.mutate({ vale, fecha: new Date().toLocaleDateString('sv-SE'), unidad: 'ANDAYCHAGUA', requerimiento: null, filas, anexar: true }, {
+      onSuccess: (r) => { setHecho({ vale, equipo, lineas: todo, anexado: r?.anexado }); reiniciar() },
       onError: (e) => alert('No se guardó: ' + e.message),
     })
   }
 
   const Aviso = hecho && (
     <div className="mb-4 rounded-2xl bg-emerald-50 p-3 text-emerald-900">
-      <p className="flex items-center gap-2 font-bold"><CheckCircle2 size={20} />Listo · vale {hecho.vale}</p>
+      <p className="flex items-center gap-2 font-bold"><CheckCircle2 size={20} />{hecho.anexado ? 'Agregado al' : 'Listo ·'} vale {hecho.vale}</p>
       {hecho.lineas.map((l) => <p key={l.item.key} className="text-sm">{nf(l.cant)} {l.um} {l.item.descripcion} → {hecho.equipo} · stock {nf(l.item.stock)} → {nf(Math.max(0, (l.item.stock ?? 0) - l.cant))}</p>)}
     </div>
   )
