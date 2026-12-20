@@ -62,21 +62,21 @@ export function excelAlmacen(items, ingresos, salidas) {
   ], `almacen_${hoy()}.xlsx`)
 }
 
-// Hoja de una SOLPED con el mismo formato que el PDF de logística (8 columnas A–H, todo con borde)
+// Hoja de una SOLPED con el mismo formato que el PDF de logística (9 columnas A–I, todo con borde)
 const AZ = '#9bc2e6', GR = '#d9d9d9'
 export function hojaSolped(x) {
   const h = x.cabecera ?? {}, fecha = h.fecha || x.fecha || ''
   const ff = fecha ? fecha.split('-').reverse().join('/') : ''
   const items = [...x.filas, {}] // queda una fila numerada en blanco, como el formato
   const pie = 11 + items.length // índice (base 0) de la fila después de los ítems
-  const g = Array.from({ length: pie + 8 }, () => Array.from({ length: 8 }, () => ({ value: null, borderStyle: 'thin' })))
+  const g = Array.from({ length: pie + 8 }, () => Array.from({ length: 9 }, () => ({ value: null, borderStyle: 'thin' })))
   const put = (r, c, value, st = {}, cs = 1, rs = 1) => {
     for (let i = r; i < r + rs; i++) for (let j = c; j < c + cs; j++) g[i][j] = null // celdas tapadas por la combinación
     g[r][c] = { value, borderStyle: 'thin', align: 'center', alignVertical: 'center', ...st, ...(cs > 1 && { columnSpan: cs }), ...(rs > 1 && { rowSpan: rs }) }
   }
   const gris = { backgroundColor: GR, fontWeight: 'bold' }, azul = { backgroundColor: AZ, fontWeight: 'bold' }, b = { fontWeight: 'bold' }
   put(0, 0, null, {}, 3, 5) // logo
-  put(0, 3, null, {}, 5)
+  put(0, 3, null, {}, 5); put(0, 8, null, {}, 1, 9)
   put(1, 3, 'REGISTRO LOGISTICA - ARC - 2025', { backgroundColor: GR }, 5)
   put(2, 3, `SOLICITUD DE PEDIDO ${x.numero ?? ''} REG-LOGC-${fecha.slice(0, 4)}`, { fontSize: 18, fontWeight: 'bold' }, 4, 3)
   put(2, 7, 'Versión: 003'); put(3, 7, 'Pág. 1 de 1'); put(4, 7, 'REV-DIC25-OP', b)
@@ -84,22 +84,23 @@ export function hojaSolped(x) {
   put(5, 5, 'FECHA', gris, 1, 2); put(5, 6, 'UNIDAD OPERATIVA', { ...gris, wrap: true }, 1, 2); put(5, 7, 'REGISTRO', gris, 1, 2)
   put(7, 0, 'AREA', gris, 2, 2); put(7, 2, h.area ?? '', b, 3, 2)
   put(7, 5, ff, { ...b, fontSize: 12 }, 1, 2); put(7, 6, h.unidad ?? '', { ...b, fontSize: 14 }, 1, 2); put(7, 7, h.registro ?? '', b, 1, 2)
-  put(9, 0, ff, azul, 8)
-  ;['N°', 'CATEGORIA DE PEDIDO', 'N.PARTE', 'DESCRIPCION', 'CANTD. SOLIC.', 'UNIDAD MEDIDA', 'MARCA', 'TIPO DE ATENCION'].forEach((t, c) => put(10, c, t, { ...b, wrap: true, ...(c === 0 && { height: 33 }) }))
+  put(9, 0, ff, azul, 9)
+  ;['N°', 'CATEGORIA DE PEDIDO', 'N.PARTE', 'DESCRIPCION', 'CANTD. SOLIC.', 'UNIDAD MEDIDA', 'MARCA', 'TIPO DE ATENCION', 'OBSERVACIONES /CONDICION'].forEach((t, c) => put(10, c, t, { ...b, wrap: true, ...(c === 0 && { height: 33 }) }))
   items.forEach((f, i) => {
     const r = 11 + i
     put(r, 0, i + 1); put(r, 1, f.categoria ?? ''); put(r, 2, f.parte ?? ''); put(r, 3, f.descripcion ?? '', { align: 'left', wrap: true })
     put(r, 4, num(f.cantidad) ?? ''); put(r, 5, f.descripcion ? f.um ?? '' : '', {}); put(r, 6, f.marca ?? '')
     put(r, 7, f.descripcion ? f.atencion ?? '' : '', f.atencion === 'URGENTE' && f.descripcion ? { backgroundColor: '#ff0000', textColor: '#ffffff', fontWeight: 'bold' } : b)
+    put(r, 8, f.obs ?? '', { align: 'left', wrap: true })
   })
-  put(pie, 0, null, {}, 6); put(pie, 6, null, {}, 2)
-  put(pie + 1, 0, 'SOLICITANTE', azul, 4); put(pie + 1, 4, null, azul, 3); put(pie + 1, 7, null, azul)
+  put(pie, 0, null, {}, 6); put(pie, 6, null, {}, 3)
+  put(pie + 1, 0, 'SOLICITANTE', azul, 4); put(pie + 1, 4, null, azul, 3); put(pie + 1, 7, null, azul, 2)
   put(pie + 2, 0, 'V°B° LOGISTICA - UNIDAD OPERATIVA', b, 4); put(pie + 2, 4, 'V°B° JEFE DE AREA', b, 3)
-  put(pie + 3, 0, null, {}, 4, 4); put(pie + 3, 4, null, {}, 3, 4); put(pie + 3, 7, null, {}, 1, 4)
-  put(pie + 7, 0, 'Firma y Sello', b, 4); put(pie + 7, 4, 'Firma y Sello', b, 3)
+  put(pie + 3, 0, null, {}, 4, 4); put(pie + 3, 4, null, {}, 3, 4); put(pie + 3, 7, null, {}, 2, 4)
+  put(pie + 7, 0, 'Firma y Sello', b, 4); put(pie + 7, 4, 'Firma y Sello', b, 3); put(pie + 7, 7, null, {}, 2)
   return {
     sheet: `SOLPED ${x.numero ?? ''}`.slice(0, 31), data: g, orientation: 'landscape', showGridLines: false,
-    columns: [{ width: 5 }, { width: 22 }, { width: 16 }, { width: 50 }, { width: 10 }, { width: 12 }, { width: 22 }, { width: 16 }],
+    columns: [{ width: 5 }, { width: 22 }, { width: 16 }, { width: 50 }, { width: 10 }, { width: 12 }, { width: 22 }, { width: 16 }, { width: 50 }],
   }
 }
 
@@ -126,13 +127,13 @@ export async function excelSolpeds(lista, archivo, logo) {
     stickyRowsCount: 1,
     dateFormat: 'dd/mm/yyyy',
     data: [
-      ['N° SOLPED', 'Fecha', 'Solicitante', 'Área', 'Unidad', 'Estado', 'Ítem', 'Categoría (equipo)', 'N° Parte', 'Descripción', 'Cantidad', 'U.M.', 'Marca', 'Atención'].map(B),
+      ['N° SOLPED', 'Fecha', 'Solicitante', 'Área', 'Unidad', 'Estado', 'Ítem', 'Categoría (equipo)', 'N° Parte', 'Descripción', 'Cantidad', 'U.M.', 'Marca', 'Atención', 'Observaciones'].map(B),
       ...lista.flatMap((x) => x.filas.map((f, i) => [
         String(x.numero ?? ''), dia(x.fecha), x.cabecera?.solicitante ?? '', x.cabecera?.area ?? '', x.cabecera?.unidad ?? '',
-        x.cabecera?.emitida === false ? 'BORRADOR' : 'EMITIDA', i + 1, f.categoria ?? '', f.parte ?? '', f.descripcion ?? '', num(f.cantidad), f.um ?? '', f.marca ?? '', f.atencion ?? '',
+        x.cabecera?.emitida === false ? 'BORRADOR' : 'EMITIDA', i + 1, f.categoria ?? '', f.parte ?? '', f.descripcion ?? '', num(f.cantidad), f.um ?? '', f.marca ?? '', f.atencion ?? '', f.obs ?? '',
       ])),
     ],
-    columns: [{ width: 10 }, { width: 11 }, { width: 20 }, { width: 14 }, { width: 16 }, { width: 10 }, { width: 5 }, { width: 14 }, { width: 18 }, { width: 45 }, { width: 9 }, { width: 7 }, { width: 12 }, { width: 10 }],
+    columns: [{ width: 10 }, { width: 11 }, { width: 20 }, { width: 14 }, { width: 16 }, { width: 10 }, { width: 5 }, { width: 14 }, { width: 18 }, { width: 45 }, { width: 9 }, { width: 7 }, { width: 12 }, { width: 10 }, { width: 40 }],
   })
   const { default: writeExcelFile } = await import('write-excel-file/browser')
   await writeExcelFile(hojas, { fontFamily: 'Calibri', fontSize: 10 }).toFile(archivo)
