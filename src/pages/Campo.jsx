@@ -1212,11 +1212,11 @@ function TarjetaRepuesto({ r, url, onVer, editar }) {
           <button type="button" onClick={() => setEditUb(false)} aria-label="Cancelar" className="min-h-12 rounded-xl px-2 text-slate-500"><X size={22} /></button>
         </div>
       ) : (
-        <button type="button" onClick={() => { setUb(r.ubicacion || ''); setEditUb(true) }}
+        <button type="button" disabled={!editar} onClick={() => { setUb(r.ubicacion || ''); setEditUb(true) }}
           className={`relative block w-full px-4 py-3 text-center ${r.ubicacion ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-500'}`}>
-          <Pencil size={18} className="absolute right-4 top-3 opacity-70" />
+          {editar && <Pencil size={18} className="absolute right-4 top-3 opacity-70" />}
           <span className="block text-[11px] font-semibold uppercase tracking-widest opacity-80">Ubicación</span>
-          <span className={`block ${r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}`}>{r.ubicacion || 'Sin ubicación · tocar para escribir'}</span>
+          <span className={`block ${r.ubicacion ? 'text-3xl font-extrabold tracking-wide' : 'text-base font-semibold'}`}>{r.ubicacion || (editar ? 'Sin ubicación · tocar para escribir' : 'Sin ubicación')}</span>
         </button>
       )}
       {err && <p className="bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
