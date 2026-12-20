@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Printer } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { Select, Input } from '../ui/Input'
+import { Input } from '../ui/Input'
 import logoArc from '../../assets/logo-arc.png'
 import logoVolcan from '../../assets/volcan-seguro.jpg'
 
@@ -62,11 +62,12 @@ ${lista.map(e => `<div class="hoja">
 
 // Formato oficial de control de gases (solo impresión; no guarda nada)
 export function FormatoMonoxido({ open, onClose, equipos }) {
-  const [id, setId] = useState('')
+  const [sel, setSel] = useState(() => new Set())
   const [ym, setYm] = useState(() => { const d = new Date(); if (d.getDate() >= 20) d.setDate(32); return d.toLocaleDateString('sv').slice(0, 7) })
   const operativos = equipos.filter(x => x.estado === 'operativo')
-  const lista = id === 'op' ? operativos : equipos.filter(x => x.id === id)
-  const e = lista.length === 1 ? lista[0] : null
+  const lista = equipos.filter(x => sel.has(x.id))
+  const marcar = (arr) => setSel(new Set(arr.map(x => x.id)))
+  const toggle = (id) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const imprimir = () => {
     const w = window.open('', '_blank', 'width=900,height=1000')
     if (!w) { alert('El navegador bloqueó la ventana de impresión: permite ventanas emergentes para esta página.'); return }
@@ -76,13 +77,23 @@ export function FormatoMonoxido({ open, onClose, equipos }) {
   return (
     <Modal open={open} onClose={onClose} title="Formato de control de gases" size="sm">
       <div className="flex flex-col gap-3">
-        <Select label="Equipo" value={id} onChange={ev => setId(ev.target.value)}>
-          <option value="">Seleccionar...</option>
-          <option value="op">Todos los operativos ({operativos.length} hojas)</option>
-          {equipos.map(x => <option key={x.id} value={x.id}>{x.codigo}{x.tipo ? ` · ${x.tipo}` : ''}</option>)}
-        </Select>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-slate-600">Equipos ({lista.length}/{equipos.length})</span>
+          <button type="button" onClick={() => marcar(equipos)} className="px-2 py-1 rounded border border-slate-300 hover:bg-slate-50">Todos</button>
+          <button type="button" onClick={() => marcar(operativos)} className="px-2 py-1 rounded border border-slate-300 hover:bg-slate-50">Operativos ({operativos.length})</button>
+          <button type="button" onClick={() => marcar([])} className="px-2 py-1 rounded border border-slate-300 hover:bg-slate-50">Ninguno</button>
+        </div>
+        <div className="max-h-64 overflow-y-auto rounded border border-slate-200 divide-y divide-slate-100">
+          {equipos.map(x => (
+            <label key={x.id} className="flex items-center gap-2 px-2 py-1.5 text-sm cursor-pointer hover:bg-slate-50">
+              <input type="checkbox" checked={sel.has(x.id)} onChange={() => toggle(x.id)} className="h-4 w-4" />
+              <span className="font-mono font-medium">{x.codigo}</span>
+              <span className="text-xs text-slate-500 truncate">{x.tipo || ''}{x.placa ? ` · ${x.placa}` : ''}</span>
+              {x.estado !== 'operativo' && <span className="ml-auto text-[10px] text-slate-400">{x.estado}</span>}
+            </label>
+          ))}
+        </div>
         <Input label="Mes" type="month" value={ym} onChange={ev => ev.target.value && setYm(ev.target.value)} />
-        {e && <p className="text-xs text-slate-500">Placa: {e.placa || 'N/A'} · Año: {e.anio ?? '—'}</p>}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose}>Cerrar</Button>
           <Button onClick={imprimir} disabled={!lista.length}><Printer size={14} /> Imprimir{lista.length > 1 ? ` ${lista.length} hojas` : ''}</Button>

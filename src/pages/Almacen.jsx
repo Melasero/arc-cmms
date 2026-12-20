@@ -332,8 +332,13 @@ function MarcaCritico({ item }) {
 function Ubicacion({ item }) {
   const guardar = useGuardarUbicaciones()
   const [editando, setEditando] = useState(false)
-  if (item.ubicacion) return <span className="inline-flex items-center gap-1 font-medium text-slate-800 whitespace-nowrap"><MapPin size={13} className="text-slate-400" aria-hidden />{item.ubicacion}</span>
   if (guardar.isPending) return <span className="text-xs text-slate-400">Guardando…</span>
+  if (!editando && item.ubicacion) return (
+    <button type="button" onClick={() => setEditando(true)} title="Cambiar ubicación"
+      className="group inline-flex items-center gap-1 font-medium text-slate-800 whitespace-nowrap cursor-pointer hover:text-emerald-700">
+      <MapPin size={13} className="text-slate-400" aria-hidden />{item.ubicacion}<Pencil size={11} className="opacity-0 group-hover:opacity-60" aria-hidden />
+    </button>
+  )
   if (!editando) return (
     <button type="button" onClick={() => setEditando(true)}
       className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:border-emerald-500 hover:text-emerald-700 cursor-pointer whitespace-nowrap">
@@ -343,10 +348,10 @@ function Ubicacion({ item }) {
   const confirmar = (v) => {
     setEditando(false)
     const ubicacion = v.trim().toUpperCase()
-    if (ubicacion) guardar.mutate([{ codigo_norm: item.codigo_norm, ubicacion }], { onError: (err) => alert('No se pudo guardar la ubicación: ' + err.message) })
+    if (ubicacion && ubicacion !== item.ubicacion) guardar.mutate([{ codigo_norm: item.codigo_norm, ubicacion }], { onError: (err) => alert('No se pudo guardar la ubicación: ' + err.message) })
   }
   return (
-    <input autoFocus aria-label={`Ubicación de ${item.codigo}`} placeholder="Ej. B04"
+    <input autoFocus aria-label={`Ubicación de ${item.codigo}`} placeholder="Ej. B04" defaultValue={item.ubicacion ?? ''}
       onBlur={e => confirmar(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditando(false) }}
       className="w-24 border border-slate-300 rounded-lg px-2 py-1 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500" />

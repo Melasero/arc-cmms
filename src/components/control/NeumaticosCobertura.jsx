@@ -162,13 +162,13 @@ export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResume
   const calc = useMemo(() => (data ? calcular(data.historial, data.equipos) : null), [data])
   const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0, pasaEq) })), [calc, stock, pasaEq])
   const retiro = bloques?.reduce((s, b) => s + b.info.retiroEq, 0), urgente = bloques?.filter(b => b.info.tono === 'red' && b.info.pedir > 0).map(b => b.t).join(',')
-  const nVenc = calc ? vencidas.length : undefined, nSin = calc ? sinMed.length : undefined
-  useEffect(() => { onResumen?.('neu', bloques ? { retiro, urgente, nVenc, nSin } : null) }, [onResumen, bloques, retiro, urgente, nVenc, nSin])
   // Mediciones vencidas (> 30 d) y equipos sin medición, con el filtro de equipo
   const vencidas = useMemo(() => calc ? calc.viejas.filter(v => pasaEq(v.codigo))
     .map(v => ({ ...v, criticas: calc.llantas.filter(l => l.codigo === v.codigo && l.mm <= NEU_PARAMS.alerta).length }))
     .sort((a, b) => b.edad - a.edad) : [], [calc, pasaEq])
   const sinMed = useMemo(() => (calc ? calc.sinMedicion.filter(c => pasaEq(c)).sort() : []), [calc, pasaEq])
+  const nVenc = calc ? vencidas.length : undefined, nSin = calc ? sinMed.length : undefined
+  useEffect(() => { onResumen?.('neu', bloques ? { retiro, urgente, nVenc, nSin } : null) }, [onResumen, bloques, retiro, urgente, nVenc, nSin])
   const [verVencidas, setVerVencidas] = useState(false)
   const filas = useMemo(() => bloques && filasNeu(bloques, stock, vencidas, sinMed), [bloques, stock, vencidas, sinMed])
   useEffect(() => { if (filas) onHoja?.('neu', filas) }, [onHoja, filas])
