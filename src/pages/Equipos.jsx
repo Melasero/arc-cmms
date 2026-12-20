@@ -48,7 +48,7 @@ function estadoTono(estado) {
 const proxPM = (e, done) => e.horas_uso == null ? null : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done ?? e.ultimo_pm_num ?? 0, e.linea)
 const vencMasCercano = (e) => {
   const pm = proxPM(e)
-  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos].map(diasHasta)
+  const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos, e.venc_soat].map(diasHasta)
     .concat(pm ? Math.ceil(pm.horasRest / horasDia(e.linea).prom) : null).filter(d => d != null)
   return ds.length ? Math.min(...ds) : 1e9 // no Infinity: Infinity-Infinity = NaN rompe el sort
 }
@@ -105,6 +105,7 @@ function EquipoRow({ equipo, done, onEdit, onDelete }) {
           <CompliancePill label="R/T" dias={diasRT} />
           <CompliancePill label="CO" dias={diasCO2} />
           <CompliancePill label="Frenos" dias={diasFreno} />
+          <CompliancePill label="SOAT" dias={diasHasta(equipo.venc_soat)} />
           {diasEngr != null && (
             <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[12px] font-medium border ${diasEngr < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}
               title={equipo.engr_ultimo ? `Engrase real · último ${equipo.engr_ultimo.split('-').reverse().join('/')}` : 'Engrase proyectado (sin registro real)'}>
@@ -143,7 +144,7 @@ function EquipoRow({ equipo, done, onEdit, onDelete }) {
 export function Equipos() {
   const [search, setSearch] = useState('')
   const [linea, setLinea] = useState('todas')
-  const [estadoFil, setEstadoFil] = useState('operativo')
+  const [estadoFil, setEstadoFil] = useState('__flota__')
   const [orden, setOrden] = useState('venc')
   const [modalOpen, setModalOpen] = useState(false)
   const [selected, setSelected] = useState(null)
@@ -167,8 +168,10 @@ export function Equipos() {
 
   const filtered = equipos.filter(e => {
     const q = search.toLowerCase()
+    // inoperativo (taller/avería) ≠ fuera de servicio (retirado de la flota, ej. ARC-005)
     const estadoOk = estadoFil === '' ? true
-      : estadoFil === '__inop__' ? e.estado !== 'operativo'
+      : estadoFil === '__flota__' ? e.estado !== 'fuera_servicio'
+      : estadoFil === '__inop__' ? e.estado !== 'operativo' && e.estado !== 'fuera_servicio'
       : e.estado === estadoFil
     return (
       (linea === 'todas' || e.linea === linea) &&
@@ -235,15 +238,18 @@ export function Equipos() {
             </div>
             <div className="flex gap-1 p-1 bg-slate-100 rounded-lg">
               {[
-                { val: '', label: 'Todos' },
+                { val: '__flota__', label: 'En flota' },
                 { val: 'operativo', label: '✓ Operativos' },
                 { val: '__inop__', label: '⚠ Inoperativos' },
+                { val: 'fuera_servicio', label: 'Fuera de servicio' },
+                { val: '', label: 'Todos' },
               ].map(opt => (
                 <button key={opt.val} onClick={() => setEstadoFil(opt.val)}
                   className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     estadoFil === opt.val
                       ? opt.val === 'operativo' ? 'bg-emerald-600 text-white shadow-sm'
                         : opt.val === '__inop__' ? 'bg-amber-500 text-white shadow-sm'
+                        : opt.val === 'fuera_servicio' ? 'bg-slate-600 text-white shadow-sm'
                         : 'bg-white text-slate-800 shadow-sm'
                       : 'text-slate-500 hover:text-slate-800'
                   }`}>
