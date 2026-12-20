@@ -354,11 +354,7 @@ export function useAlmacen() {
 export function useIngresos() {
   return useQuery({
     queryKey: ['repuestos', 'ingresos'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('ingresos_almacen').select('*').order('created_at', { ascending: false }).limit(50)
-      if (error) throw error
-      return data
-    },
+    queryFn: () => fetchAll(() => supabase.from('ingresos_almacen').select('*').order('created_at', { ascending: false })),
   })
 }
 
@@ -490,6 +486,57 @@ export function useAnularSalida() {
       for (const [pn, r] of alm) if (delta.get(pn)) await ponerStock(r, Math.max(0, (r.stock_gds ?? 0) + delta.get(pn)))
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
+// Corrige una guía o un vale ya guardado. La diferencia de stock entra por ajustar_stock ("Error de registro"),
+// así queda en el historial de ajustes. items nuevos: guía { codigo, descripcion, cantidad } · vale { codigo, descripcion, despachado, devuelto, um, equipo, mecanico }
+export function useCorregirMovimiento() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ tabla, mov, cabecera, items, responsable }) => {
+      const esIng = tabla === 'ingresos_almacen', n = (v) => Number(v) || 0
+      const efecto = (i) => (esIng ? n(i.cantidad) : -(n(i.despachado) - n(i.devuelto)))
+      // lo que el registro original movió realmente en el stock, por código
+      const viejo = new Map()
+      for (const i of mov.items) if (i.codigo_norm && i.antes != null) viejo.set(i.codigo_norm, (viejo.get(i.codigo_norm) ?? 0) + (i.despues - i.antes))
+      const nuevos = items.map((i) => ({ ...i, codigo: i.codigo?.trim() || null, codigo_norm: normCodigo(i.codigo ?? '') || null,
+        ...(esIng ? { cantidad: n(i.cantidad) } : { despachado: n(i.despachado), devuelto: n(i.devuelto) }) }))
+      const alm = await filasAlmacen([...new Set([...viejo.keys(), ...nuevos.map((i) => i.codigo_norm).filter(Boolean)])])
+      if (esIng) for (const i of nuevos) if (i.codigo_norm && !alm.has(i.codigo_norm)) {
+        // código que no estaba en almacén: entra en 0 y el ajuste le suma la guía
+        const { data: hay, error } = await supabase.from('repuestos_gds').select('franquicia,codigo,codigo_norm,stock_gds').eq('codigo_norm', i.codigo_norm).order('stock_gds', { ascending: false }).limit(1)
+        if (error) throw error
+        if (hay.length) alm.set(i.codigo_norm, hay[0])
+        else {
+          const { error: e2 } = await supabase.from('repuestos_gds').insert({ franquicia: '', codigo: i.codigo, codigo_norm: i.codigo_norm, descripcion: i.descripcion, stock_gds: 0, en_almacen: true })
+          if (e2) throw e2
+          alm.set(i.codigo_norm, { franquicia: '', codigo: i.codigo, stock_gds: 0 })
+        }
+      }
+      // stock como si el registro no existiera, y se vuelve a aplicar con las cantidades corregidas
+      const run = new Map([...alm].map(([k, r]) => [k, (r.stock_gds ?? 0) - (viejo.get(k) ?? 0)]))
+      const filas = nuevos.map((i) => {
+        if (!i.codigo_norm || !alm.has(i.codigo_norm)) return { ...i, antes: null, despues: null }
+        const antes = run.get(i.codigo_norm), despues = Math.max(0, antes + efecto(i))
+        run.set(i.codigo_norm, despues)
+        return { ...i, antes, despues }
+      })
+      const p_items = [...alm].map(([k, r]) => ({ franquicia: r.franquicia, codigo: r.codigo, anterior: r.stock_gds ?? 0, fisico: Math.max(0, run.get(k)) }))
+        .filter((x) => x.anterior !== x.fisico)
+      if (p_items.length && !responsable?.trim()) throw new Error('Elige el responsable: la corrección cambia el stock y queda en el historial de ajustes')
+      const { error } = await supabase.from(tabla).update({ ...cabecera, items: filas }).eq('id', mov.id)
+      if (error?.code === '23505') throw new Error(`Ya existe ${esIng ? 'la guía' : 'el vale'} ${cabecera.guia ?? cabecera.vale}`)
+      if (error) throw error
+      if (!p_items.length) return
+      const num = cabecera.guia ?? cabecera.vale
+      const { error: e3 } = await supabase.rpc('ajustar_stock', { p_items, p_motivo: 'Error de registro', p_responsable: responsable.trim(), p_conteo: `Corrección ${esIng ? 'guía' : 'vale'} ${num}` })
+      if (e3) {
+        await supabase.from(tabla).update({ [esIng ? 'guia' : 'vale']: esIng ? mov.guia : mov.vale, fecha: mov.fecha, items: mov.items }).eq('id', mov.id)
+        throw new Error(e3.message.startsWith('STOCK_CAMBIO') ? 'El stock cambió mientras corregías (entró una guía o salió un vale). No se guardó nada: vuelve a intentarlo.' : e3.message)
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
   })
 }
 

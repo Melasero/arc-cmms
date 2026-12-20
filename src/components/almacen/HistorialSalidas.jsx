@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Search, Undo2 } from 'lucide-react'
+import { Search, Undo2, Pencil } from 'lucide-react'
 import { useSalidas, useAnularSalida } from '../../hooks/useRepuestos'
 import { SURFACE } from '../ui/Card'
 import { Input } from '../ui/Input'
+import { EditarMovimiento } from './EditarMovimiento'
 
 const nf = (n) => Number(n ?? 0).toLocaleString('es-PE')
 const TH = 'px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500'
@@ -14,6 +15,7 @@ export function HistorialSalidas() {
   const anular = useAnularSalida()
   const [q, setQ] = useState('')
   const [ver, setVer] = useState(PAGINA)
+  const [edit, setEdit] = useState(null)
   if (error) return <p className="text-xs text-red-600 mb-4">Histórico de salidas: {error.message}</p>
   const t = q.trim().toLowerCase()
   const lineas = data.flatMap(s => s.items.map((i, k) => ({ s, i, primera: k === 0 })))
@@ -46,12 +48,14 @@ export function HistorialSalidas() {
                 <td className="p-2">{i.mecanico ?? '—'}</td>
                 <td className="p-2 text-right whitespace-nowrap">{i.antes == null ? '—' : `${nf(i.antes)} → ${nf(i.despues)}`}</td>
                 <td className="p-2 no-underline">
-                  {s.anulado ? (primera && <span className="text-[11px]">Anulado</span>) : primera && (
+                  {s.anulado ? (primera && <span className="text-[11px]">Anulado</span>) : primera && (<span className="inline-flex gap-3">
+                    <button type="button" onClick={() => setEdit(s)} title="Corregir vale" aria-label={`Corregir vale ${s.vale}`}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-emerald-700 cursor-pointer"><Pencil size={12} aria-hidden />Editar</button>
                     <button type="button" onClick={() => onAnular(s)} disabled={anular.isPending} title="Anular vale y devolver el stock"
                       className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-red-600 cursor-pointer disabled:opacity-40">
                       <Undo2 size={12} aria-hidden />Anular
                     </button>
-                  )}
+                  </span>)}
                 </td>
               </tr>
             ))}
@@ -59,6 +63,7 @@ export function HistorialSalidas() {
         </table>
         {!lineas.length && <p className="text-sm text-slate-500 py-6 text-center">{data.length ? 'Sin resultados' : 'Aún no hay salidas registradas. Usa el botón Salidas para el primer vale.'}</p>}
       </div>
+      {edit && <EditarMovimiento tabla="salidas_almacen" mov={edit} onClose={() => setEdit(null)} />}
       {lineas.length > ver && <button type="button" onClick={() => setVer(v => v + PAGINA)} className="mt-2 text-xs text-slate-600 hover:text-slate-900 cursor-pointer">Mostrar más ({nf(lineas.length - ver)})</button>}
     </details>
   )
