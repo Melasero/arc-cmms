@@ -17,6 +17,8 @@ import { BADGE_COLORS } from '../lib/constants'
 import { SURFACE, EmptyState } from '../components/ui/Card'
 import { BuscarRepuesto } from '../components/repuestos/BuscarRepuesto'
 import Observaciones from './Observaciones'
+import { Solped, filaSolped } from '../components/almacen/Solped'
+import { useItemsAlmacen } from '../hooks/useRepuestos'
 
 const ESTADOS = ['en_gestion', 'aprobado', 'resuelto', 'cancelado']
 // nombres en pantalla; en la base siguen 'pendiente' y 'en_gestion'
@@ -240,6 +242,23 @@ function BacklogDetalle({ backlogId, onClose }) {
   const [uploading, setUploading] = useState(false)
   const [ed, setEd] = useState(null)        // null = viendo; { form, filas } = editando
   const [guardando, setGuardando] = useState(false)
+  const [solped, setSolped] = useState(null)
+  const { items } = useItemsAlmacen()
+  // Backlog aprobado → SOLPED prellenada con los repuestos no tachados; no guarda nada hasta Guardar/Imprimir/PDF
+  const generarSolped = () => {
+    const reps = data.repuestos.filter(r => !r.rechazado)
+    setSolped({
+      filas: reps.map(r => {
+        const c = (r.codigo ?? '').trim()
+        const f = filaSolped(c, r.descripcion, r.cantidad)
+        return { ...f, descripcion: c ? f.descripcion : (r.descripcion ?? ''), categoria: data.equipo?.codigo ?? '' }
+      }),
+      avisos: reps.flatMap(r => {
+        const s = seg?.get(r.id), n = `${r.codigo || ''} ${r.descripcion || ''}`.trim()
+        return s?.solped ? [`${n} — ya en SOLPED N° ${s.solped.numero}`] : s?.estado === 'almacen' ? [`${n} — hay ${s.stock} en almacén`] : []
+      }),
+    })
+  }
 
   const handleFotoUpload = async (e) => {
     const files = Array.from(e.target.files)
@@ -381,8 +400,14 @@ function BacklogDetalle({ backlogId, onClose }) {
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Package size={14} /> Repuestos / Materiales</h3>
-          <Button variant="ghost" onClick={() => empezarEdicion(true)}><Plus size={13} /> Agregar</Button>
+          <div className="flex gap-2">
+            {data.estado === 'aprobado' && data.repuestos.some(r => !r.rechazado) && (
+              <Button onClick={generarSolped}>Generar SOLPED</Button>
+            )}
+            <Button variant="ghost" onClick={() => empezarEdicion(true)}><Plus size={13} /> Agregar</Button>
+          </div>
         </div>
+        {solped && <Solped items={items} prellenado={solped} onClose={() => setSolped(null)} />}
 
         {data.repuestos.length === 0 && (
           <p className="text-sm text-slate-500 py-2">Sin repuestos aún</p>

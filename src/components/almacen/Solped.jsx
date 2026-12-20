@@ -152,7 +152,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
     <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
       {prellenado?.avisos?.length > 0 && (
         <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-semibold">Ya tienen SOLPED pendiente — revisa si los quitas:</p>
+          <p className="font-semibold">Ya pedidos o con stock — revisa si los quitas:</p>
           <ul className="mt-1 text-xs space-y-0.5">{prellenado.avisos.map((a) => <li key={a}>{a}</li>)}</ul>
         </div>
       )}
