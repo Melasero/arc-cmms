@@ -1,5 +1,32 @@
 import { normCodigo } from './repuestos.js'
 
+// Stock por código como lo muestra Almacén: filas visibles (en_almacen), la de más stock por codigo_norm.
+// Un código viejo (alias_de) se lleva a su código vigente; si no calza exacto, se prueba sin guiones ni espacios.
+// almacen: [{ codigo_norm, codigo, descripcion, stock_gds, stock_minimo }] · alias: [{ codigo_norm, alias_de }]
+export function resolverCodigos(almacen, alias = []) {
+  const ali = new Map(alias.map((a) => [a.codigo_norm, a.alias_de]))
+  const fila = new Map()
+  for (const g of almacen) {
+    const p = fila.get(g.codigo_norm)
+    if (!p || (g.stock_gds ?? 0) > (p.stock_gds ?? 0)) fila.set(g.codigo_norm, g)
+  }
+  const clave = (c) => normCodigo(c).replace(/-/g, '').toUpperCase()
+  const porClave = new Map()
+  for (const k of [...ali.keys(), ...fila.keys()]) porClave.set(clave(k), k) // a igual clave gana la fila del almacén
+  const vigente = (c) => {
+    let k = normCodigo(c)
+    if (!fila.has(k) && !ali.has(k)) k = porClave.get(clave(k)) ?? k
+    const vistos = new Set([k])
+    while (ali.has(k) && !vistos.has(ali.get(k))) { k = ali.get(k); vistos.add(k) } // corta si hay un bucle de alias
+    return k
+  }
+  const stockDe = (c) => {
+    const cod = vigente(c), g = fila.get(cod)
+    return { cod, codigo: g?.codigo ?? cod, descripcion: g?.descripcion, stock: g?.stock_gds ?? 0, minimo: g?.stock_minimo > 0 ? g.stock_minimo : 0 }
+  }
+  return { fila, vigente, stockDe }
+}
+
 // Cargas de almacén (PDF o Excel): cada fila → { codigo, descripcion, cantidad, ubicacion }
 // Las columnas se detectan por el nombre del encabezado (sto_nparte, Código, Cantidad, Saldo…)
 const COLUMNAS = {

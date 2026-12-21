@@ -5,20 +5,22 @@ import { Card, CardHeader, StatusDot } from '../components/ui/Card'
 import { Select } from '../components/ui/Input'
 import { Button } from '../components/ui/Button'
 import { usePlanPM, calcNextPM } from '../hooks/useMantenimiento'
-import { useGdsDe, useKitsPM, useItemsAlmacen } from '../hooks/useRepuestos'
-import { usePedidos } from '../components/control/PedidosAlmacen'
+import { useKitsPM, useItemsAlmacen } from '../hooks/useRepuestos'
+import { usePendientes } from '../components/control/PedidosAlmacen'
 import { Solped, filaSolped } from '../components/almacen/Solped'
 import { CARTILLAS, modeloDe, cartillaDe } from '../data/cartillasPM'
-import { claveStock } from '../components/mantenimiento/formatoCartilla'
 import { esKitDe } from '../lib/kitsPM'
 import { normCodigo } from '../lib/repuestos'
+
+const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString('es-PE')
 
 // Pedido del mantenimiento: equipo → PM → cartilla vs stock → SOLPED. Solo lee stock; la SOLPED se guarda en su editor.
 export default function Pedidos() {
   const { equipos, pmCounts } = usePlanPM()
   const { items } = useItemsAlmacen()
   const kits = useKitsPM().data
-  const pend = usePedidos().res?.pend
+  const pen = usePendientes().res
+  const [descontar, setDescontar] = useState(true) // restar lo que ya viene en SOLPED
   const [eqId, setEqId] = useState('')
   const [tipoSel, setTipoSel] = useState('')
   const [cant, setCant] = useState({}) // código → cantidad a pedir (texto)
@@ -34,21 +36,24 @@ export default function Pedidos() {
   const reps = useMemo(() => (e && tipo ? cartillaDe(e, tipo)?.repuestos ?? [] : []).filter((r) => r.c), [e, tipo])
   const kit = e && kits?.find((k) => esKitDe(k.descripcion, e, tipo))
 
-  const gds = useGdsDe(reps.flatMap((r) => [r.c.trim(), claveStock(r.c)]))
+  // Cartilla vs almacén por código vigente: A pedir = cartilla + mínimo − stock − en tránsito (si se descuenta)
   const filas = useMemo(() => {
-    if (!gds.data) return null
-    const stock = new Map()
-    for (const g of gds.data) stock.set(claveStock(g.codigo_norm), (stock.get(claveStock(g.codigo_norm)) || 0) + (g.stock_gds || 0))
+    if (!pen) return null
     return reps.map((r) => {
-      const st = stock.get(claveStock(r.c)) || 0
-      return { ...r, st, falta: Math.max(0, Math.ceil(r.n - st)), ps: pend?.get(normCodigo(r.c)) ?? pend?.get(claveStock(r.c)) ?? [] }
+      const s = pen.stockDe(r.c)
+      const ps = pen.pend.get(s.cod) ?? []
+      const tr = ps.reduce((a, p) => a + p.falta, 0)
+      const nuevo = s.cod !== normCodigo(r.c) // la cartilla trae un código viejo: se pide el vigente
+      return { ...r, cod: nuevo ? s.codigo : r.c.trim(), desc: nuevo && s.descripcion ? s.descripcion : r.d, nuevo, st: s.stock, min: s.minimo, tr, ps,
+        falta: Math.max(0, Math.ceil(r.n + s.minimo - s.stock - (descontar ? tr : 0))) }
     })
-  }, [gds.data, reps, pend])
+  }, [pen, reps, descontar])
 
   // al cambiar equipo/PM: marcar lo que falta (si hay kit armado, nada) y proponer la falta como cantidad
   const elegir = (id, t) => {
     setEqId(id); setTipoSel(t); setSel(new Set()); setCant({}); setMarcado(false)
   }
+  const cambiarDescontar = (v) => { setDescontar(v); setMarcado(false) } // vuelve a proponer las cantidades
   if (filas && kits && !marcado) {
     setMarcado(true)
     setSel(new Set(kit ? [] : filas.filter((r) => r.falta > 0).map((r) => r.c)))
@@ -58,8 +63,8 @@ export default function Pedidos() {
   const elegidos = (filas ?? []).filter((r) => sel.has(r.c) && Number(cant[r.c]) > 0)
 
   const generar = () => setSolped({
-    filas: elegidos.map((r) => ({ ...filaSolped(r.c.trim(), r.d, Number(cant[r.c])), categoria: e.codigo, um: r.u || 'UND' })),
-    avisos: elegidos.flatMap((r) => r.ps.map((p) => `${r.c} ${r.d} — ya en SOLPED N° ${p.numero}, faltan ${p.falta}`)),
+    filas: elegidos.map((r) => ({ ...filaSolped(r.cod, r.desc, Number(cant[r.c])), categoria: e.codigo, um: r.u || 'UND' })),
+    avisos: elegidos.flatMap((r) => r.ps.map((p) => `${r.cod} ${r.desc} — ya en SOLPED N° ${p.numero}, faltan ${fmt(p.falta)}`)),
   })
 
   return (
@@ -97,6 +102,10 @@ export default function Pedidos() {
             subtitle="Marcados: lo que falta en almacén. Ajusta cantidades y genera la SOLPED (nada se guarda hasta Guardar/Imprimir/PDF)."
             action={<Button onClick={generar} disabled={!elegidos.length}><FilePlus2 size={16} />Generar SOLPED ({elegidos.length})</Button>}
           />
+          <label className="mb-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm text-slate-700">
+            <input type="checkbox" className="size-5" checked={descontar} onChange={(ev) => cambiarDescontar(ev.target.checked)} />
+            Descontar lo que ya está en tránsito (SOLPED sin llegar)
+          </label>
           {kit && (
             <p className="mb-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
               <PackageCheck size={16} aria-hidden />Hay kit armado en almacén: {kit.descripcion} (stock {kit.stock_gds}{kit.ubicacion ? ` · ${kit.ubicacion}` : ''})
@@ -106,13 +115,14 @@ export default function Pedidos() {
           )}
           {!filas ? <p className="text-sm text-slate-500">Cruzando con almacén…</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="w-full min-w-[900px] text-sm">
                 <thead className="text-left text-xs text-slate-500 border-b">
                   <tr>
                     <th className="py-2 pr-2 w-8"><input type="checkbox" aria-label="Marcar todos" checked={sel.size === filas.length}
                       onChange={(ev) => setSel(new Set(ev.target.checked ? filas.map((r) => r.c) : []))} /></th>
                     <th className="py-2 pr-2">Código</th><th className="py-2 pr-2">Descripción</th>
                     <th className="py-2 pr-2 text-right">Cartilla</th><th className="py-2 pr-2 text-right">Stock</th>
+                    <th className="py-2 pr-2 text-right">En tránsito</th><th className="py-2 pr-2 text-right">Mín.</th>
                     <th className="py-2 pr-2">Estado</th><th className="py-2 pr-2 w-24">A pedir</th>
                   </tr>
                 </thead>
@@ -120,13 +130,20 @@ export default function Pedidos() {
                   {filas.map((r) => (
                     <tr key={r.c} className="border-b border-slate-100">
                       <td className="py-1.5 pr-2"><input type="checkbox" aria-label={`Pedir ${r.c}`} checked={sel.has(r.c)} onChange={() => toggle(r.c)} /></td>
-                      <td className="py-1.5 pr-2 font-mono text-xs">{r.c}</td>
-                      <td className="py-1.5 pr-2">{r.d}</td>
+                      <td className="py-1.5 pr-2 font-mono text-xs">
+                        {r.cod}{r.nuevo && <span className="block font-sans text-[11px] text-amber-700">antes {r.c}</span>}
+                      </td>
+                      <td className="py-1.5 pr-2">{r.desc}</td>
                       <td className="py-1.5 pr-2 text-right">{r.n} {r.u}</td>
-                      <td className="py-1.5 pr-2 text-right">{r.st}</td>
+                      <td className="py-1.5 pr-2 text-right">{fmt(r.st)}</td>
+                      <td className="py-1.5 pr-2 text-right">
+                        {r.tr > 0 ? <span className="inline-flex items-center gap-1 text-amber-700" title={r.ps.map((p) => `SOLPED N° ${p.numero}: faltan ${fmt(p.falta)}`).join('\n')}>
+                          <AlertTriangle size={12} aria-hidden />{fmt(r.tr)} <span className="text-xs">(N° {r.ps.map((p) => p.numero).join(', ')})</span></span> : '—'}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right">{r.min > 0 ? fmt(r.min) : '—'}</td>
                       <td className="py-1.5 pr-2">
-                        {r.falta === 0 ? <StatusDot tone="emerald">Completo</StatusDot> : <StatusDot tone="red">Faltan {r.falta}</StatusDot>}
-                        {r.ps.length > 0 && <span className="ml-2 inline-flex items-center gap-1 text-xs text-amber-700"><AlertTriangle size={12} aria-hidden />SOLPED {r.ps.map((p) => p.numero).join(', ')}</span>}
+                        {r.falta > 0 ? <StatusDot tone="red">Faltan {r.falta}</StatusDot>
+                          : r.st >= r.n ? <StatusDot tone="emerald">Completo</StatusDot> : <StatusDot tone="amber">Cubierto en tránsito</StatusDot>}
                       </td>
                       <td className="py-1.5 pr-2">
                         <input type="number" min="0" value={cant[r.c] ?? ''} aria-label={`Cantidad ${r.c}`}

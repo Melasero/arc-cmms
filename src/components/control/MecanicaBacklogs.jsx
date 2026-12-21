@@ -11,7 +11,6 @@ import { usePedidos } from './PedidosAlmacen'
 import { cartillaDe } from '../../data/cartillasPM'
 import { claveStock } from '../mantenimiento/formatoCartilla'
 import { esKitDe } from '../../lib/kitsPM'
-import { normCodigo } from '../../lib/repuestos'
 import { bajarExcel, sello } from '../../lib/excelControl'
 
 const CERRADOS = ['resuelto', 'cancelado', 'ejecutado']
@@ -89,7 +88,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
   // Kit del PM: mismo cruce que /campo (cartilla vs stock, cada equipo por separado). Solo lectura.
   const gds = useGdsDe(pmLista.filas.flatMap(x => x.reps.filter(r => r.c).flatMap(r => [r.c.trim(), claveStock(r.c)])))
   const kits = useKitsPM().data
-  const pend = usePedidos().res?.pend
+  const pendDe = usePedidos().res?.pendDe
   const kitDe = useMemo(() => {
     // sin códigos la consulta queda apagada (idle): stock vacío
     const datos = gds.data ?? (gds.fetchStatus === 'idle' && !gds.isError ? [] : null)
@@ -138,7 +137,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
     const estado = (h) => (h <= 0 ? 'Vencido' : h <= 50 ? '≤ 50 h' : '51–150 h')
     const kitTxt = (k) => (!k ? '' : k.sinCartilla ? 'Sin cartilla' : !k.faltan.length ? `Kit completo${k.kit ? ' (kit armado)' : ''}` : `Faltan ${k.faltan.length} repuestos`)
     const faltan = pmLista.filas.flatMap(({ e }) => (kitDe?.get(e.id)?.faltan ?? []).map(r => {
-      const ps = pend?.get(normCodigo(r.c)) ?? pend?.get(claveStock(r.c)) ?? []
+      const ps = pendDe?.(r.c) ?? []
       return [e.codigo, r.c, r.d, `${r.n} ${r.u ?? ''}`.trim(), r.st, ps.length ? ps.map(p => `SOLPED N° ${p.numero} (faltan ${p.falta})`).join(', ') : 'SIN PEDIR']
     }))
     return [
@@ -148,7 +147,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
       [], ['Engrase'], ['Equipo', 'Último engrase', 'Hace (días)', 'Próximo', 'Estado'],
       ...pmLista.engrase.map(x => [x.e.codigo, x.real ? x.ultimo : '', x.real ? x.hace : '', x.prox ?? '', txtEngrase(x)]),
     ]
-  }, [pmLista.filas, pmLista.engrase, kitDe, pend])
+  }, [pmLista.filas, pmLista.engrase, kitDe, pendDe])
   useEffect(() => { if (hojaBl) onHoja?.('backlogs', hojaBl) }, [onHoja, hojaBl])
   useEffect(() => { onHoja?.('pm', hojaPm) }, [onHoja, hojaPm])
   const excel = () => bajarExcel([{ sheet: 'Backlogs y OTs', filas: hojaBl }, { sheet: 'PM próximos', filas: hojaPm }], `Mecanica_backlogs_${sello()}${sufijo}.xlsx`)
@@ -222,7 +221,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
                       {abierto === e.id && k?.faltan.length > 0 && (
                         <ul className="mb-2 ml-2 rounded-lg bg-red-50/60 px-3 py-1 text-xs">
                           {k.faltan.map((r, i) => {
-                            const ps = pend?.get(normCodigo(r.c)) ?? pend?.get(claveStock(r.c)) ?? []
+                            const ps = pendDe?.(r.c) ?? []
                             return (
                               <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1 border-b border-red-100 last:border-0">
                                 <span className="min-w-0"><span className="font-mono text-slate-700">{r.c}</span> <span className="text-slate-600">{r.d}</span></span>
