@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase'
 import { useMemo } from 'react'
 import { comprimirImagen } from '../lib/imagen'
 import { fetchAll } from './useKpis'
-import { useSolpeds, useSolpedHistorico, useIngresosTodos, useAlmacen, useSalidas, useSolpedControl } from './useRepuestos'
+import { useSolpeds, useSolpedHistorico, useIngresosTodos, useAlmacen, useSalidas, useSolpedControl, useAliasCodigos } from './useRepuestos'
+import { resolverCodigos } from '../lib/stockAlmacen'
 import { asignar, lineasGuia, seguimiento, solpedsApp, solpedsHistoricas, unirSolpeds } from '../lib/contraste'
 
 export function useBacklogs() {
@@ -165,14 +166,14 @@ export function useRepuestosBacklogs() {
 
 // reps: [{ id, codigo, descripcion, equipo, fecha }] memorizado por quien llama → Map id → seguimiento (o null mientras carga)
 export function useSeguimiento(reps) {
-  const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), alm = useAlmacen(), sal = useSalidas(), ctl = useSolpedControl()
+  const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), alm = useAlmacen(), sal = useSalidas(), ctl = useSolpedControl(), ali = useAliasCodigos()
   const solpeds = useMemo(() => app.data && ing.data && (hist.data || hist.error)
     ? asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? []) : null,
   [app.data, hist.data, hist.error, ing.data, ctl.data])
   return useMemo(() => {
-    if (!reps || !solpeds || !alm.data || !sal.data) return null
-    const stock = new Map()
-    for (const g of alm.data) stock.set(g.codigo_norm, Math.max(stock.get(g.codigo_norm) ?? 0, g.stock_gds ?? 0))
-    return seguimiento(reps, solpeds, stock, sal.data)
-  }, [reps, solpeds, alm.data, sal.data])
+    if (!reps || !solpeds || !alm.data || !sal.data || !ali.data) return null
+    const { fila, vigente } = resolverCodigos(alm.data, ali.data)
+    const stock = new Map([...fila].map(([k, g]) => [k, g.stock_gds ?? 0]))
+    return seguimiento(reps, solpeds, stock, sal.data, vigente)
+  }, [reps, solpeds, alm.data, sal.data, ali.data])
 }

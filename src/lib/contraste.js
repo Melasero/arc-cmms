@@ -124,21 +124,23 @@ export const DISPONIBLE = new Set(['llego', 'parcial', 'almacen'])
 // stock: Map codigo_norm → stock · salidas: filas de salidas_almacen
 // Busca el ítem de SOLPED del mismo equipo y mismo N. parte (o descripción → posible) pedido desde la fecha del backlog,
 // y si almacén ya le dio salida a ese código para ese equipo. Devuelve Map id → seguimiento.
-export function seguimiento(reps, solpeds, stock, salidas) {
-  const its = solpeds.flatMap((s) => s.items.filter((it) => it.estado !== 'anulado').map((it) => ({ s, it, eq: numsEquipo(it.equipo) })))
+// vigente: resuelve alias (código viejo → nuevo) para que la SOLPED con el código nuevo cuente para el backlog con el viejo
+export function seguimiento(reps, solpeds, stock, salidas, vigente = (c) => c) {
+  const V = (c) => (c ? vigente(c) : c)
+  const its = solpeds.flatMap((s) => s.items.filter((it) => it.estado !== 'anulado').map((it) => ({ s, it, eq: numsEquipo(it.equipo), cod: V(it.cod) })))
     .sort((a, b) => (a.s.fecha ?? '').localeCompare(b.s.fecha ?? ''))
   const sal = salidas.flatMap((v) => (v.items ?? []).map((l) => ({
-    vale: v.vale, fecha: v.fecha ?? v.created_at?.slice(0, 10) ?? '', cod: normCodigo(l.codigo_norm),
+    vale: v.vale, fecha: v.fecha ?? v.created_at?.slice(0, 10) ?? '', cod: V(normCodigo(l.codigo_norm)),
     cantidad: (Number(l.despachado) || 0) - (Number(l.devuelto) || 0), eq: numsEquipo(l.equipo),
   })))
   return new Map(reps.map((r) => {
     const eq = [...numsEquipo(r.equipo)][0]
-    const cod = codigoDe(r), w = palabras(r.descripcion)
+    const cod = V(codigoDe(r)), w = palabras(r.descripcion)
     // shortcut: acepta SOLPED hasta 15 días antes del backlog (a veces se registra después de pedir); ajustar si hay cruces falsos
     const desde = r.fecha ? menosDias(r.fecha, 15) : ''
     const entregas = cod ? sal.filter((x) => x.cod === cod && x.eq.has(eq) && x.fecha >= (r.fecha ?? '') && x.cantidad > 0) : []
     const cand = its.filter((x) => x.eq.has(eq) && (x.s.fecha ?? '') >= desde)
-    let m = cod ? cand.find((x) => x.it.cod === cod) : null
+    let m = cod ? cand.find((x) => x.cod === cod) : null
     const posible = !m
     if (!m) m = cand.find((x) => parecido(w, x.it.w))
     const st = cod ? stock.get(cod) ?? 0 : 0

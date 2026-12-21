@@ -115,7 +115,7 @@ export function usePendientes() {
   const res = useMemo(() => {
     if (!alm.data || !sol.data || !ali.data) return null
     const r = resolverCodigos(alm.data, ali.data)
-    return { ...r, pend: calcularPendientes(sol.data, r.vigente).pend }
+    return { ...r, pend: calcularPendientes(sol.data, r.vigente).pend, solpeds: sol.data }
   }, [alm.data, sol.data, ali.data])
   return { res, error: alm.error || sol.error || ali.error }
 }

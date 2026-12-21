@@ -102,13 +102,15 @@ const abrirImpresion = (h, filas) => {
 
 // SOLPED: genera el formato oficial para imprimir y lo guarda en el histórico; no toca el stock.
 // inicial = fila del histórico a editar (borrador o emitida); prellenado = { filas, avisos } desde faltantes (nada se guarda hasta Guardar/Imprimir/PDF)
+// N° comparable: sin espacios ni ceros a la izquierda ("0372" = "372"; "372-A" se compara tal cual)
+const numKey = (n) => String(n ?? '').replace(/\s+/g, '').toUpperCase().replace(/^0+(?=.)/, '')
 export const filaSolped = (codigo, descripcion, cantidad) => ({ ...filaVacia(), parte: codigo, descripcion: `${codigo} - ${descripcion ?? ''}`, cantidad: String(cantidad) })
 export function Solped({ onClose, items, inicial, prellenado }) {
   const prefs = leerPrefs()
   const [id, setId] = useState(inicial?.id ?? null)
   const [h, setH] = useState(() => inicial ? { ...inicial.cabecera, numero: inicial.numero } : {
     numero: prefs.numero ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
-    area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG',
+    area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG', ...(prellenado?.origen && { origen: prellenado.origen }),
   })
   const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : prellenado?.filas.length ? prellenado.filas : [filaVacia()])
   const equipos = useEquiposSelect().data ?? []
@@ -126,13 +128,20 @@ export function Solped({ onClose, items, inicial, prellenado }) {
   const validas = filas.filter((f) => f.descripcion.trim())
 
   const [aviso, setAviso] = useState('')
+  // N° ya usado por otra SOLPED: no se guarda nada; se ofrece el N° libre o reemplazarla escribiendo su N°
+  const [choque, setChoque] = useState(null)
+  const [confirmaN, setConfirmaN] = useState('')
+  const libre = String(Math.max(0, ...existentes.map((s) => Number(numKey(s.numero)) || 0)) + 1)
   const valido = () => {
     if (!h.numero.trim()) { alert('Pon el N° de la solicitud de pedido.'); return false }
     if (!validas.length) { alert('Agrega al menos un repuesto con descripción.'); return false }
-    // Sin id se guarda por N°: si ese N° ya existe, se reemplazaría la otra SOLPED
-    if (!id && existentes.some((s) => s.numero === h.numero.trim()) && !confirm(`Ya existe la SOLPED N° ${h.numero.trim()} en el historial. Si sigues, se reemplaza por esta. ¿Continuar?`)) return false
+    const previa = !id && existentes.find((s) => numKey(s.numero) === numKey(h.numero))
+    if (previa) { setChoque(previa); setConfirmaN(''); setAviso(''); return false }
     return true
   }
+  const usarLibre = () => { setH((x) => ({ ...x, numero: libre })); setChoque(null); setAviso(`N° cambiado a ${libre}. Toca de nuevo Guardar, PDF, Excel o Imprimir.`) }
+  // reemplazo: se edita la SOLPED anterior por su id (aunque su N° esté escrito distinto, ej. "0372")
+  const reemplazar = () => { setId(choque.id); setH((x) => ({ ...x, numero: choque.numero })); setChoque(null); setAviso(`Se reemplazará la SOLPED N° ${choque.numero}. Toca de nuevo Guardar, PDF, Excel o Imprimir.`) }
   // Guardar solo = borrador; imprimir o PDF la marcan como emitida. Todo queda en el histórico.
   const alHistorico = (msgOk, emitida = false) => {
     const cab = { ...h, emitida: emitida || !!h.emitida }
@@ -178,7 +187,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
         </div>
       )}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
-        <Input label="N° de solicitud *" value={h.numero} onChange={setHdr('numero')} placeholder="368" />
+        <Input label="N° de solicitud *" value={h.numero} onChange={(e) => { setChoque(null); setHdr('numero')(e) }} placeholder="368" />
         <div className="md:col-span-2"><Input label="Solicitante" value={h.solicitante} onChange={setHdr('solicitante')} placeholder="ABEL ROQUE" /></div>
         <Input label="Área" value={h.area} onChange={setHdr('area')} />
         <Input label="Fecha" type="date" value={h.fecha} onChange={(e) => e.target.value && setHdr('fecha')(e)} />
@@ -227,6 +236,18 @@ export function Solped({ onClose, items, inicial, prellenado }) {
           <Button onClick={imprimir}><Printer size={16} />Imprimir</Button>
         </span>
       </div>
+      {choque && (
+        <div role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+          <p className="font-semibold">El N° {h.numero.trim()} ya existe: SOLPED N° {choque.numero} del {choque.fecha}{choque.cabecera?.emitida === false ? ' (borrador)' : ''}. No se guardó nada.</p>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            <Button onClick={usarLibre}>Usar N° libre ({libre})</Button>
+            <label className="text-xs">Para reemplazarla, escribe el N° {choque.numero}
+              <input value={confirmaN} onChange={(e) => setConfirmaN(e.target.value)} aria-label="N° a reemplazar" className={`${IN} mt-1 w-28 bg-white`} />
+            </label>
+            <Button variant="outline" disabled={confirmaN.trim() !== String(choque.numero).trim()} onClick={reemplazar}>Reemplazar la N° {choque.numero}</Button>
+          </div>
+        </div>
+      )}
       {aviso && <p role="status" className="mt-2 text-sm text-emerald-700">{aviso}</p>}
       {altas && <p role="status" className="mt-1 text-sm text-emerald-700">{altas}</p>}
     </Modal>
@@ -242,7 +263,7 @@ export function HistorialSolped({ onClose, onEditar }) {
   // Copia sin id: al guardar crea una SOLPED nueva y la original no se toca
   const duplicar = (x) => {
     const numero = String(Math.max(0, ...data.map((s) => Number(s.numero) || 0)) + 1)
-    onEditar({ ...x, id: undefined, copiaDe: x.numero, numero, cabecera: { ...x.cabecera, numero, fecha: hoy(), emitida: false } })
+    onEditar({ ...x, id: undefined, copiaDe: x.numero, numero, cabecera: { ...x.cabecera, numero, fecha: hoy(), emitida: false, origen: undefined } }) // la copia no es del mismo PM
   }
   const vista = data.filter((x) => !t || [x.numero, x.cabecera?.solicitante, ...x.filas.flatMap((f) => [f.parte, f.descripcion, f.categoria])].some((v) => v?.toLowerCase().includes(t)))
   const alBorrar = (x) => {
