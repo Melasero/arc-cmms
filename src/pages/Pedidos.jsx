@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FilePlus2, PackageCheck, AlertTriangle, ClipboardList } from 'lucide-react'
+import { FilePlus2, PackageCheck, AlertTriangle, ClipboardList, Layers } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Card, CardHeader, StatusDot } from '../components/ui/Card'
 import { Select } from '../components/ui/Input'
@@ -12,6 +12,7 @@ import { usePendientes } from '../components/control/PedidosAlmacen'
 import { Solped, filaSolped } from '../components/almacen/Solped'
 import { CARTILLAS, modeloDe, cartillaDe } from '../data/cartillasPM'
 import { esKitDe } from '../lib/kitsPM'
+import { sumarRepuestos } from '../components/mantenimiento/formatoCartilla'
 import { normCodigo } from '../lib/repuestos'
 
 const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString('es-PE')
@@ -32,10 +33,21 @@ export default function Pedidos() {
   const [sel, setSel] = useState(() => new Set())
   const [solped, setSolped] = useState(null)
   const [marcado, setMarcado] = useState(false) // ya se propuso la selección para este equipo/PM
+  const [modo, setModo] = useState('uno') // 'uno' | 'varios'
+  const [multi, setMulti] = useState(() => new Set()) // ids de equipos del pedido consolidado
 
   const lista = useMemo(() => equipos.filter((e) => e.estado !== 'fuera_servicio').sort((a, b) => a.codigo.localeCompare(b.codigo)), [equipos])
-  const e = lista.find((x) => x.id === eqId)
-  const prox = e && e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea) : null
+  const proxDe = (x) => (x.horas_uso != null ? calcNextPM(x.horas_uso, x.ultima_hora_pm ?? null, x.ultimo_pm_num ?? pmCounts[x.id] ?? 0, x.linea) : null)
+  const e = modo === 'uno' ? lista.find((x) => x.id === eqId) : null
+  const prox = e ? proxDe(e) : null
+  // Varios equipos: cada uno con su próximo PM; sin horómetro o sin cartilla de ese PM no entra (p. ej. ARC-019)
+  const conPM = useMemo(() => lista.map((x) => {
+    const p = x.horas_uso != null ? calcNextPM(x.horas_uso, x.ultima_hora_pm ?? null, x.ultimo_pm_num ?? pmCounts[x.id] ?? 0, x.linea) : null
+    return { e: x, p, ok: !!p && !!cartillaDe(x, p.tipo) }
+  }), [lista, pmCounts])
+  const sinCart = conPM.filter((x) => !x.ok).map((x) => x.e.codigo)
+  const pms = useMemo(() => (modo === 'varios' ? conPM.filter((x) => x.ok && multi.has(x.e.id)).map((x) => ({ equipo: x.e, tipo: x.p.tipo })) : []), [modo, conPM, multi])
+  const kitsVarios = pms.flatMap((p) => { const k = kits?.find((k) => esKitDe(k.descripcion, p.equipo, p.tipo)); return k ? [{ ...p, k }] : [] })
   const tipos = e ? Object.keys(CARTILLAS[modeloDe(e)] ?? {}) : []
   const tipo = tipoSel || prox?.tipo || tipos[0] || ''
   const reps = useMemo(() => (e && tipo ? cartillaDe(e, tipo)?.repuestos ?? [] : []).filter((r) => r.c), [e, tipo])
@@ -44,6 +56,22 @@ export default function Pedidos() {
   // Cartilla y backlogs aprobados vs almacén por código vigente. A pedir = lo acumulado del código + mínimo − stock − en tránsito,
   // repartido fila a fila: el stock se usa primero en el PM y lo que sobra en el backlog (no se cuenta dos veces)
   const filas = useMemo(() => {
+    if (pen && pms.length) {
+      // Consolidado: suma por código de cartilla (sumarRepuestos) y luego por código vigente y unidad; el stock se descuenta una sola vez
+      const g = new Map()
+      for (const t of sumarRepuestos(pms).filas.filter((t) => t.c)) {
+        const s = pen.stockDe(t.c), k = `${s.cod}|${t.u}`
+        const x = g.get(k) ?? { t, s, n: 0, por: [] }
+        x.n += t.n; x.por.push(...t.por); g.set(k, x)
+      }
+      const pm = [...g].map(([k, { t, s, n, por }]) => {
+        const ps = pen.pend.get(s.cod) ?? [], tr = ps.reduce((a, p) => a + p.falta, 0), nuevo = s.cod !== normCodigo(t.c)
+        return { k: `mx${k}`, origen: 'PM', c: t.c, clave: k, cod: nuevo ? s.codigo : t.c.trim(), desc: nuevo && s.descripcion ? s.descripcion : t.d, nuevo,
+          n: Math.round(n * 10) / 10, u: t.u, st: s.stock, min: s.minimo, tr, ps, falta: Math.max(0, Math.ceil(n + s.minimo - s.stock - (descontar ? tr : 0))),
+          eqs: [...new Set(por.map((p) => p.eq))], para: por.map((p) => `${p.eq} ${p.tipo} ×${fmt(p.n)}`).join(' · ') }
+      })
+      return { pm, bl: [] }
+    }
     if (!pen || !e || !blReps) return null
     const usado = new Map(), asignado = new Map()
     const fila = (k, origen, c, d, n, u) => {
@@ -64,22 +92,27 @@ export default function Pedidos() {
     const bl = mios.filter((r) => !seg.get(r.id)?.solped)
       .map((r) => ({ ...fila(`bl${r.id}`, 'BACKLOG', r.codigo ?? '', r.descripcion ?? '', Number(r.cantidad) || 1, 'UND'), fecha: r.fecha, motivo: r.backlog.descripcion }))
     return { pm, bl }
-  }, [pen, e, blReps, reps, tipo, descontar])
+  }, [pen, e, blReps, reps, tipo, descontar, pms])
   const todas = filas ? [...filas.pm, ...filas.bl] : []
 
   // SOLPED ya hecha (emitida o borrador) para este equipo y PM en el ciclo actual: pedida con horómetro posterior al último PM
-  const dupl = e && tipo ? (solApp ?? []).flatMap((x) => (x.cabecera?.origen ?? [])
-    .filter((o) => o.equipo === e.codigo && o.pm === tipo && (e.ultima_hora_pm == null || o.horometro > e.ultima_hora_pm))
-    .map((o) => ({ x, o }))) : []
+  const dupDe = (eq, t) => (solApp ?? []).flatMap((x) => (x.cabecera?.origen ?? [])
+    .filter((o) => o.equipo === eq.codigo && o.pm === t && (eq.ultima_hora_pm == null || o.horometro > eq.ultima_hora_pm))
+    .map((o) => ({ x, o, eq })))
+  const dupl = e && tipo ? dupDe(e, tipo) : pms.flatMap((p) => dupDe(p.equipo, p.tipo))
 
   // al cambiar equipo/PM: marcar lo que falta (si hay kit armado, nada del PM) y proponer la falta como cantidad
   const elegir = (id, t) => {
     setEqId(id); setTipoSel(t); setSel(new Set()); setCant({}); setMarcado(false)
   }
   const cambiarDescontar = (v) => { setDescontar(v); setMarcado(false) } // vuelve a proponer las cantidades
+  const cambiarModo = (m) => { setModo(m); setSel(new Set()); setCant({}); setMarcado(false) }
+  const cambiarMulti = (f) => { setMulti((s) => f(new Set(s))); setSel(new Set()); setCant({}); setMarcado(false) }
+  // mismos umbrales que el semáforo de Mantenimiento: crítico < 30 h (o vencido), próximo 30–150 h
+  const rapido = (f) => cambiarMulti((s) => { for (const x of conPM) if (x.ok && f(x.p.horasRest)) s.add(x.e.id); return s })
   if (filas && kits && !marcado) {
     setMarcado(true)
-    setSel(new Set([...(kit ? [] : filas.pm), ...filas.bl].filter((r) => r.falta > 0).map((r) => r.k)))
+    setSel(new Set([...(kit && modo === 'uno' ? [] : filas.pm), ...filas.bl].filter((r) => r.falta > 0).map((r) => r.k)))
     setCant(Object.fromEntries(todas.map((r) => [r.k, String(r.falta || r.n)])))
   }
   const toggle = (k) => setSel((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
@@ -95,11 +128,13 @@ export default function Pedidos() {
       else grupos.set(r.clave ?? r.k, { r, cantidad: Number(cant[r.k]), obs: [etq] })
     }
     const gs = [...grupos.values()]
+    const usados = new Set(elegidos.flatMap((r) => r.eqs ?? []))
     setSolped({
       filas: gs.map(({ r, cantidad, obs }) => ({ ...filaSolped(r.cod, r.desc, cantidad), ...(r.cod ? {} : { descripcion: r.desc.toUpperCase() }),
-        categoria: e.codigo, um: r.u || 'UND', obs: obs.join(' + ') })),
+        categoria: r.eqs ? r.eqs.join(' / ') : e.codigo, um: r.u || 'UND', obs: r.para ?? obs.join(' + ') })),
       avisos: gs.flatMap(({ r }) => r.ps.map((p) => `${r.cod} ${r.desc} — ya en SOLPED N° ${p.numero}, faltan ${fmt(p.falta)}`)),
-      origen: elegidos.some((r) => r.origen !== 'BACKLOG') ? [{ equipo: e.codigo, pm: tipo, horometro: Math.round(e.horas_uso ?? 0) }] : undefined,
+      origen: e ? (elegidos.some((r) => r.origen !== 'BACKLOG') ? [{ equipo: e.codigo, pm: tipo, horometro: Math.round(e.horas_uso ?? 0) }] : undefined)
+        : pms.filter((p) => usados.has(p.equipo.codigo)).map((p) => ({ equipo: p.equipo.codigo, pm: p.tipo, horometro: Math.round(p.equipo.horas_uso ?? 0) })),
     })
   }
 
@@ -108,7 +143,8 @@ export default function Pedidos() {
     <td className="py-1.5 pr-2 font-mono text-xs">
       {r.cod || <span className="font-sans text-slate-400">sin código</span>}{r.nuevo && <span className="block font-sans text-[11px] text-amber-700">antes {r.c}</span>}
     </td>
-    <td className="py-1.5 pr-2">{r.desc}{r.motivo && <span className="block text-[11px] text-slate-500">{dm(r.fecha)} · {r.motivo.slice(0, 60)}</span>}</td>
+    <td className="py-1.5 pr-2">{r.desc}{r.motivo && <span className="block text-[11px] text-slate-500">{dm(r.fecha)} · {r.motivo.slice(0, 60)}</span>}
+      {r.para && <span className="block text-[11px] text-slate-500">{r.para}</span>}</td>
     <td className="py-1.5 pr-2 text-right">{r.n} {r.u}</td>
     <td className="py-1.5 pr-2 text-right">{r.st == null ? '—' : fmt(r.st)}</td>
     <td className="py-1.5 pr-2 text-right">
@@ -142,7 +178,39 @@ export default function Pedidos() {
   return (
     <div>
       <PageHeader title="Pedidos" subtitle="Pedido del mantenimiento preventivo por equipo → SOLPED directa" />
-      <Card className="p-5 mb-4">
+      <div className="mb-3 inline-flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Tipo de pedido">
+        {[['uno', 'Un equipo'], ['varios', 'Varios equipos']].map(([m, t]) => (
+          <button key={m} type="button" aria-pressed={modo === m} onClick={() => cambiarModo(m)}
+            className={`min-h-11 rounded-md px-4 text-sm font-medium ${modo === m ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{t}</button>
+        ))}
+      </div>
+      {modo === 'varios' && (
+        <Card className="p-5 mb-4">
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => rapido((r) => r < 30)}><AlertTriangle size={16} />PM críticos (&lt; 30 h)</Button>
+            <Button variant="outline" onClick={() => rapido((r) => r >= 30 && r <= 150)}><Layers size={16} />Próximos (30–150 h)</Button>
+            {multi.size > 0 && <Button variant="outline" onClick={() => cambiarMulti(() => new Set())}>Limpiar</Button>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {conPM.filter((x) => x.ok).map(({ e: x, p }) => {
+              const on = multi.has(x.id), r = Math.round(p.horasRest)
+              return (
+                <button key={x.id} type="button" aria-pressed={on} onClick={() => cambiarMulti((s) => { if (on) s.delete(x.id); else s.add(x.id); return s })}
+                  className={`min-h-11 rounded-lg border px-3 text-left text-sm ${on ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                  <b>{x.codigo}</b> · {p.tipo} · <span className={r < 30 ? 'text-red-600' : r <= 150 ? 'text-amber-600' : 'text-slate-500'}>{r <= 0 ? `vencido ${-r} h` : `faltan ${r} h`}</span>
+                </button>
+              )
+            })}
+          </div>
+          {sinCart.length > 0 && <p className="mt-3 text-sm text-slate-500">Sin cartilla de PM (no entran en el consolidado): {sinCart.join(', ')}.</p>}
+          {kitsVarios.map(({ equipo, tipo: t, k }) => (
+            <p key={equipo.id} className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              <PackageCheck size={16} aria-hidden />{equipo.codigo} {t}: hay kit armado en almacén ({k.descripcion}, stock {k.stock_gds}). Revisa antes de pedir sus repuestos.
+            </p>
+          ))}
+        </Card>
+      )}
+      {modo === 'uno' && <Card className="p-5 mb-4">
         <div className="grid gap-3 sm:grid-cols-2 max-w-2xl">
           <Select label="Equipo" value={eqId} onChange={(ev) => elegir(ev.target.value, '')}>
             <option value="">Elegir equipo…</option>
@@ -163,22 +231,22 @@ export default function Pedidos() {
             </span>
           </p>
         )}
-      </Card>
+      </Card>}
 
       {e && !tipos.length && <Card className="p-5 mb-4 text-sm text-slate-500">Este equipo no tiene cartilla de PM cargada.</Card>}
 
-      {e && dupl.map(({ x, o }) => (
+      {dupl.map(({ x, o, eq }) => (
         <p key={`${x.id}${o.pm}`} role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden />
           <span>Ya existe SOLPED N° <b>{x.numero}</b>{x.cabecera?.emitida === false ? ' (borrador)' : ''} para el {o.pm} de {o.equipo} · {x.fecha} · pedida con horómetro {o.horometro} h.
-            {e.ultima_hora_pm == null ? ' El equipo no tiene último PM registrado: revisa si es del mismo ciclo.' : ' Revisa antes de pedir de nuevo.'}</span>
+            {eq.ultima_hora_pm == null ? ' El equipo no tiene último PM registrado: revisa si es del mismo ciclo.' : ' Revisa antes de pedir de nuevo.'}</span>
         </p>
       ))}
 
-      {e && (reps.length > 0 || filas?.bl.length > 0) && (
+      {((e && (reps.length > 0 || filas?.bl.length > 0)) || pms.length > 0) && (
         <Card className="p-5">
           <CardHeader
-            title={reps.length ? `Repuestos ${tipo} · ${e.codigo}` : `Backlogs aprobados · ${e.codigo}`}
+            title={!e ? `Pedido consolidado · ${pms.length} equipo${pms.length > 1 ? 's' : ''}` : reps.length ? `Repuestos ${tipo} · ${e.codigo}` : `Backlogs aprobados · ${e.codigo}`}
             subtitle="Marcados: lo que falta en almacén. Ajusta cantidades y genera la SOLPED (nada se guarda hasta Guardar/Imprimir/PDF)."
             action={<Button onClick={generar} disabled={!elegidos.length}><FilePlus2 size={16} />Generar SOLPED ({elegidos.length})</Button>}
           />

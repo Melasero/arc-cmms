@@ -44,9 +44,10 @@ export function sumarRepuestos(pms) {
     if (!c) { sinCartilla.add(p.equipo.codigo); continue }
     for (const r of c.repuestos) {
       const k = (r.c || r.d) + '|' + r.u
-      const t = tot.get(k) || { c: r.c, d: r.d, u: r.u, n: 0, para: [] }
+      const t = tot.get(k) || { c: r.c, d: r.d, u: r.u, n: 0, para: [], por: [] }
       t.n = Math.round((t.n + r.n) * 10) / 10
       t.para.push(`${p.equipo.codigo} ${p.tipo}`)
+      t.por.push({ eq: p.equipo.codigo, tipo: p.tipo, n: r.n })
       tot.set(k, t)
     }
   }
