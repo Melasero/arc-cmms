@@ -268,6 +268,40 @@ export function useAgregarRepuesto() {
   })
 }
 
+// Códigos de una SOLPED que no están en almacén: se crean con stock 0, o se vuelven a mostrar si estaban ocultos
+// (solo los ocultos en 0 y que no vienen de una unión: así ningún stock cambia sin pasar por un ajuste)
+export function useAltaCodigosSolped() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (filas) => {
+      const nuevos = new Map()
+      for (const f of filas) {
+        const pn = normCodigo(f.parte), d = f.descripcion.trim(), cod = f.parte.trim()
+        if (pn && !nuevos.has(pn)) nuevos.set(pn, { codigo: cod, descripcion: (d.startsWith(cod) && d.slice(cod.length).replace(/^\s*-\s*/, '')) || d })
+      }
+      if (!nuevos.size) return 0
+      const { data: hay, error } = await supabase.from('repuestos_gds').select('codigo_norm').in('codigo_norm', [...nuevos.keys()])
+      if (error) throw error
+      const existen = new Set(hay.map(r => r.codigo_norm))
+      const ins = [...nuevos].filter(([pn]) => !existen.has(pn))
+        .map(([pn, x]) => ({ franquicia: '', codigo: x.codigo, codigo_norm: pn, descripcion: x.descripcion, stock_gds: 0, en_almacen: true }))
+      if (ins.length) {
+        const { error: e1 } = await supabase.from('repuestos_gds').insert(ins)
+        if (e1) throw e1
+      }
+      let vueltos = []
+      if (existen.size) {
+        const { data, error: e2 } = await supabase.from('repuestos_gds').update({ en_almacen: true })
+          .in('codigo_norm', [...existen]).eq('en_almacen', false).eq('stock_gds', 0).is('alias_de', null).select('codigo_norm')
+        if (e2) throw e2
+        vueltos = data
+      }
+      return ins.length + new Set(vueltos.map(r => r.codigo_norm)).size
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['repuestos'] }),
+  })
+}
+
 // Comprime (máx. 900 px, JPEG) y rechaza lo que siga pesando más de 500 KB
 // Con gds ({ franquicia, codigo }) la foto va al repuesto del almacén; sin gds, al crítico
 export function useSubirImagenCritico() {

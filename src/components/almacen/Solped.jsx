@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Plus, Trash2, Printer, Search, PencilLine, Save, FileDown, FileSpreadsheet } from 'lucide-react'
+import { Plus, Trash2, Printer, Search, PencilLine, Save, FileDown, FileSpreadsheet, Copy } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { Input, Select } from '../ui/Input'
 import { useEquiposSelect } from '../../hooks/useOrdenes'
 import { normCodigo } from '../../lib/repuestos'
-import { useSolpeds, useGuardarSolped, useBorrarSolped } from '../../hooks/useRepuestos'
+import { useSolpeds, useGuardarSolped, useBorrarSolped, useAltaCodigosSolped } from '../../hooks/useRepuestos'
 import { excelSolpeds } from '../../lib/excelAlmacen'
 
 const hoy = () => new Date().toLocaleDateString('sv-SE')
@@ -113,6 +113,9 @@ export function Solped({ onClose, items, inicial, prellenado }) {
   const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : prellenado?.filas.length ? prellenado.filas : [filaVacia()])
   const equipos = useEquiposSelect().data ?? []
   const guardar = useGuardarSolped()
+  const alta = useAltaCodigosSolped()
+  const [altas, setAltas] = useState('')
+  const existentes = useSolpeds().data ?? []
   const porNorm = useMemo(() => new Map(items.map((i) => [i.codigo_norm, i])), [items])
   const setHdr = (k) => (e) => setH((x) => ({ ...x, [k]: e.target.value }))
   const setF = (i, patch) => setFilas((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)))
@@ -126,6 +129,8 @@ export function Solped({ onClose, items, inicial, prellenado }) {
   const valido = () => {
     if (!h.numero.trim()) { alert('Pon el N° de la solicitud de pedido.'); return false }
     if (!validas.length) { alert('Agrega al menos un repuesto con descripción.'); return false }
+    // Sin id se guarda por N°: si ese N° ya existe, se reemplazaría la otra SOLPED
+    if (!id && existentes.some((s) => s.numero === h.numero.trim()) && !confirm(`Ya existe la SOLPED N° ${h.numero.trim()} en el historial. Si sigues, se reemplaza por esta. ¿Continuar?`)) return false
     return true
   }
   // Guardar solo = borrador; imprimir o PDF la marcan como emitida. Todo queda en el histórico.
@@ -133,10 +138,17 @@ export function Solped({ onClose, items, inicial, prellenado }) {
     const cab = { ...h, emitida: emitida || !!h.emitida }
     setH(cab)
     guardar.mutate({ id, cabecera: cab, filas: validas }, {
-      onSuccess: (nid) => { setId(nid); if (msgOk) setAviso(msgOk) },
+      onSuccess: (nid) => {
+        setId(nid); if (msgOk) setAviso(msgOk)
+        const sinAlmacen = validas.filter((f) => normCodigo(f.parte) && !porNorm.has(normCodigo(f.parte)))
+        if (sinAlmacen.length) alta.mutate(sinAlmacen, {
+          onSuccess: (n) => n && setAltas(`${n} código${n === 1 ? '' : 's'} nuevo${n === 1 ? ' quedó' : 's quedaron'} en almacén con stock 0 (ya aparece${n === 1 ? '' : 'n'} en las búsquedas).`),
+          onError: (e) => alert('La SOLPED se guardó, pero no se pudieron dar de alta los códigos nuevos en almacén: ' + e.message),
+        })
+      },
       onError: (e) => alert('No se pudo guardar en el histórico: ' + e.message),
     })
-    if (!inicial) try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
+    if (!inicial?.id) try { localStorage.setItem(KEY, JSON.stringify({ numero: h.numero, solicitante: h.solicitante })) } catch { /* solo recuerda el último N° */ }
   }
   const guardarSolo = () => { if (valido()) alHistorico(`SOLPED N° ${h.numero} guardada${h.emitida ? '' : ' como borrador'}.`) }
   // Se guarda primero: aunque falle la ventana o el PDF, la SOLPED queda en el histórico
@@ -158,7 +170,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
   }
 
   return (
-    <Modal open onClose={onClose} title={inicial ? `Editar SOLPED N° ${inicial.numero}` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
+    <Modal open onClose={onClose} title={inicial?.id ? `Editar SOLPED N° ${inicial.numero}` : inicial ? `Nueva SOLPED (copia de la N° ${inicial.copiaDe})` : 'Solicitud de pedido (SOLPED)'} size="xl" safeClose>
       {prellenado?.avisos?.length > 0 && (
         <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-semibold">Ya pedidos o con stock — revisa si los quitas:</p>
@@ -216,6 +228,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
         </span>
       </div>
       {aviso && <p role="status" className="mt-2 text-sm text-emerald-700">{aviso}</p>}
+      {altas && <p role="status" className="mt-1 text-sm text-emerald-700">{altas}</p>}
     </Modal>
   )
 }
@@ -226,6 +239,11 @@ export function HistorialSolped({ onClose, onEditar }) {
   const borrar = useBorrarSolped()
   const [q, setQ] = useState('')
   const t = q.trim().toLowerCase()
+  // Copia sin id: al guardar crea una SOLPED nueva y la original no se toca
+  const duplicar = (x) => {
+    const numero = String(Math.max(0, ...data.map((s) => Number(s.numero) || 0)) + 1)
+    onEditar({ ...x, id: undefined, copiaDe: x.numero, numero, cabecera: { ...x.cabecera, numero, fecha: hoy(), emitida: false } })
+  }
   const vista = data.filter((x) => !t || [x.numero, x.cabecera?.solicitante, ...x.filas.flatMap((f) => [f.parte, f.descripcion, f.categoria])].some((v) => v?.toLowerCase().includes(t)))
   const alBorrar = (x) => {
     if (!confirm(`¿Borrar la SOLPED N° ${x.numero}? No se puede deshacer.`)) return
@@ -261,6 +279,7 @@ export function HistorialSolped({ onClose, onEditar }) {
                 {x.filas.some((f) => f.atencion === 'URGENTE') && <span className="rounded-full bg-red-50 text-red-700 text-[11px] font-medium px-2 py-0.5">Urgente</span>}
                 <span className="flex gap-1">
                   <Button variant="outline" size="sm" onClick={() => onEditar(x)}><PencilLine size={14} />Editar</Button>
+                  <Button variant="outline" size="sm" onClick={() => duplicar(x)} title="Crear una SOLPED nueva con los mismos ítems"><Copy size={14} />Duplicar</Button>
                   <Button variant="outline" size="sm" onClick={() => abrirImpresion(x.cabecera, x.filas)}><Printer size={14} />Reimprimir</Button>
                   <Button variant="outline" size="sm" onClick={() => excelSolpeds([x], `solped_${x.numero}.xlsx`, LOGO, MEJORA).catch(alert)}><FileSpreadsheet size={14} />Excel</Button>
                   <button type="button" onClick={() => alBorrar(x)} disabled={borrar.isPending} title="Borrar SOLPED"
