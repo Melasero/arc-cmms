@@ -45,32 +45,50 @@ export function rangoPeriodo(tipo, dia, mover = 0) {
   return { desde: isoDia(d), hasta: isoDia(h) }
 }
 
-// Vales no anulados entre desde y hasta (inclusive); ranking = repuestos de más a menos unidades netas (despachado − devuelto)
-export function resumenSalidas(salidas, desde, hasta) {
+// Vales no anulados entre desde y hasta (inclusive), opcionalmente de un solo equipo.
+// ranking = repuestos de más a menos unidades netas (despachado − devuelto), con clase ABC (A = 80 % de las unidades)
+// porEquipo = qué equipos consumen más; porDia = unidades por día. Solo lectura: no toca el stock.
+export function resumenSalidas(salidas, desde, hasta, equipo = null) {
   const lineas = []
   for (const s of salidas) {
     const fecha = s.fecha ?? s.created_at?.slice(0, 10)
     if (s.anulado || !fecha || fecha < desde || fecha > hasta) continue
-    for (const i of s.items ?? []) lineas.push({ ...i, fecha, vale: s.vale, neto: (Number(i.despachado) || 0) - (Number(i.devuelto) || 0) })
+    for (const i of s.items ?? []) {
+      const eq = i.equipo?.trim() || 'SIN EQUIPO'
+      if (!equipo || eq === equipo) lineas.push({ ...i, equipo: eq, fecha, vale: s.vale, neto: (Number(i.despachado) || 0) - (Number(i.devuelto) || 0) })
+    }
   }
-  const grupos = new Map()
+  const grupos = new Map(), equipos = new Map(), dias = new Map()
   for (const l of lineas) {
     const k = l.codigo_norm || textoAlias(l.descripcion)
-    const g = grupos.get(k) ?? { codigo: l.codigo ?? '', descripcion: l.descripcion ?? '', um: l.um ?? '', cantidad: 0, vales: new Set(), equipos: new Set() }
+    const g = grupos.get(k) ?? { clave: k, codigo_norm: l.codigo_norm ?? '', codigo: l.codigo ?? '', descripcion: l.descripcion ?? '', um: l.um ?? '', cantidad: 0, vales: new Set(), porEquipo: new Map() }
     g.cantidad += l.neto
     g.vales.add(l.vale)
-    if (l.equipo) g.equipos.add(l.equipo)
+    g.porEquipo.set(l.equipo, (g.porEquipo.get(l.equipo) ?? 0) + l.neto)
     grupos.set(k, g)
+    const e = equipos.get(l.equipo) ?? { equipo: l.equipo, unidades: 0, vales: new Set(), repuestos: new Set() }
+    e.unidades += l.neto
+    e.vales.add(l.vale)
+    e.repuestos.add(k)
+    equipos.set(l.equipo, e)
+    dias.set(l.fecha, (dias.get(l.fecha) ?? 0) + l.neto)
   }
   const ranking = [...grupos.values()]
-    .map((g) => ({ ...g, vales: g.vales.size, equipos: [...g.equipos].sort() }))
+    .map((g) => ({ ...g, vales: g.vales.size, porEquipo: [...g.porEquipo].map(([equipo, cantidad]) => ({ equipo, cantidad })).sort((a, b) => b.cantidad - a.cantidad),
+      equipos: [...g.porEquipo.keys()].filter((e) => e !== 'SIN EQUIPO').sort() }))
     .sort((a, b) => b.cantidad - a.cantidad || a.descripcion.localeCompare(b.descripcion))
+  const unidades = lineas.reduce((t, l) => t + l.neto, 0)
+  let acum = 0
+  for (const g of ranking) { g.abc = acum < 0.8 * unidades ? 'A' : acum < 0.95 * unidades ? 'B' : 'C'; acum += Math.max(0, g.cantidad) }
+  // un punto por día del rango (con 0 si no hubo salidas) para que la tendencia no salte días; hasta 1 año
+  const porDia = []
+  for (let d = new Date(desde + 'T00:00:00'); isoDia(d) <= hasta && porDia.length < 366; d.setDate(d.getDate() + 1)) porDia.push({ fecha: isoDia(d), unidades: dias.get(isoDia(d)) ?? 0 })
   lineas.sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.vale).localeCompare(String(b.vale)))
   return {
-    lineas, ranking,
+    lineas, ranking, porDia, unidades,
+    porEquipo: [...equipos.values()].map((e) => ({ ...e, vales: e.vales.size, repuestos: e.repuestos.size })).sort((a, b) => b.unidades - a.unidades),
     vales: new Set(lineas.map((l) => l.vale)).size,
-    unidades: lineas.reduce((t, l) => t + l.neto, 0),
-    equipos: new Set(lineas.map((l) => l.equipo).filter(Boolean)).size,
+    equipos: [...equipos.keys()].filter((e) => e !== 'SIN EQUIPO').length,
   }
 }
 
