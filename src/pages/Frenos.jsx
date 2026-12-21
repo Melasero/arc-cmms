@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AlertTriangle, Plus, Disc3, Clock, X, Search } from 'lucide-react'
+import { AlertTriangle, Plus, Disc3, Clock, X, Search, FileSpreadsheet } from 'lucide-react'
+import { FormatoSemanal } from '../components/frenos/FormatoSemanal'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
@@ -187,6 +188,7 @@ export default function Frenos() {
   const { equipos: todos, ultimos, isLoading, error } = useFrenosData()
   const equipos = todos.filter(e => e.estado !== 'fuera_servicio' && e.linea !== 'amarilla') // línea amarilla no tiene programa de frenos
   const [filtro, setFiltro] = useState('Todos')
+  const [formato, setFormato] = useState(false)
 
   const equiposFiltrados = equipos
     .filter(e => {
@@ -223,7 +225,9 @@ export default function Frenos() {
       <PageHeader
         title="Control de Frenos"
         subtitle={`Revisión de frenos — cada ${FRENOS_INTERVALO} días por equipo`}
+        action={<Button size="lg" onClick={() => setFormato(true)}><FileSpreadsheet size={16} /> Formato semanal (Excel)</Button>}
       />
+      {formato && <FormatoSemanal onClose={() => setFormato(false)} />}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 shrink-0">
         <KpiCard icon={Disc3} tone="slate" label="Total equipos" value={kpis.total} />
