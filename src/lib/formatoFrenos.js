@@ -98,3 +98,65 @@ export function llenarFormatoFrenos(plantilla, d) {
   for (const [rid, foto] of Object.entries(d.fotos ?? {})) if (foto) ponerFoto(files, rid, foto)
   return zipSync(files, { level: 6 })
 }
+
+// ── PDF (2 hojas A4 por equipo) ─────────────────────────────────────────────
+// Fondos = plantilla vacía renderizada (public/plantillas/frenos_p1/p2.jpg).
+// Coordenadas en puntos A4 medidas sobre el render de LibreOffice de la misma plantilla.
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+export function fechaCorta(iso, masDias = 0) { // formato de la celda: d-mmm-yy
+  const [y, m, d] = iso.split('-').map(Number)
+  const f = new Date(Date.UTC(y, m - 1, d + masDias))
+  return `${f.getUTCDate()}-${MESES[f.getUTCMonth()]}-${String(f.getUTCFullYear()).slice(2)}`
+}
+export function horaLarga(hm) { // formato de la celda: h:mm:ss AM/PM
+  const [h, m] = hm.split(':').map(Number)
+  return `${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')}:00 ${h < 12 ? 'a. m.' : 'p. m.'}`
+}
+const FOTO_CAJA = { rId4: [54.7, 153.5, 191.8, 294.9], rId5: [205.6, 152.7, 344.6, 297.2], rId6: [360.8, 152.7, 571.1, 296.9], rId2: [106.9, 353.7, 256.6, 519.2], rId3: [341.7, 349.0, 577.8, 515.1] }
+const XZ = [378.0, 401.3, 424.6, 448.0, 471.3, 485.3, 508.7, 532.0, 555.3, 578.7] // borde derecho PS1…PS10
+
+export function pdfFormatoFrenos(jsPDF, fondos, lista) {
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4' })
+  const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight()
+  const t = (txt, x, y, size, { bold = false, align = 'left', font = 'helvetica', color = 0 } = {}) => {
+    if (txt == null || txt === '') return
+    pdf.setFont(font, bold ? 'bold' : 'normal').setFontSize(size).setTextColor(color).text(String(txt), x, y, { align })
+  }
+  const n = v => (v === '' || v == null || isNaN(Number(v)) ? null : Number(v))
+  lista.forEach((d, i) => {
+    const horas = Math.max(0, Math.round((serialHora(d.horaFin) - serialHora(d.horaIni)) * 24 * 10) / 10)
+    const z = d.zapatas.map(n), hor = n(d.horometro)
+    // Hoja 1
+    if (i > 0) pdf.addPage()
+    pdf.addImage(fondos[0], 'JPEG', 0, 0, W, H, 'fondo1')
+    t(d.codigo, 208.4, 89.9, 7.6, { bold: true, align: 'center' })
+    t(hor == null ? '' : hor.toFixed(2), 502.4, 89.9, 7.6, { bold: true, align: 'center' })
+    t(fechaCorta(d.fecha), 502.4, 99.6, 7.6, { bold: true, align: 'center' })
+    t(fechaCorta(d.fecha, 7), 502.4, 109.3, 7.6, { bold: true, align: 'center' })
+    t(d.placa, 174.0, 118.9, 7.6)
+    t(horaLarga(d.horaIni), 502.4, 118.9, 7.6, { bold: true, align: 'center' })
+    t(horaLarga(d.horaFin), 502.4, 128.6, 7.6, { bold: true, align: 'center' })
+    z.forEach((v, k) => t(v, XZ[k], k < 2 ? 579.8 : 588.9, 6.9, { align: 'right' }))
+    t('X', 556.1, d.operativo ? 665.8 : 676.6, 6.1, { align: 'center' })
+    for (const [rid, foto] of Object.entries(d.fotos ?? {})) {
+      if (!foto || !FOTO_CAJA[rid]) continue
+      const [x0, y0, x1, y1] = FOTO_CAJA[rid]
+      const k = Math.min((x1 - x0) / foto.w, (y1 - y0) / foto.h) // encaja sin deformar, arriba a la izquierda como en el Excel
+      pdf.addImage(foto.bytes, 'JPEG', x0, y0, foto.w * k, foto.h * k)
+    }
+    // Hoja 2
+    pdf.addPage()
+    pdf.addImage(fondos[1], 'JPEG', 0, 0, W, H, 'fondo2')
+    t(d.codigo, 174.0, 77.0, 8.4, { bold: true, color: '#ff0000' })
+    t(hor ?? '', 472.8, 86.5, 7.6, { bold: true })
+    t(fechaCorta(d.fecha), 502.4, 96.1, 7.6, { bold: true, align: 'center' })
+    t(d.placa, 174.0, 105.8, 7.6)
+    t(d.horaIni, 472.8, 105.8, 7.6, { bold: true })
+    t(d.horaFin, 472.8, 115.5, 7.6, { bold: true })
+    t(horas ? `${horas} HRS` : '', 174.0, 125.3, 7.6, { font: 'times' })
+    d.cocada.forEach((v, k) => t(n(v), XZ[k], 307.4, 6.9, { align: 'right' }))
+    z.forEach((v, k) => t(v, XZ[k], k < 2 ? 362.1 : 371.2, 6.9, { align: 'right' }))
+    t('X', 533.5, d.operativo ? 630.4 : 641.2, 6.1)
+  })
+  return pdf.output('arraybuffer')
+}

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Download, Camera, Check } from 'lucide-react'
+import { Download, Camera, Check, FileText } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { useEquipos } from '../../hooks/useEquipos'
 import { useNeuCocada } from '../../hooks/useNeumaticos'
-import { llenarFormatoFrenos, cocadaDe, fotoJpeg, FOTOS } from '../../lib/formatoFrenos'
+import { llenarFormatoFrenos, pdfFormatoFrenos, cocadaDe, fotoJpeg, FOTOS } from '../../lib/formatoFrenos'
 
 const hoy = () => new Date().toLocaleDateString('en-CA') // AAAA-MM-DD en hora local
 const ZAPATAS_TPL = [11, 10, 12, 12, 11, 10] // valores que trae el formato de siempre
@@ -18,9 +18,14 @@ async function plantilla() {
     .then(b => new Uint8Array(b))
   return plantillaCache
 }
+let fondosCache // fondos JPG de las 2 hojas para el PDF
+const fondos = () => (fondosCache ??= Promise.all(['frenos_p1.jpg', 'frenos_p2.jpg'].map(f =>
+  fetch(`${import.meta.env.BASE_URL}plantillas/${f}`)
+    .then(r => { if (!r.ok) throw new Error('No se encontró el fondo del PDF de frenos'); return r.arrayBuffer() })
+    .then(b => new Uint8Array(b)))).catch(e => { fondosCache = null; throw e }))
 
 function descargar(bytes, nombre) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+  const url = URL.createObjectURL(new Blob([bytes], { type: nombre.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
   const a = Object.assign(document.createElement('a'), { href: url, download: nombre })
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
@@ -112,6 +117,15 @@ export function FormatoSemanal({ onClose }) {
   })
   const elegidos = volquetes.filter(e => datos[e.id])
 
+  const generarPdf = async lista => {
+    setGenerando(true); setError('')
+    try {
+      const [{ jsPDF }, fs] = await Promise.all([import('jspdf'), fondos()])
+      const bytes = pdfFormatoFrenos(jsPDF, fs, lista.map(eq => ({ ...datos[eq.id], codigo: eq.codigo, placa: eq.placa, fecha, horaIni, horaFin })))
+      descargar(bytes, lista.length === 1 ? `FRENOS ${lista[0].codigo} ${fecha}.pdf` : `FRENOS ${fecha} (${lista.length} equipos).pdf`)
+    } catch (e) { setError(e.message) } finally { setGenerando(false) }
+  }
+
   const generar = async lista => {
     setGenerando(true); setError('')
     try {
@@ -157,16 +171,18 @@ export function FormatoSemanal({ onClose }) {
         {elegidos.map(eq => (
           <div key={eq.id} className="flex flex-col gap-2">
             <TarjetaEquipo eq={eq} d={datos[eq.id]} set={c => setDatos(p => ({ ...p, [eq.id]: { ...p[eq.id], ...c } }))} />
-            <div className="flex justify-end">
-              <Button variant="secondary" onClick={() => generar([eq])} disabled={generando}><Download size={14} /> Descargar {eq.codigo}</Button>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => generarPdf([eq])} disabled={generando}><FileText size={14} /> PDF {eq.codigo}</Button>
+              <Button variant="secondary" onClick={() => generar([eq])} disabled={generando}><Download size={14} /> Excel {eq.codigo}</Button>
             </div>
           </div>
         ))}
 
         {error && <p className="text-sm text-red-600">{error}</p>}
         {elegidos.length > 1 && (
-          <div className="flex justify-end border-t border-slate-100 pt-3">
-            <Button onClick={() => generar(elegidos)} disabled={generando}><Download size={14} /> Descargar todos ({elegidos.length})</Button>
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <Button onClick={() => generarPdf(elegidos)} disabled={generando}><FileText size={14} /> PDF de todos ({elegidos.length})</Button>
+            <Button variant="secondary" onClick={() => generar(elegidos)} disabled={generando}><Download size={14} /> Excel de todos ({elegidos.length})</Button>
           </div>
         )}
       </div>
