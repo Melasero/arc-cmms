@@ -79,6 +79,8 @@ export default function Horometros() {
   const guardar = async () => {
     if (!cambios.length) return
     if (bajan.length && !confirm(`Estos equipos quedarían con un horómetro MENOR al actual:\n${bajan.map(e => `${e.codigo}: ${fmt(e.horas_uso)} → ${fmt(vals[e.id].horas)}`).join('\n')}\n\n¿Guardar igual?`)) return
+    const viejas = cambios.filter(e => e.fecha_horometro && (vals[e.id].fecha || fecha) < e.fecha_horometro.slice(0, 10))
+    if (viejas.length && !confirm(`Estos equipos quedarían con una FECHA anterior a la que ya tienen (revisa la columna Fecha del Excel):\n${viejas.map(e => `${e.codigo}: ${e.fecha_horometro.slice(0, 10)} → ${vals[e.id].fecha || fecha}`).join('\n')}\n\n¿Guardar igual?`)) return
     setGuardando(true); setMsg(null)
     const fallos = []
     for (const e of cambios) {

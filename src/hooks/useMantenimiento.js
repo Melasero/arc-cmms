@@ -100,10 +100,14 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
     if (e.horas_uso == null) continue
     const { nextHoras, horasRest, nextNum } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
     const base = e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy
+    let atrasado = false
     for (let k = 0; k < 40; k++) {
       const d = new Date(base + 'T12:00:00')
       d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest + k * intervaloPM(e.linea)) / horasDia(e.linea).prom))
-      const f = d.toISOString().slice(0, 10) < hoy ? hoy : d.toISOString().slice(0, 10)
+      const est = d.toISOString().slice(0, 10)
+      // con fecha de horómetro vieja varios PM caen en el pasado: solo uno se cuenta hoy, no se apilan
+      if (est < hoy) { if (atrasado) continue; atrasado = true }
+      const f = est < hoy ? hoy : est
       if (f > fin) break
       if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: tipoPM(nextNum + k, nextHoras + k * intervaloPM(e.linea), e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
         fecha: f, horometro: nextHoras + k * intervaloPM(e.linea), estado: k === 0 && horasRest < 0 ? 'vencido' : 'pendiente' })
