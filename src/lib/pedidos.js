@@ -1,0 +1,109 @@
+import { normCodigo } from './repuestos.js'
+import { numsEquipo } from './contraste.js'
+
+// Pestaña Pedidos: qué falta pedir y qué está en camino, por área. Cálculo puro, solo lectura.
+// cat = categoría con la que sale en la SOLPED cuando el pedido no es de un equipo
+export const AREAS = [
+  { k: 'volquetes', nombre: 'Volquetes', cat: 'REPUESTO VOLQUETES' },
+  { k: 'amarilla', nombre: 'Línea amarilla', cat: 'REPUESTOS LINEA AMARILLA' },
+  { k: 'camionetas', nombre: 'Camionetas', cat: 'REPUESTOS CAMIONETA' },
+  { k: 'pm', nombre: 'Mantenimiento PM', cat: 'MANTENIMIENTO PROGRAMADO' },
+  { k: 'llanteria', nombre: 'Llantería', cat: 'LLANTERIA' },
+  { k: 'consumibles', nombre: 'Consumibles', cat: 'CONSUMIBLE' },
+  { k: 'lubricantes', nombre: 'Lubricantes', cat: 'LUBRICANTE' },
+  { k: 'herramientas', nombre: 'Herramientas', cat: 'HERRAMIENTA PARA TALLER' },
+  { k: 'epp', nombre: 'EPP y uniformes', cat: 'EPP' },
+  { k: 'seguridad', nombre: 'Seguridad', cat: 'SEGURIDAD' },
+  { k: 'admin', nombre: 'Oficina y bienestar', cat: 'ADMINISTRACION' },
+  { k: 'otros', nombre: 'Sin clasificar', cat: '' },
+]
+
+export const plano = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+
+// La categoría la escribe una persona ("REPUESTO VOVLO", "EPP´S"): se reconoce por partes. El orden importa.
+const POR_CATEGORIA = [
+  ['pm', /PROGRAMADO/], ['llanteria', /LLANT|NEUMATIC/], ['herramientas', /HERRAMIENTA/], ['epp', /EPP|UNIFORME/], ['seguridad', /SEGURIDAD/],
+  ['lubricantes', /LUBRIC|GRASA|ACEITE|LIQUIDO/], ['consumibles', /CONSUMIBLE/], ['camionetas', /CAMIONETA/], ['amarilla', /AMARILLA/],
+  ['volquetes', /VOLQUETE|VOLVO|VOVLO/], ['admin', /ADMINISTRA|BIENESTAR|OFICINA|COSTOS|RESIDENCIA|FORMATERIA|PRESTAMO/],
+]
+// Sin categoría (texto libre del taller, código nunca pedido): por la descripción
+const POR_TEXTO = [
+  ['seguridad', /\bCONOS?\b|EXTINTOR|SENALIZ|LETRERO|CINTA (DE )?PELIGRO/],
+  ['epp', /GUANTE|\bLENTES?\b|CASCO|RESPIRADOR|OVEROL|CHALECO|ZAPATO|\bBOTAS?\b|TAPON(ES)? AUDIT|BARBIQUEJO|ARNES/],
+  ['llanteria', /^\W*(\d+ JUEGOS? DE )?(LLANTA|NEUMATICO)S?\b|CAMARAS? DE LLANTA|GUARDA ?CAMARA|^PARCHE |VIPAL|PITON DE LLANTA|CACHETES? DE NEUMATIC/],
+  ['herramientas', /\bGATAS?\b|BARRETILLA|CARRETILLA|SACA ?FILTRO|GRASERA|TECLE|\bLLAVE (MIXTA|DE IMPACTO|INGLESA|FRANCESA)|DESARMADOR|ALICATE|TALADRO|AMOLADORA|MULTIMETRO|^LIMAS? /],
+  ['lubricantes', /^\W*(\S+ - )?(ACEITE|GRASA|REFRIGERANTE|LIQUIDO DE FRENO|HIDROLINA|ATF|UREA|ADBLUE)\b/],
+  ['consumibles', /\bFOCO\b|OXIGENO|ACETILENO|BORNE DE BATERIA|HOJA DE SIERRA|\bCABLE (AUTOMOTRIZ|VULCANIZADO)|TRAPO|WAYPE|CINTILLO|CINTA AISLANTE|SOLDADURA|ELECTRODO|SILICONA|LIMPIA ?CONTACTO|AFLOJATODO|\bDISCO DE (CORTE|DESBASTE)|PLANCHAS? DE ACERO|ESCOBILLAS? DE ACERO/],
+  ['volquetes', /TOLVA|COMPUERTA|BALLESTA|\bF(H|M|MX) ?\d*\b/],
+]
+const buscar = (reglas, t) => reglas.find(([, re]) => re.test(t))?.[0]
+
+// lineas: Map n° de equipo → 'blanca' | 'amarilla'
+const deEquipo = (t, lineas) => {
+  for (const n of numsEquipo(t)) { const l = lineas.get(n); if (l) return l === 'amarilla' ? 'amarilla' : 'volquetes' }
+}
+export const areaDe = ({ categoria, descripcion }, lineas = new Map()) => {
+  const c = plano(categoria)
+  return buscar(POR_CATEGORIA, c) ?? deEquipo(c, lineas) ?? buscar(POR_TEXTO, plano(descripcion)) ?? 'otros'
+}
+// Muchos repuestos repiten su código al inicio de la descripción ("24931032 SERVO", "KNORR22223805" → "22223805 FILTRO")
+const sinCodigo = (cod, desc) => { const [w, ...resto] = desc.trim().split(/[\s-]+/); return w.length > 4 && resto.length && cod.endsWith(w) ? desc.trim().slice(w.length).replace(/^[\s-]+/, '') : desc }
+export const lineasDe = (equipos) => new Map(equipos.flatMap((e) => [...numsEquipo(e.codigo)].map((n) => [n, e.linea])))
+
+// Código → área con la que se pidió la última vez (los repuestos del almacén no traen área propia)
+export function areasPorCodigo(solpeds, vigente, lineas) {
+  const m = new Map()
+  for (const s of [...solpeds].sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''))) for (const it of s.items) {
+    const a = it.cod && areaDe(it, lineas)
+    if (a && a !== 'otros') m.set(vigente(it.cod), a)
+  }
+  return m
+}
+
+// demandas: [{ id, origen, codigo?, desc, n, u?, area, urgente?, eq?, nota, porAprobar?, ps? }] en orden de prioridad (la primera da el área).
+// Une todo lo que pide el mismo código vigente en UNA fila: el stock, el mínimo y lo que está en tránsito se descuentan una sola vez.
+// El consumo de 45 días (ALMACEN) ya incluye lo que gastan PM y backlogs: se toma el mayor, no la suma.
+// Una SOLPED con más de 60 días sin llegar NO se descuenta (taparía una falta real): la fila sale avisando que la confirmen (viejas).
+export function consolidar(demandas, { stockDe, pend }, hoy) {
+  const g = new Map()
+  for (const d of demandas) {
+    const cn = normCodigo(d.codigo), s = cn ? stockDe(d.codigo) : null, k = s ? s.cod : `x${d.id}`
+    const r = g.get(k) ?? { k, s, cod: s ? s.codigo : '', desc: sinCodigo(s?.codigo ?? '', s?.descripcion || d.desc || ''), u: d.u || 'UND', area: d.area, uso: 0, consumo: 0, porAprobar: 0, ps: s ? pend.get(s.cod) ?? [] : d.ps ?? [], dem: [] }
+    if (d.origen === 'ALMACEN') r.consumo += d.n
+    else if (d.porAprobar) r.porAprobar += d.n
+    else r.uso += d.n
+    r.dem.push(d)
+    g.set(k, r)
+  }
+  return [...g.values()].map(({ s, uso, consumo, porAprobar, ...r }) => {
+    const firme = Math.max(uso, consumo), minimo = s?.minimo ?? 0, stock = s ? s.stock : null
+    const viejas = r.ps.filter((p) => tramoDe(diasDe(p.fecha, hoy)) === 3), tr = r.ps.reduce((a, p) => a + (viejas.includes(p) ? 0 : p.falta), 0)
+    // sin necesidad firme pero bajo mínimo (ALMACEN con consumo 0) también cuenta como firme
+    const soloAprobar = !firme && r.dem.every((d) => d.porAprobar)
+    const necesita = Math.round(((soloAprobar ? porAprobar : firme) + minimo) * 10) / 10
+    return { ...r, stock, minimo, tr, viejas, necesita, falta: Math.max(0, Math.ceil(necesita - (stock ?? 0) - tr)), soloAprobar,
+      urgente: r.dem.some((d) => d.urgente), eqs: [...new Set(r.dem.flatMap((d) => (d.eq && !d.porAprobar) || (d.eq && soloAprobar) ? [d.eq] : []))] }
+  }).filter((r) => r.falta > 0)
+}
+
+export const TRAMOS = [['0 a 15 días', 15], ['16 a 30', 30], ['31 a 60', 60], ['más de 60', Infinity]]
+export const tramoDe = (dias) => TRAMOS.findIndex(([, max]) => (dias ?? Infinity) <= max)
+const diasDe = (f, hoy) => (f ? Math.max(0, Math.round((new Date(hoy + 'T00:00:00') - new Date(String(f).slice(0, 10) + 'T00:00:00')) / 864e5)) : null)
+
+// SOLPED emitidas con algo sin llegar, cada ítem con su área. solpeds: salida de asignar()
+export function enCamino(solpeds, lineas, hoy) {
+  return solpeds.flatMap((s) => {
+    if (s.cerrada) return []
+    const vivos = s.items.filter((it) => it.estado !== 'anulado' && it.cantidad > 0)
+    const items = vivos.filter((it) => it.cantidad > it.recibido).map((it) => ({ desc: it.descripcion ?? '', cod: it.cod, cantidad: it.cantidad, recibido: it.recibido, falta: it.cantidad - it.recibido, equipo: it.equipo ?? '', area: areaDe(it, lineas) }))
+    if (!items.length) return []
+    const dias = diasDe(s.fecha, hoy)
+    return [{ key: s.key, numero: s.numero, fecha: s.fecha, dias, tramo: tramoDe(dias), total: vivos.length, items }]
+  }).sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? '') || (Number(b.numero) || 0) - (Number(a.numero) || 0))
+}
+
+// Llantas en camino por tipo: se piden sin código ("LLANTAS POSTERIORES 12RX20 + CAMARAS")
+// shortcut: solo SOLPED de los últimos 60 días y con la palabra delantera/posterior; si se piden con código, usar el código
+export const llantasEnCamino = (camino, tipo) => camino.filter((s) => s.tramo < 3).flatMap((s) => s.items
+  .filter((it) => { const t = plano(it.desc); return /^\W*(LLANTA|NEUMATICO)S?\b/.test(t) && t.includes(tipo === 'delantero' ? 'DELANTER' : 'POSTERIOR') })
+  .map((it) => ({ numero: s.numero, fecha: s.fecha, falta: it.falta })))

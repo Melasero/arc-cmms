@@ -19,7 +19,7 @@ export function solpedsHistoricas(filas) {
     if (!r.numero || r.numero === 'SIN SOLPED') continue
     const s = m.get(r.numero) ?? { key: `x${r.numero}`, fuente: 'excel', numero: r.numero, fecha: r.fecha, items: [] }
     if (r.fecha && (!s.fecha || r.fecha < s.fecha)) s.fecha = r.fecha
-    s.items.push({ descripcion: r.descripcion, cantidad: Number(r.cant_solicitada) || 0, um: r.um, equipo: r.equipo || r.observacion, recibidoExcel: Number(r.cant_recibida) || 0, gr: r.gr, status: r.status })
+    s.items.push({ descripcion: r.descripcion, cantidad: Number(r.cant_solicitada) || 0, um: r.um, equipo: r.equipo || r.observacion, categoria: r.categoria, recibidoExcel: Number(r.cant_recibida) || 0, gr: r.gr, status: r.status })
     m.set(r.numero, s)
   }
   return [...m.values()]
@@ -28,7 +28,7 @@ export function solpedsHistoricas(filas) {
 // SOLPED de la app (los borradores no se han pedido: no entran)
 export const solpedsApp = (rows) => rows.filter((x) => x.cabecera?.emitida !== false).map((x) => ({
   key: `a${x.id}`, fuente: 'app', numero: x.numero, fecha: x.fecha,
-  items: x.filas.map((f) => ({ parte: f.parte, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 0, um: f.um, equipo: f.categoria })),
+  items: x.filas.map((f) => ({ parte: f.parte, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 0, um: f.um, equipo: f.categoria, categoria: f.categoria })),
 }))
 
 // Mismo N° en la app y en el Excel = la misma SOLPED: vale la del Excel (logística anota ahí lo recibido)

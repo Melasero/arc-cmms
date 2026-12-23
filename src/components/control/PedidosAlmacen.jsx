@@ -36,7 +36,7 @@ export function calcularPendientes(solpeds, vigente) {
 
 // Cálculo puro: lista "pedir ya", duplicados de código y SOLPED pendientes
 export function calcularPedidos({ salidas, almacen, solpeds, alias = [] }) {
-  const { fila, vigente } = resolverCodigos(almacen, alias) // fila con más stock por código: su mínimo es el que muestra Almacén
+  const { fila, vigente, stockDe } = resolverCodigos(almacen, alias) // fila con más stock por código: su mínimo es el que muestra Almacén
   const { pend, porSolped } = calcularPendientes(solpeds, vigente)
 
   // Consumo 30 y 45 días por código
@@ -51,8 +51,8 @@ export function calcularPedidos({ salidas, almacen, solpeds, alias = [] }) {
       const cod = vigente(l.codigo_norm) // vales de un código ya unido suman al correcto
       if (!cod) continue
       const neto = (Number(l.despachado) || 0) - (Number(l.devuelto) || 0)
-      const r = cons.get(cod) ?? { cod, codigo: cod !== normCodigo(l.codigo_norm) ? fila.get(cod)?.codigo ?? cod : l.codigo || cod, descripcion: l.descripcion, c30: 0, c45: 0, salidas30: 0 }
-      r.c45 += neto
+      const r = cons.get(cod) ?? { cod, codigo: cod !== normCodigo(l.codigo_norm) ? fila.get(cod)?.codigo ?? cod : l.codigo || cod, descripcion: l.descripcion, c30: 0, c45: 0, salidas30: 0, equipos: '' }
+      r.c45 += neto; r.equipos += ` ${l.equipo ?? ''}` // para qué equipos salió
       if (f >= c30) { r.c30 += neto; r.salidas30++ }
       cons.set(cod, r)
     }
@@ -87,10 +87,10 @@ export function calcularPedidos({ salidas, almacen, solpeds, alias = [] }) {
   }).filter((r) => r.otros.length)
 
   const grupos = [...porSolped.values()].map((g) => ({ ...g, dias: diasDesde(g.fecha) })).sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1))
-  return { lista, duplicados, grupos, pend, pendDe: (c) => pend.get(vigente(c)) ?? [] }
+  return { lista, duplicados, grupos, pend, solpeds, vigente, stockDe, pendDe: (c) => pend.get(vigente(c)) ?? [] }
 }
 
-// Datos de "Pedir ya" compartidos por el Centro de Control y Almacén (solo lectura)
+// Datos de "Pedir ya" compartidos por el Centro de Control, Almacén y Pedidos (solo lectura)
 // SOLPED (app + Excel histórico) con lo recibido por guías y el control manual; null mientras carga
 function useSolpedsAsignadas() {
   const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
@@ -103,21 +103,10 @@ function useSolpedsAsignadas() {
 export function usePedidos() {
   const alm = useAlmacen(), sal = useSalidas(), sol = useSolpedsAsignadas(), ali = useAliasCodigos()
   const res = useMemo(() => {
-    if (!alm.data || !sal.data || !sol.data) return null
+    if (!alm.data || !sal.data || !sol.data || !(ali.data || ali.error)) return null
     return calcularPedidos({ salidas: sal.data, almacen: alm.data, solpeds: sol.data, alias: ali.data ?? [] })
-  }, [alm.data, sal.data, sol.data, ali.data])
+  }, [alm.data, sal.data, sol.data, ali.data, ali.error])
   return { res, error: alm.error || sal.error || sol.error }
-}
-
-// Para Pedidos: stock por código vigente y lo que está en tránsito, sin cargar los vales de salida
-export function usePendientes() {
-  const alm = useAlmacen(), sol = useSolpedsAsignadas(), ali = useAliasCodigos()
-  const res = useMemo(() => {
-    if (!alm.data || !sol.data || !ali.data) return null
-    const r = resolverCodigos(alm.data, ali.data)
-    return { ...r, pend: calcularPendientes(sol.data, r.vigente).pend, solpeds: sol.data }
-  }, [alm.data, sol.data, ali.data])
-  return { res, error: alm.error || sol.error || ali.error }
 }
 
 // sel = [{ cod, codigo, descripcion, cantidad }] → filas del editor SOLPED + avisos de lo que ya está pedido

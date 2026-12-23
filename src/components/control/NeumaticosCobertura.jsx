@@ -17,7 +17,7 @@ const DIAS_VIEJO = 30
 const HOY = () => new Date().toISOString().slice(0, 10)
 const diasEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5)
 
-function useCoberturaData() {
+export function useCoberturaData() {
   return useQuery({
     queryKey: ['neu_cobertura'],
     queryFn: async () => {
