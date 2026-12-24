@@ -19,7 +19,9 @@ export function RepuestoPM({ f, propia, abrir }) {
     <li className="py-1.5">
       <p><b>{num(f.n)} {f.u}</b> · {f.cod} {f.desc}</p>
       <p className="mt-1 flex flex-wrap gap-1">
-        {f.hay > 0 && <span className={`${CHIP} bg-emerald-100 text-emerald-900`}>En almacén {num(f.hay)}</span>}
+        {f.hay > 0
+          ? <span className={`${CHIP} ${f.queda > 0 ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 font-bold text-red-900'}`}>Usa {num(f.hay)} de {num(f.antes)} · {f.queda > 0 ? `${f.queda === 1 ? 'queda' : 'quedan'} ${num(f.queda)}` : 'aquí se acaba'}</span>
+          : <span className={`${CHIP} bg-slate-200 text-slate-800`}>{f.stock > 0 ? `Ya no queda: ${f.stock === 1 ? 'el único se usa' : `los ${num(f.stock)} se usan`} antes` : 'Sin stock en almacén'}</span>}
         {f.de.map((d) => <span key={d.numero} className={`${CHIP} bg-sky-100 text-sky-900`}>{d.numero === propia ? 'En esta SOLPED' : `En SOLPED ${d.numero}`} {num(d.n)}</span>)}
         {f.sin > 0 && <span className={`${CHIP} bg-amber-200 font-bold text-amber-950`}>Falta pedir {num(f.sin)}</span>}
       </p>
@@ -30,7 +32,7 @@ export function RepuestoPM({ f, propia, abrir }) {
   )
 }
 
-// pms = próximos PM de toda la flota, del más cercano al más lejano. clave = key de la SOLPED en res.solpeds.
+// pms = PM proyectados de toda la flota, del más cercano al más lejano (el primero de cada equipo es su próximo PM). clave = key de la SOLPED en res.solpeds.
 // filas/setFilas = las del editor; sin ellas (SOLPED del Excel de logística) solo se mira
 export function RevisionSolped({ res, kits, pms, equipo, clave, filas, setFilas, emitida = true }) {
   const sol = res.solpeds.find((s) => s.key === clave) ?? { numero: 'nueva', fecha: hoyStr(), items: [] }
@@ -50,9 +52,9 @@ export function RevisionSolped({ res, kits, pms, equipo, clave, filas, setFilas,
   }
   for (const it of sol.items) { const g = it.cod && pedido.get(res.vigente(it.cod)); if (g) g.llego += it.recibido }
   for (const y of lista) for (const f of y.filas) for (const d of f.de) if (d.numero === sol.numero) {
-    const us = pedido.get(f.norm)?.usos, u = us?.find((o) => o.eq === y.e.codigo)
+    const us = pedido.get(f.norm)?.usos, u = us?.find((o) => o.y === y)
     if (u) u.n += d.n
-    else us?.push({ eq: y.e.codigo, pm: y.p.tipo, n: d.n, u: f.u })
+    else us?.push({ y, eq: y.e.codigo, pm: y.p.tipo, n: d.n, u: f.u })
   }
   const unidad = [...pedido.values()].filter((g) => g.usos.some((u) => (u.u === 'GAL') !== (g.um === 'GAL')))
 
@@ -87,7 +89,7 @@ export function RevisionSolped({ res, kits, pms, equipo, clave, filas, setFilas,
             {[...pedido].map(([c, g]) => {
               const sobra = g.n - g.llego - g.usos.reduce((a, u) => a + u.n, 0)
               return <li key={c}><b>{num(g.n)} {g.um}</b> · {g.desc}<br />
-                {g.usos.length ? g.usos.map((u) => `${u.eq} ${u.pm}: ${num(u.n)}`).join(' · ') : 'Ningún próximo PM lo necesita de aquí'}
+                {g.usos.length ? g.usos.map((u) => `${u.eq} ${u.pm}: ${num(u.n)}`).join(' · ') : 'Ningún PM que viene lo necesita de aquí'}
                 {g.llego > 0 && ` · ya llegó ${num(g.llego)}`}{g.usos.length > 0 && sobra > 0.05 && ` · sobra ${num(sobra)}`}</li>
             })}
           </ul>

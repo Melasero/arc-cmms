@@ -297,7 +297,7 @@ export default function Monoxido() {
             </button>
           ))}
         </div>
-        <Button variant="secondary" size="sm" onClick={() => setFormato(true)}><Printer size={14} /> Formato de control</Button>
+        <Button onClick={() => setFormato(true)}><Printer size={16} /> Formato de control</Button>
         <FormatoMonoxido open={formato} onClose={() => setFormato(false)} equipos={equipos} />
       </div>
 

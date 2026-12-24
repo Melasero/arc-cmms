@@ -10,7 +10,10 @@ import { conProximoPM, solpedsDelPM } from '../components/pedidos/PedidoPM'
 import { RepuestoPM, RevisionSolped, SolpedExcel, filaFaltante } from '../components/pedidos/RevisionSolped'
 import { Solped } from '../components/almacen/Solped'
 import { preparacionPM } from '../lib/pedidos'
-import { cartillaDe } from '../data/cartillasPM'
+import { usoDiario } from '../lib/programaPM'
+import { CUBRE, ENTREGA_DIAS, HORIZONTE, fechasPM, loQueSeAcaba, proyectarPM } from '../lib/proyeccion'
+import { codigoDe } from '../lib/contraste'
+import { sumar } from '../lib/predictivo'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -155,19 +158,10 @@ function HorometroCell({ equipo }) {
   )
 }
 
-// Modal para registrar ejecución de PM
-// Fecha estimada en que se alcanzan las horas restantes, según las horas/día de la línea
-function fechaEstimada(horasRest, base, linea) {
-  const HORAS_DIA = horasDia(linea)
-  if (horasRest == null) return null
-  const f = (hd) => {
-    const d = new Date(base ? String(base).slice(0, 10) + 'T12:00:00' : Date.now())
-    d.setDate(d.getDate() + Math.max(0, Math.ceil(horasRest / hd)))
-    return d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit' })
-  }
-  return { prom: f(HORAS_DIA.prom), desde: f(HORAS_DIA.max), hasta: f(HORAS_DIA.min) }
-}
+const hoyLocal = () => new Date().toLocaleDateString('sv')
+const dm = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
 
+// Modal para registrar ejecución de PM
 function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, base, onClose }) {
   const [horometro, setHorometro] = useState(String(nextHoras ?? currentHoras ?? ''))
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10))
@@ -400,7 +394,7 @@ function ModalCorregirCiclo({ equipo, pmDone, base, onClose }) {
   )
 }
 
-function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
+function EquipoRow({ equipo, hDia, pmDone, base, fechas, onHistorial, onRegistrar }) {
   const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
@@ -413,7 +407,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
       title="Corregir último PM" aria-label={`Corregir último PM de ${equipo.codigo}`}
       className="rounded p-1 text-slate-400 hover:bg-sky-50 hover:text-sky-600 cursor-pointer"><Pencil size={13} /></button>
   )
-  const fechaEst = fechaEstimada(horasRest, equipo.fecha_horometro, equipo.linea)
+  const fechaEst = horasRest == null ? null : fechasPM(equipo, horasRest, hDia, hoyLocal())
   const nivel = nivelDe(horasRest)
   const rowBg = `border-l-4 ${nivel ? NIVELES[nivel].row : 'border-l-transparent'} ${nivel === 'ok' || !nivel ? 'hover:bg-slate-50/80' : ''}`
 
@@ -473,8 +467,9 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
           )}
         </div>
         {fechaEst && (
-          <p className="text-xs text-slate-500 mt-1 tabular-nums" title={`Según ${horasDia(equipo.linea).min}–${horasDia(equipo.linea).max} h/día de trabajo`}>
-            {horasRest <= 0 ? 'Debió ser: ya vencido' : <>≈ <b className="text-slate-700">{fechaEst.prom}</b> <span className="text-slate-500">({fechaEst.desde} – {fechaEst.hasta})</span></>}
+          <p className="text-xs text-slate-500 mt-1 tabular-nums" title={`Según ${hDia.toLocaleString('es-PE', { maximumFractionDigits: 1 })} h/día de este equipo`}>
+            {horasRest <= 0 ? 'Debió ser: ya vencido' : fechaEst.parado ? <>Parado: no antes del <b className="text-slate-700">{dm(fechaEst.prom)}</b></>
+              : <>≈ <b className="text-slate-700">{dm(fechaEst.prom)}</b> <span className="text-slate-500">({dm(fechaEst.desde)} – {dm(fechaEst.hasta)})</span></>}
           </p>
         )}
       </td>
@@ -486,7 +481,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
   )
 }
 
-function TablaLinea({ equipos, pmCounts, pmBase, pmFechas, linea, filtro, busqueda }) {
+function TablaLinea({ equipos, hDia, pmCounts, pmBase, pmFechas, linea, filtro, busqueda }) {
   const [modalRegistrar, setModalRegistrar] = useState(null) // { equipo, nextNum, tipo }
   const [modalHistorial, setModalHistorial] = useState(null) // { equipo, pmDone }
 
@@ -552,6 +547,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, pmFechas, linea, filtro, busque
               <EquipoRow
                 key={e.id}
                 equipo={e}
+                hDia={hDia(e)}
                 pmDone={done(e)}
                 base={pmBase[e.id]}
                 fechas={pmFechas[e.id]}
@@ -682,7 +678,7 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, busqueda }) {
   const [borr, setBorr] = useState({}) // repuestos editados sin guardar
   const tabsVista = (
     <div role="group" aria-label="Vista del proyectado" className="inline-flex rounded-lg border border-slate-200 overflow-hidden mb-4">
-      {[['programa', 'Programa', CalendarDays], ['repuestos', 'Repuestos a pedir', Package], ['editar', 'Editar repuestos', Pencil]].map(([v, l, I], i) => (
+      {[['programa', 'Programa', CalendarDays], ['repuestos', 'Repuestos a pedir', Package], ['editar', 'Editar cartillas', Pencil]].map(([v, l, I], i) => (
         <button key={v} onClick={() => setVista(v)} aria-pressed={vista === v}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold cursor-pointer ${i ? 'border-l border-slate-200' : ''} ${vista === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}><I size={14} /> {l}</button>
       ))}
@@ -731,7 +727,41 @@ const PREPARACION = {
   pedido: { txt: 'Pedido hecho', Icon: Truck, caja: 'border-sky-300 bg-sky-50', icono: 'bg-sky-600', color: 'text-sky-800' },
   falta: { txt: 'Falta pedir', Icon: ShoppingCart, caja: 'border-dashed border-amber-400 bg-amber-50', icono: 'bg-amber-600', color: 'text-amber-800' },
 }
-function PreparacionPM({ todos, pmCounts, visible }) {
+// Qué repuestos de PM no alcanzan en los próximos meses, con quién se acaban y hasta cuándo pedirlos (toda la flota)
+function LoQueSeAcaba({ pedir, vienen, parados, onPedir }) {
+  const n = (x) => x.toLocaleString('es-PE', { maximumFractionDigits: 1 }), pm = (y) => <b>{y.p.tipo} de {y.e.codigo} ({dm(y.fecha)})</b>
+  const semana = pedir.filter(r => r.antes <= sumar(hoyLocal(), 7))
+  const fila = (r) => (
+    <li key={r.norm} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="text-sm font-bold text-slate-900">{r.cod} {r.desc}</p>
+        <p className="mt-0.5">{r.stock > 0 ? <>Hay {n(r.stock)} {r.u}. {r.acaba && <>Se {r.stock === 1 ? 'acaba' : 'acaban'} en el {pm(r.acaba)}. </>}</> : 'No hay en almacén. '}
+          {r.viene.length > 0 && `${r.viene[0][1] === 1 ? 'Ya viene' : 'Ya vienen'} ${r.viene.map(([num, c]) => `${n(c)} en la SOLPED ${num}`).join(' y ')}. `}
+          {r.falta === r.acaba ? 'Ahí ya no alcanza.' : <>No alcanza para el {pm(r.falta)}.</>}
+          {r.total > r.pedir && ` En ${HORIZONTE} días harán falta ${n(r.total)}.`}
+          {r.viejas.length > 0 && ` Pedido antiguo por confirmar: SOLPED ${r.viejas.map(v => v.numero).join(', ')}.`}</p>
+      </div>
+      <p className={`rounded-full px-2.5 py-1 font-bold ${r.atraso || r.antes <= hoyLocal() ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-950'}`}>{r.antes <= hoyLocal() ? 'Pedir hoy' : `Pedir hasta el ${dm(r.antes)}`}</p>
+      <button type="button" onClick={() => onPedir([r])} aria-label={`Pedir ${r.pedir} ${r.u} de ${r.cod}`}
+        className="min-h-11 cursor-pointer rounded-lg border border-amber-700 bg-white px-3 text-sm font-semibold text-amber-900 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Pedir {n(r.pedir)} {r.u}</button>
+    </li>
+  )
+  return (
+    <div className="mb-3 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h3 className="flex-1 basis-56 text-sm font-bold text-slate-900">Lo que se va a acabar primero</h3>
+        {semana.length > 1 && <button type="button" onClick={() => onPedir(semana)}
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-amber-700 px-3 text-sm font-semibold text-white hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1"><ShoppingCart size={16} aria-hidden />Pedir los {semana.length} de esta semana</button>}
+      </div>
+      {pedir.length ? <ul className="divide-y divide-slate-200">{pedir.slice(0, 3).map(fila)}</ul> : <p className="py-1">Los repuestos alcanzan para todos los PM de los próximos {HORIZONTE} días.</p>}
+      {pedir.length > 3 && <details className="border-t border-slate-200"><summary className="cursor-pointer py-3 text-sm font-semibold">Ver {pedir.length === 4 ? 'uno más' : `los otros ${pedir.length - 3}`}</summary><ul className="divide-y divide-slate-200">{pedir.slice(3).map(fila)}</ul></details>}
+      <p className="mt-1 text-slate-600">PM de los próximos {HORIZONTE} días según las horas por día de cada equipo. Cada pedido cubre {CUBRE} días, para no comprar todo de golpe.{vienen > 0 && ` ${vienen === 1 ? 'Otro repuesto depende' : `Otros ${vienen} dependen`} de una SOLPED que ya está en camino.`}
+        {parados.length > 0 && ` De los equipos parados (${parados.join(', ')}) solo cuenta su próximo PM.`} La fecha para pedir supone {ENTREGA_DIAS} días de entrega, la más lenta de solo 4 que se pudieron medir.</p>
+    </div>
+  )
+}
+
+function PreparacionPM({ todos, pmCounts, hDia, visible }) {
   const { res, error } = usePedidos()
   const kits = useKitsPM()
   const solApp = useSolpeds().data
@@ -743,9 +773,9 @@ function PreparacionPM({ todos, pmCounts, visible }) {
   if (err) return <p className="mb-4 text-sm text-red-700">No se pudo revisar los repuestos de los PM: {err.message}</p>
   if (!res || !kits.data) return <p className="mb-4 text-sm text-slate-500">Revisando repuestos de los próximos PM...</p>
   const prox = conProximoPM(todos, pmCounts)
-  // el reparto se hace con toda la flota; el filtro de la página solo decide qué se muestra
-  const pms = prox.filter(x => x.ok).sort((a, b) => a.p.horasRest - b.p.horasRest).map(x => ({ ...x, reps: cartillaDe(x.e, x.p.tipo).repuestos }))
-  const lista = preparacionPM(pms, kits.data, res, new Date().toLocaleDateString('sv-SE')).filter(x => visible(x.e, x.p))
+  // el reparto se hace con todos los PM que vienen de toda la flota, por fecha; el filtro de la página solo decide qué se muestra
+  const hoy = hoyLocal(), pms = proyectarPM(prox, hDia, hoy), reparto = preparacionPM(pms, kits.data, res, hoy)
+  const lista = reparto.filter(x => x.k === 0 && visible(x.e, x.p))
   const sinCartilla = prox.filter(x => x.p && !x.ok && visible(x.e, x.p)).map(x => x.e.codigo)
   if (!lista.length && !sinCartilla.length && !abierta) return null
   const abrir = (e, numero) => {
@@ -755,6 +785,13 @@ function PreparacionPM({ todos, pmCounts, visible }) {
   const pedirFalta = (e, p, sin) => setAbierta({ equipo: e.id, prellenado: {
     filas: sin.map(f => filaFaltante(f, e, p)), origen: [{ equipo: e.codigo, pm: p.tipo, horometro: Math.round(e.horas_uso ?? 0) }],
     avisos: sin.flatMap(f => f.viejas.map(v => `${f.cod} ${f.desc} — en la SOLPED N° ${v.numero} del ${v.fecha.split('-').reverse().join('/')}, faltan ${v.falta}`)),
+  } })
+  // SOLPED con lo que se acaba en el horizonte: una fila por repuesto con la cantidad para los PM de CUBRE días
+  const pedirAcaba = (rs) => setAbierta({ equipo: rs[0].falta.e.id, prellenado: {
+    filas: rs.map(r => filaFaltante({ ...r, sin: r.pedir }, { codigo: 'MANTENIMIENTO PROGRAMADO' }, { tipo: `PM de ${CUBRE} días` })),
+    origen: [...new Set(rs.flatMap(r => r.pms))].filter(y => y.k === 0).map(y => ({ equipo: y.e.codigo, pm: y.p.tipo, horometro: Math.round(y.e.horas_uso ?? 0) })),
+    avisos: rs.flatMap(r => [...r.viejas.map(v => `${r.cod} ${r.desc} — en la SOLPED N° ${v.numero} del ${v.fecha.split('-').reverse().join('/')}, faltan ${v.falta}`),
+      ...(solApp ?? []).filter(s => s.cabecera?.emitida === false && s.filas?.some(f => codigoDe(f) && res.vigente(codigoDe(f)) === r.norm)).map(s => `${r.cod} ${r.desc} — ya está en el borrador N° ${s.numero}`)]),
   } })
   const revision = (props) => <RevisionSolped res={res} kits={kits.data} pms={pms} equipo={abierta.equipo} {...props} />
   const cerca = lista.filter(x => x.p.horasRest <= 150) // críticos y próximos; el resto, con el botón
@@ -769,8 +806,9 @@ function PreparacionPM({ todos, pmCounts, visible }) {
           className="ml-auto cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
           {verTodos ? 'Ver solo los próximos 150 h' : `Ver los ${lista.length} equipos`}</button>}
       </div>
+      <LoQueSeAcaba {...loQueSeAcaba(reparto, hoy)} parados={prox.filter(x => x.ok && x.e.estado !== 'operativo').map(x => x.e.codigo)} onPedir={pedirAcaba} />
       <ul className="grid grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {(hayMas && !verTodos ? cerca : lista).map(({ e, p, estado, kit, filas, solpeds }) => {
+        {(hayMas && !verTodos ? cerca : lista).map(({ e, p, fecha, parado, estado, kit, filas, solpeds }) => {
           const { txt, Icon, caja, icono, color } = PREPARACION[estado]
           const sin = filas.filter(f => f.sin > 0), enAlm = filas.filter(f => f.hay >= f.n).length, h = Math.round(p.horasRest)
           const partes = [[enAlm, 'en almacén', 'bg-emerald-600'], [filas.length - enAlm - sin.length, 'en SOLPED', 'bg-sky-500'], [sin.length, sin.length === 1 ? 'falta pedir' : 'faltan pedir', 'bg-amber-500']].filter(([n]) => n)
@@ -783,7 +821,7 @@ function PreparacionPM({ todos, pmCounts, visible }) {
                   <p className="flex flex-wrap items-center gap-x-2 font-semibold text-slate-800">{e.codigo} <PmBadge tipo={p.tipo} /></p>
                   <p className={`text-base font-bold leading-tight ${color}`}>{kit ? 'Kit armado' : estado === 'falta' ? `${txt} ${sin.length}` : txt}</p>
                 </div>
-                <p className="shrink-0 text-right"><b className={h < 30 ? 'text-red-700' : ''}>{h <= 0 ? `Vencido ${-h} h` : `En ${h} h`}</b><br />aprox. {fechaEstimada(p.horasRest, e.fecha_horometro, e.linea).prom}</p>
+                <p className="shrink-0 text-right"><b className={h < 30 ? 'text-red-700' : ''}>{h <= 0 ? `Vencido ${-h} h` : `En ${h} h`}</b><br />{h <= 0 ? 'Toca ya' : `${parado ? 'Parado, desde' : 'aprox.'} ${dm(fecha)}`}</p>
               </div>
               {kit ? <p className="mt-2">{kit.descripcion}{kit.ubicacion && ` · ${kit.ubicacion}`}</p> : <>
                 <div className="mb-1 mt-2 flex h-2 gap-0.5" aria-hidden>{partes.map(([n, t, c]) => <div key={t} className={`rounded-full ${c}`} style={{ flexGrow: n }} />)}</div>
@@ -828,6 +866,7 @@ export default function Mantenimiento() {
   const [estadoF, setEstadoF] = useState('todos') // 'operativo' | 'inoperativo' | 'todos'
   const [mensual, setMensual] = useState(false)
   const { equipos: todos, pmCounts, pmBase, pmFechas, pmHechos, isLoading, error } = usePlanPM()
+  const uso = usoDiario(pmHechos), hDia = (e) => uso[e.id] ?? horasDia(e.linea).prom // ritmo real del equipo; sin historial, el de su línea
   // fuera_servicio siempre oculto; el resto se muestra todos por defecto (En vivo no afecta PM)
   const base = todos.filter(e => e.estado !== 'fuera_servicio')
   const equipos = estadoF === 'todos' ? base : base.filter(e => (e.estado === 'operativo') === (estadoF === 'operativo'))
@@ -905,11 +944,11 @@ export default function Mantenimiento() {
         <PlanMensual equipos={equipos} hechos={pmHechos} pmCounts={pmCounts} pmBase={pmBase} busqueda={busqueda} />
       )}
       {!isLoading && !error && !mensual && (
-        <PreparacionPM todos={todos} pmCounts={pmCounts} visible={(e, p) => equipos.includes(e) && (linea === 'todas' || e.linea === linea)
+        <PreparacionPM todos={todos} pmCounts={pmCounts} hDia={hDia} visible={(e, p) => equipos.includes(e) && (linea === 'todas' || e.linea === linea)
           && (!filtro || nivelDe(p.horasRest) === filtro) && e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase())} />
       )}
       {!isLoading && !error && !mensual && (
-        <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
+        <TablaLinea equipos={equipos} hDia={hDia} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
       )}
     </div>
   )

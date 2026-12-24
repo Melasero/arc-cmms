@@ -11,6 +11,8 @@ import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import { desgastePeriodo } from '../lib/desgaste'
 import { pedidoLlanta } from '../lib/pedidos'
+import { cuentaLlantas, gastoLlanta, proyectarLlantas, ENTREGA } from '../lib/pedirLlantas'
+import { horasDia } from '../hooks/useMantenimiento'
 import { useSolpedsAsignadas } from '../components/control/PedidosAlmacen'
 import { useNeuCocada, useNeuSimulado, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, cocadaNueva, useNeuStock, useEditarNeuStock, NEU_PARAMS } from '../hooks/useNeumaticos'
 
@@ -910,16 +912,52 @@ const ESTADO_PEDIDO = {
   llego: { txt: 'Ya llegó', Icon: CheckCircle2, caja: 'border-emerald-300 bg-emerald-50', icono: 'bg-emerald-600', color: 'text-emerald-800' },
   sin: { txt: 'Aún sin pedido', Icon: ShoppingCart, caja: 'border-dashed border-amber-400 bg-amber-50', icono: 'bg-amber-600', color: 'text-amber-800' },
 }
+const ddmm = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
+
+// Cuántas pedir, hasta cuándo y a qué equipos alcanza lo que hay
+function ProyeccionLlantas({ p }) {
+  const { pedir, luego, sueltas, mes } = p
+  // Cada equipo sale una vez, en la línea de lo último que lo completa (almacén va primero: si es lo último, alcanza solo con eso)
+  const cubiertos = Object.entries(Object.groupBy(p.equipos.filter(x => x.faltan === 0), x => x.de.at(-1)))
+  return (
+    <div className="mt-2 space-y-1.5 text-xs text-slate-700">
+      <p className={`inline-block rounded-full px-3 py-1 text-base font-bold ${!pedir ? 'bg-emerald-100 text-emerald-900' : pedir.ya ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>
+        {!pedir ? 'No hace falta pedir' : `Pedir ${pedir.cantidad} ${pedir.ya ? 'hoy' : `hasta el ${ddmm(pedir.antes)}`}`}
+      </p>
+      {pedir && <p className="font-semibold">Para {pedir.codigos.join(', ')}: {pedir.codigos.length > 1 ? 'el primer cambio toca' : 'le toca cambio'} aprox. el {ddmm(pedir.cambio)}</p>}
+      {cubiertos.map(([de, xs]) => (
+        <p key={de}>{de === 'almacén' ? 'Lo que hay alcanza para' : `La SOLPED ${de} cubre`}: {xs.map(x => `${x.codigo} (${ddmm(x.fecha)})`).join(', ')}</p>
+      ))}
+      {luego && <p>El siguiente cambio sin llantas es el {ddmm(luego)}; ese pedido puede esperar.</p>}
+      {sueltas.length > 0 && <p>Revisar una sola llanta: {sueltas.map(x => `${x.codigo} P${x.pos} (${x.mm} mm)`).join(', ')}. No se pide el juego entero.</p>}
+      {mes > 0 && <p>Gasto normal: unas {mes} al mes</p>}
+    </div>
+  )
+}
+
 function PedidoLlantas() {
   const { data, error } = useSolpedsAsignadas()
+  const { data: sim, error: errSim } = useNeuSimulado(true)
+  const { data: stock, error: errStock } = useNeuStock()
   if (error) return <p className="self-center text-sm text-red-700">No se pudo leer las SOLPED: {error.message}</p>
   if (!data) return <p className="self-center text-sm text-slate-500">Buscando pedidos de llantas...</p>
   const hoy = new Date().toLocaleDateString('sv-SE')
+  const hDia = (e) => sim.uso[e.id] ?? horasDia(e.linea).prom
+  const fallo = errSim || errStock
   return (
-    <ul className="grid min-w-0 flex-1 basis-full grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:basis-0 2xl:grid-cols-4" aria-label="Pedido de llantas">
+    <div className="min-w-0 basis-full">
+    {fallo && <p className="mb-2 text-sm text-red-700">No se pudo calcular cuándo pedir llantas: {fallo.message}</p>}
+    <ul className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 xl:grid-cols-4" aria-label="Pedido de llantas">
       {Object.entries(TITULO_TIPO).map(([tipo, titulo]) => {
         const { estado, solpeds } = pedidoLlanta(data, tipo, hoy)
         const { txt, Icon, caja, icono, color } = ESTADO_PEDIDO[estado]
+        const quedan = stock?.[tipo]?.cantidad
+        const cuenta = cuentaLlantas(solpeds, quedan)
+        let proy = null
+        if (sim && stock) {
+          const { mmh, n } = gastoLlanta({ ts: sim.ts, solpeds: data, stock: quedan, horas: sim.horasAnio, tipo, desde: sim.anio })
+          proy = proyectarLlantas({ sim, hDia, mmh, n, stock: quedan, pedido: { estado, solpeds }, tipo, hoy })
+        }
         return (
           <li key={tipo} className={`rounded-lg border px-3 py-2 ${caja}`}>
             <div className="flex items-center gap-2.5">
@@ -937,10 +975,24 @@ function PedidoLlantas() {
                 {s.equipos.length > 0 && <p className="text-slate-600">Para ARC {s.equipos.map(n => String(n).padStart(3, '0')).join(', ')}</p>}
               </div>
             ))}
+            {cuenta && (
+              <dl className="mt-2 grid grid-cols-3 gap-1 text-center">
+                {[['Llegaron', cuenta.llego], ['Quedan', cuenta.quedan], ['Instaladas', cuenta.instaladas]].map(([t, v]) => (
+                  <div key={t} className="flex flex-col rounded-md bg-white py-1 ring-1 ring-slate-200">
+                    <dt className="text-[11px] text-slate-700">{t}</dt>
+                    <dd className="text-base font-bold tabular-nums text-slate-900">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {proy ? <ProyeccionLlantas p={proy} />
+              : sim && stock && <p className="mt-2 text-xs text-slate-700">Faltan mediciones para dar fecha.</p>}
           </li>
         )
       })}
     </ul>
+    {sim && stock && <p className="mt-1.5 text-xs text-slate-700">Las fechas son aproximadas: salen de las horas de cada equipo y del desgaste medido o comprado en el año (el mayor), con retiro a {NEU_PARAMS.retiro} mm y {ENTREGA} días de entrega.</p>}
+    </div>
   )
 }
 

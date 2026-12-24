@@ -65,6 +65,23 @@ const TIPOS = {
       NEUMATICOS, ...AMARILLA,
     ],
   },
+  camioneta: {
+    modelo: 'CAMIONETA', config: '',
+    lavado: 'Lavar los bajos y la suspensión para facilitar la inspección visual.',
+    zonas: [
+      ['Frente y placa', 'Placa {placa} legible, parabrisas íntegro y luces delanteras operativas.'],
+      ['Luces posteriores', 'Luces posteriores OK, encienden en su totalidad.'],
+      ['Tablero', 'Tablero operativo, sin testigos de falla encendidos.'],
+      ['Cabina', 'Asientos y cinturones de seguridad en buen estado.'],
+      ['Jaula antivuelco', 'Jaula antivuelco en buen estado, sin fisuras.'],
+      NEUMATICOS,
+      ['Neumático de repuesto', 'Neumático de repuesto, gata y llave de ruedas completos.'],
+      ['Suspensión', 'Suspensión íntegra, sin fisuras ni fugas.'],
+      ['Motor', 'Motor sin fugas y niveles de fluidos correctos.'],
+      ['Batería', 'Batería fija, con bornes limpios y protegidos.'],
+      ['Extintor, conos y botiquín', 'Extintor, conos y botiquín completos.'],
+    ],
+  },
 }
 
 // Todo lo que se puede llenar solo a partir del equipo y de la RT registrada (rt.fecha 'AAAA-MM-DD…').
@@ -100,11 +117,16 @@ export const FILAS = [
   ['trabajo', '*TIPO DE TRABAJO:'], ['tecnico', '*TECNICO:'],
 ]
 
+// shortcut: estima el ancho (4.3 pt por letra, 6.2 las mayúsculas, líneas de 460 pt) sin medir la fuente; si falla el tope, medir con jsPDF.
+const lineasDe = t => Math.ceil((t.trim().length * 4.3 + (t.match(/\p{Lu}/gu)?.length ?? 0) * 1.9) / 460) || 1
+export const altoLista = items => items.reduce((h, t) => h + lineasDe(t) * 11.9 + 4, 0)
+export const ALTO_LISTA = 298 // caja de 314 pt menos su padding de 8
+
 // Proporción ancho/alto de cada casillero: las fotos se recortan al centro al subirlas.
 const X0 = 38.5, ANCHO = 518.28, COL = ANCHO * 0.475
 export const RATIO = { principal: (ANCHO * 0.75) / 280, foto: COL / 164, prueba: ANCHO / 250 }
 
-// d: borrador + { principal, fotos: [{ bytes, comentario }], pruebas: [igual] }; logos: { arc, volvo? } en bytes PNG
+// d: borrador + { principal?: { bytes, comentario? }, fotos: [{ bytes, comentario }], pruebas: [igual] }; logos: { arc, volvo? } en bytes PNG
 export function pdfInformeTecnico(jsPDF, logos, d) {
   const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight()
@@ -116,7 +138,8 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     const w = pdf.getTextWidth(txt)
     if (raya) pdf.setDrawColor('#000000').setLineWidth(0.8).line(x - w / 2, y + 2, x + w / 2, y + 2)
   }
-  const caja = (x, y, w, h) => pdf.setDrawColor('#000000').setLineWidth(0.6).rect(x, y, w, h)
+  const caja = (x, y, w, h) => pdf.setDrawColor('#000000').setLineWidth(1).rect(x, y, w, h)
+  const imagen = (bytes, x, y, w, h) => { pdf.addImage(bytes, 'JPEG', x, y, w, h); caja(x, y, w, h) }
   const logo = (bytes, alias, x, y, w, h, derecha) => {
     const p = pdf.getImageProperties(bytes), k = Math.min(w / p.width, h / p.height)
     pdf.addImage(bytes, 'PNG', derecha ? x + w - p.width * k : x, y + (h - p.height * k) / 2, p.width * k, p.height * k, alias)
@@ -133,8 +156,12 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     letra(6)
     pdf.text(['Av. Nicolás Arriola 565 Int. 201, La Victoria - Lima, Perú', 'Central: (01) 631 1060 - ventas@american-rentacar.com',
       'Servicios: Transporte de mineral y desmonte - Movimiento de tierras - Alquiler 4x4 - Transporte de personal'], X0, y + 13, { lineHeightFactor: 1.4 })
-    const bx = X0 + ANCHO - 78, cx = bx + 30
-    pdf.setLineWidth(1).roundedRect(bx, y + 6, 60, 32, 4, 4)
+    // Como el original: badge ajustado a su texto y el número a 8 pt a su derecha.
+    letra(8, true)
+    const nw = pdf.getTextWidth(String(pag))
+    letra(9, true)
+    const bw = pdf.getTextWidth('VENTAS') + 18, bx = X0 + ANCHO - nw - 8 - bw, cx = bx + bw / 2
+    pdf.setLineWidth(1).roundedRect(bx, y + 6, bw, 32, 4, 4)
     letra(7, true, AZUL); pdf.text('ARC', cx, y + 15, { align: 'center' })
     letra(9, true); pdf.text('VENTAS', cx, y + 25, { align: 'center' })
     letra(6.5); pdf.text('993 573 011', cx, y + 34, { align: 'center' })
@@ -147,12 +174,14 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     const sangria = pdf.getTextWidth('COMENTARIO: ')
     letra(8)
     let linea = '', yy = y + 11, x1 = x + 4 + sangria
-    for (const p of (txt ?? '').split(/\s+/).filter(Boolean)) {
+    // Una palabra más ancha que la caja se parte, y lo que no entra en alto se oculta (como el original).
+    const escribir = () => yy <= y + h - 4 && pdf.text(linea, x1, yy)
+    for (const p of (txt ?? '').split(/\s+/).filter(Boolean).flatMap(p => pdf.splitTextToSize(p, w - 8 - sangria))) {
       const prueba = linea ? `${linea} ${p}` : p
-      if (linea && pdf.getTextWidth(prueba) > x + w - 4 - x1) { pdf.text(linea, x1, yy); linea = p; yy += 9.6; x1 = x + 4 }
+      if (linea && pdf.getTextWidth(prueba) > x + w - 4 - x1) { escribir(); linea = p; yy += 10.8; x1 = x + 4 }
       else linea = prueba
     }
-    if (linea) pdf.text(linea, x1, yy)
+    if (linea) escribir()
   }
 
   // Portada
@@ -165,29 +194,34 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     letra(9); pdf.text(k === 'fecha' ? fechaPe(d.fecha) : String(d[k] ?? ''), X0 + ANCHO * 0.35 + 4.5, y + 13)
     y += 19.5
   }
-  letra(9)
+  letra(9, false, '#111111')
   const intro = pdf.splitTextToSize(d.intro, ANCHO)
-  pdf.text(d.intro, X0, y + 18, { maxWidth: ANCHO - 3, align: 'justify', lineHeightFactor: 1.45 })
+  pdf.text(d.intro, X0, y + 18, { maxWidth: ANCHO, align: 'justify', lineHeightFactor: 1.45 })
   y += 18 + intro.length * 13 + 12
-  centrado('UNIDAD INVOLUCRADA', y, 11)
   if (d.principal) {
+    centrado('UNIDAD INVOLUCRADA', y, 11)
     const w = ANCHO * 0.75, x = (W - w) / 2
-    pdf.addImage(d.principal.bytes, 'JPEG', x, y + 12, w, 280)
+    imagen(d.principal.bytes, x, y + 12, w, 280)
+    if (d.principal.comentario?.trim()) comentario(d.principal.comentario, x, y + 296, w, 40)
   }
 
   // Fotos del servicio: 6 por hoja
   d.fotos.forEach((f, i) => {
     if (i % 6 === 0) pagina()
     const x = X0 + (i % 2) * (ANCHO - COL), yy = ARRIBA + Math.floor((i % 6) / 2) * 220
-    pdf.addImage(f.bytes, 'JPEG', x, yy, COL, 164)
+    imagen(f.bytes, x, yy, COL, 164)
     comentario(f.comentario, x, yy + 168, COL, 40)
   })
 
   // Pruebas electrónicas: 2 por hoja
   d.pruebas.forEach((f, i) => {
-    if (i % 2 === 0) { pagina(); centrado('PRUEBAS ELECTRONICAS', ARRIBA + 10, 10) }
+    if (i % 2 === 0) {
+      pagina()
+      letra(10, true); pdf.text('PRUEBAS ELECTRONICAS', X0, ARRIBA + 10)
+      pdf.setDrawColor('#000000').setLineWidth(0.8).line(X0, ARRIBA + 12, X0 + pdf.getTextWidth('PRUEBAS ELECTRONICAS'), ARRIBA + 12)
+    }
     const yy = ARRIBA + 24 + (i % 2) * 318
-    pdf.addImage(f.bytes, 'JPEG', X0, yy, ANCHO, 250)
+    imagen(f.bytes, X0, yy, ANCHO, 250)
     comentario(f.comentario, X0, yy + 254, ANCHO, 52)
   })
 
@@ -203,7 +237,7 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
       letra(8.5)
       const lineas = pdf.splitTextToSize(item, ANCHO - 36)
       pdf.text(lineas, X0 + 27, yy, { lineHeightFactor: 1.4 })
-      yy += lineas.length * 11.9 + 3
+      yy += lineas.length * 11.9 + 4
     })
   }
   lista('CONCLUSIONES:', d.conclusiones, ARRIBA + 9, i => `${i + 1}.-`)

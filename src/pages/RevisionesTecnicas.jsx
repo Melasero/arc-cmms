@@ -23,6 +23,9 @@ const ESTADO_UI = {
   sin_registro: { label: 'Sin registro', cls: 'bg-slate-100 text-slate-500 border-slate-200',    dot: 'bg-slate-300',   row: '' },
 }
 
+// Fuera de la tabla equipos (igual que en el formato de monóxido): solo se les arma el informe, no se registra la RT.
+const OTRAS = [{ id: 'extra-032', codigo: 'ARC-032', nombre: 'Camioneta', tipo: 'camioneta', placa: 'BYE-858', soloInforme: true }]
+
 function EstadoBadge({ estado }) {
   const { label } = ESTADO_UI[estado] ?? ESTADO_UI.sin_registro
   const tone = { ok: 'emerald', proximo: 'amber', vencido: 'red' }[estado] ?? 'slate'
@@ -43,7 +46,7 @@ function ModalRegistrar({ equipo, onClose, onGuardado }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    await registrar.mutateAsync({
+    if (!equipo.soloInforme) await registrar.mutateAsync({
       equipoId: equipo.id,
       fecha: form.fecha,
       resultado: form.resultado,
@@ -55,7 +58,7 @@ function ModalRegistrar({ equipo, onClose, onGuardado }) {
   }
 
   return (
-    <Modal open onClose={onClose} title={`Registrar RT — ${equipo.codigo}`}>
+    <Modal open onClose={onClose} title={`${equipo.soloInforme ? 'Informe técnico' : 'Registrar RT'} — ${equipo.codigo}`}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <p className="text-sm text-slate-500">{equipo.nombre}</p>
 
@@ -96,7 +99,7 @@ function ModalRegistrar({ equipo, onClose, onGuardado }) {
           </button>
           <button type="submit" disabled={registrar.isPending}
             className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
-            {registrar.isPending ? 'Guardando…' : 'Registrar RT'}
+            {registrar.isPending ? 'Guardando…' : equipo.soloInforme ? 'Continuar al informe' : 'Registrar RT'}
           </button>
         </div>
       </form>
@@ -237,6 +240,24 @@ function EquipoCard({ equipo, ultimo }) {
   )
 }
 
+function OtraFila({ equipo }) {
+  const [abierto, setAbierto] = useState(false)
+  const [informe, setInforme] = useState(null)
+  return (
+    <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 last:border-b-0">
+      <span className="w-2.5 h-2.5 rounded-full shrink-0 bg-slate-300" />
+      <div className="w-28 shrink-0">
+        <p className="font-mono font-bold text-slate-900 text-sm">{equipo.codigo}</p>
+        <p className="text-xs text-slate-500 truncate">{equipo.nombre}</p>
+      </div>
+      <p className="flex-1 text-xs text-slate-500">Otras líneas · solo informe</p>
+      <Button variant="secondary" size="sm" onClick={() => setAbierto(true)}><FileText size={12} /> Informe</Button>
+      {abierto && <ModalRegistrar equipo={equipo} onClose={() => setAbierto(false)} onGuardado={setInforme} />}
+      {informe && <InformeRT equipo={equipo} rt={informe} onClose={() => setInforme(null)} />}
+    </div>
+  )
+}
+
 const FILTROS = ['Todos', 'Vencidos', 'Próximos', 'Al día']
 
 export default function RevisionesTecnicas() {
@@ -262,6 +283,8 @@ export default function RevisionesTecnicas() {
       const bDias = ultimos[b.id] ? diasDesde(ultimos[b.id].fecha) : -1
       return bDias - aDias
     })
+
+  const otras = filtro === 'Todos' && ['todos', 'otras'].includes(linea) ? OTRAS : []
 
   const kpis = {
     total: equipos.length,
@@ -304,12 +327,12 @@ export default function RevisionesTecnicas() {
           ))}
         </div>
         <div className="flex gap-1 bg-white border border-slate-200 rounded-lg p-1">
-          {['todos', 'blanca', 'amarilla'].map(l => (
+          {['todos', 'blanca', 'amarilla', 'otras'].map(l => (
             <button key={l} onClick={() => setLinea(l)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer capitalize ${
                 linea === l ? 'bg-slate-700 text-white' : 'text-slate-500 hover:text-slate-700'
               }`}>
-              {l === 'todos' ? 'Todas las líneas' : `Línea ${l}`}
+              {l === 'todos' ? 'Todas las líneas' : l === 'otras' ? 'Otras líneas' : `Línea ${l}`}
             </button>
           ))}
         </div>
@@ -331,13 +354,14 @@ export default function RevisionesTecnicas() {
         {isLoading && <p className="text-center py-16 text-slate-500 text-sm">Cargando…</p>}
         {error && <p className="text-center py-8 text-red-600 text-sm">{error.message}</p>}
 
-        {!isLoading && equiposFiltrados.length === 0 && (
+        {!isLoading && equiposFiltrados.length + otras.length === 0 && (
           <EmptyState icon={Search} title="No hay equipos en este filtro" />
         )}
 
         {!isLoading && equiposFiltrados.map(e => (
           <EquipoCard key={e.id} equipo={e} ultimo={ultimos[e.id]} />
         ))}
+        {!isLoading && otras.map(e => <OtraFila key={e.id} equipo={e} />)}
       </div>
     </div>
   )

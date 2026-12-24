@@ -124,22 +124,24 @@ export function pedidoLlanta(solpeds, tipo, hoy) {
 
 // ¿Cada PM que viene ya tiene sus repuestos? pms: [{ e, p, reps }] del más cercano al más lejano (reps = cartilla).
 // El stock y lo que viene en SOLPED se reparten en ese orden: dos equipos no cuentan el mismo filtro.
-// Cada fila dice cuánto sale del almacén (hay), cuánto trae cada SOLPED (de) y cuánto falta pedir (sin).
+// Cada fila dice cuánto sale del almacén (hay), con cuánto se llega a ese PM (antes) y cuánto queda después (queda),
+// cuánto trae cada SOLPED (de) y cuánto falta pedir (sin). Un kit armado sirve para un solo PM.
 // estado: 'listo' (kit armado o todo en almacén) | 'pedido' (lo que falta ya viene en SOLPED) | 'falta' (hay algo sin pedir)
 // shortcut: cruza por código y solo SOLPED de los últimos 60 días, igual que Pedidos; un ítem pedido sin código no se reconoce
 export function preparacionPM(pms, kits, { stockDe, pend }, hoy) {
   const libre = new Map() // código → lo que queda sin repartir
+  const kitsLibres = new Map(kits.map((k) => [k, k.stock_gds]))
   const r1 = (n) => Math.round(n * 10) / 10
-  return pms.map(({ e, p, reps }) => {
-    const kit = kits.find((k) => esKitDe(k.descripcion, e, p.tipo))
-    if (kit) return { e, p, estado: 'listo', kit, filas: [], solpeds: [] }
+  return pms.map(({ reps, ...x }) => {
+    const kit = kits.find((k) => kitsLibres.get(k) > 0 && esKitDe(k.descripcion, x.e, x.p.tipo))
+    if (kit) { kitsLibres.set(kit, kitsLibres.get(kit) - 1); return { ...x, estado: 'listo', kit, filas: [], solpeds: [] } }
     const solpeds = new Map()
     const filas = reps.filter((r) => r.c).map((r) => {
       const s = stockDe(r.c)
       const l = libre.get(s.cod) ?? { stock: Math.max(0, s.stock), ps: (pend.get(s.cod) ?? []).map((x) => ({ ...x, dias: diasDe(x.fecha, hoy) })) }
       libre.set(s.cod, l)
-      const hay = Math.min(r.n, l.stock)
-      l.stock = r1(l.stock - hay)
+      const antes = l.stock, hay = Math.min(r.n, antes)
+      l.stock = r1(antes - hay)
       let sin = r1(r.n - hay)
       const de = []
       for (const x of l.ps) {
@@ -147,10 +149,10 @@ export function preparacionPM(pms, kits, { stockDe, pend }, hoy) {
         if (n <= 0) continue
         x.falta = r1(x.falta - n); sin = r1(sin - n); solpeds.set(x.numero, x); de.push({ numero: x.numero, n })
       }
-      return { norm: s.cod, cod: s.codigo, desc: s.descripcion || r.d, n: r.n, u: r.u, hay, de, sin, viejas: sin > 0 ? l.ps.filter((x) => tramoDe(x.dias) === 3) : [] }
+      return { norm: s.cod, cod: s.codigo, desc: s.descripcion || r.d, n: r.n, u: r.u, stock: Math.max(0, s.stock), antes, hay, queda: l.stock, de, sin, viejas: sin > 0 ? l.ps.filter((x) => tramoDe(x.dias) === 3) : [] }
     })
     const estado = filas.some((f) => f.sin > 0) ? 'falta' : filas.some((f) => f.hay < f.n) ? 'pedido' : 'listo'
-    return { e, p, estado, filas, solpeds: [...solpeds.values()] }
+    return { ...x, estado, filas, solpeds: [...solpeds.values()] }
   })
 }
 

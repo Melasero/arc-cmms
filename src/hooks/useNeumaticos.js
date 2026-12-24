@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { esLlanta } from '../lib/pedidos'
 import { simular } from '../lib/desgaste'
+import { horasFlota } from '../lib/pedirLlantas'
+import { usoDiario } from '../lib/programaPM'
 
 // Parámetros del Excel NEU_PARAMETROS
 export const NEU_PARAMS = {
@@ -82,21 +84,28 @@ export function useNeuCocada() {
 }
 
 // Cocada estimada a hoy por equipo (no guarda nada). Se recalcula sola con cada medición u horómetro nuevo
+// Suma uso (h/día por equipo), anio (hace un año) y horasAnio (h de los volquetes desde entonces) para saber cuándo pedir llantas
 export function useNeuSimulado(activo) {
   return useQuery({
     queryKey: ['neu_cocada', 'simulado'],
     enabled: activo,
     refetchOnMount: 'always',
     queryFn: async () => {
-      const desde = new Date(Date.now() - 200 * 864e5).toISOString()
+      const hace = (d) => new Date(Date.now() - d * 864e5).toISOString()
+      const desde = hace(200), anio = hace(365)
       const [h, e, o] = await Promise.all([
         supabase.from('neu_cocada').select('*'),
-        supabase.from('equipos').select('id,codigo,tipo,estado,inoperativo_desde,horas_uso,fecha_horometro'),
-        supabase.from('ordenes_trabajo').select('equipo_id,fecha_cierre,horometro_cierre').not('horometro_cierre', 'is', null).gte('fecha_cierre', desde),
+        supabase.from('equipos').select('id,codigo,tipo,linea,estado,inoperativo_desde,horas_uso,fecha_horometro'),
+        supabase.from('ordenes_trabajo').select('equipo_id,tipo,fecha_cierre,horometro_cierre').not('horometro_cierre', 'is', null).gte('fecha_cierre', anio),
       ])
       const error = h.error || e.error || o.error
       if (error) throw error
-      return simular(h.data, e.data, o.data, new Date().toLocaleDateString('sv'))
+      const ots = o.data.filter((x) => Date.parse(x.fecha_cierre) >= Date.parse(desde))
+      return {
+        ...simular(h.data, e.data, ots, new Date().toLocaleDateString('sv')),
+        uso: usoDiario(ots.filter((x) => x.tipo === 'preventivo')),
+        anio: anio.slice(0, 10), horasAnio: horasFlota(o.data.filter((x) => x.tipo === 'preventivo'), e.data, anio.slice(0, 10)),
+      }
     },
   })
 }
