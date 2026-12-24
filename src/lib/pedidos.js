@@ -1,5 +1,6 @@
 import { esLlanta, normCodigo, plano } from './repuestos.js'
 import { numsEquipo } from './contraste.js'
+import { esKitDe } from './kitsPM.js'
 export { esLlanta, plano, TIPOS_LLANTA } from './repuestos.js'
 
 // Pestaña Pedidos: qué falta pedir y qué está en camino, por área. Cálculo puro, solo lectura.
@@ -119,4 +120,34 @@ export function pedidoLlanta(solpeds, tipo, hoy) {
   }).sort((a, b) => b.fecha.localeCompare(a.fecha))
   const abiertos = ps.filter((p) => p.llego < p.pedido)
   return abiertos.length ? { estado: 'pedido', solpeds: abiertos } : ps.length ? { estado: 'llego', solpeds: ps.slice(0, 1) } : { estado: 'sin', solpeds: [] }
+}
+
+// ¿Cada PM que viene ya tiene sus repuestos? pms: [{ e, p, reps }] del más cercano al más lejano (reps = cartilla).
+// El stock y lo que viene en SOLPED se reparten en ese orden: dos equipos no cuentan el mismo filtro.
+// estado: 'listo' (kit armado o todo en almacén) | 'pedido' (lo que falta ya viene en SOLPED) | 'falta' (hay algo sin pedir)
+// shortcut: cruza por código y solo SOLPED de los últimos 60 días, igual que Pedidos; un ítem pedido sin código no se reconoce
+export function preparacionPM(pms, kits, { stockDe, pend }, hoy) {
+  const libre = new Map() // código → lo que queda sin repartir
+  const r1 = (n) => Math.round(n * 10) / 10
+  return pms.map(({ e, p, reps }) => {
+    const kit = kits.find((k) => esKitDe(k.descripcion, e, p.tipo))
+    if (kit) return { e, p, estado: 'listo', kit, filas: [], solpeds: [] }
+    const solpeds = new Map()
+    const filas = reps.filter((r) => r.c).map((r) => {
+      const s = stockDe(r.c)
+      const l = libre.get(s.cod) ?? { stock: Math.max(0, s.stock), ps: (pend.get(s.cod) ?? []).map((x) => ({ ...x, dias: diasDe(x.fecha, hoy) })) }
+      libre.set(s.cod, l)
+      const hay = Math.min(r.n, l.stock)
+      l.stock = r1(l.stock - hay)
+      let sin = r1(r.n - hay)
+      for (const x of l.ps) {
+        const n = tramoDe(x.dias) === 3 ? 0 : Math.min(sin, x.falta)
+        if (n <= 0) continue
+        x.falta = r1(x.falta - n); sin = r1(sin - n); solpeds.set(x.numero, x)
+      }
+      return { cod: s.codigo, desc: s.descripcion || r.d, n: r.n, u: r.u, hay, sin, viejas: sin > 0 ? l.ps.filter((x) => tramoDe(x.dias) === 3) : [] }
+    })
+    const estado = filas.some((f) => f.sin > 0) ? 'falta' : filas.some((f) => f.hay < f.n) ? 'pedido' : 'listo'
+    return { e, p, estado, filas, solpeds: [...solpeds.values()] }
+  })
 }

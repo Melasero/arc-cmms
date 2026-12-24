@@ -1,6 +1,6 @@
 // Prueba de la pestaña Pedidos (sin base de datos): node scripts/check_pedidos.mjs
 import assert from 'node:assert/strict'
-import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino, pedidoLlanta } from '../src/lib/pedidos.js'
+import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino, pedidoLlanta, preparacionPM } from '../src/lib/pedidos.js'
 import { tipoLlanta } from '../src/lib/repuestos.js'
 import { asignar, lineasGuia } from '../src/lib/contraste.js'
 
@@ -51,6 +51,16 @@ for (const [d, t] of [['LLVOD12X20 - LLANTA DELANTERA C/CAMARA 12X20', 'delanter
   assert.deepEqual([p.estado, p.solpeds[0].llego, p.solpeds[0].pedido, p.solpeds[0].equipos, p.solpeds[0].guias], ['llego', 16, 16, [12, 26], ['T001-7296']])
   assert.deepEqual([d.estado, d.solpeds[0].llego, d.solpeds[0].pedido, d.solpeds[0].dias], ['pedido', 0, 2, 9])
   assert.equal(m.estado, 'sin') // pedida hace más de 60 días
+}
+{ // el PM más cercano toma primero el stock y la SOLPED; una SOLPED de más de 60 días no cuenta como pedido
+  const stock = { F1: 3, F2: 0, F3: 0 }
+  const pen = { stockDe: (c) => ({ cod: c, codigo: c, stock: stock[c] }), pend: new Map([['F2', [{ numero: '9', fecha: '2026-12-20', falta: 1 }]], ['F3', [{ numero: '4', fecha: '2026-03-01', falta: 40 }]]]) }
+  const pm = (codigo, tipo, ...reps) => ({ e: { codigo, linea: 'blanca', modelo: 'FMX' }, p: { tipo }, reps: reps.map(([c, n]) => ({ c, d: c, u: 'UND', n })) })
+  const kit = { descripcion: 'KIT DE MANTENIMIENTO PM1 ARC-31', stock_gds: 1 }
+  const [a, b, c, d, k, k2] = preparacionPM([pm('ARC-001', 'PM1', ['F1', 2]), pm('ARC-006', 'PM1', ['F1', 1], ['F2', 1]), pm('ARC-008', 'PM1', ['F1', 1], ['F2', 1]), pm('ARC-010', 'PM1', ['F3', 2]),
+    pm('ARC-031', 'PM1', ['F1', 2]), pm('ARC-031', 'PM2', ['F1', 2])], [kit], pen, HOY)
+  assert.deepEqual([a.estado, b.estado, c.estado, d.estado, k.estado, k2.estado], ['listo', 'pedido', 'falta', 'falta', 'listo', 'falta'])
+  assert.deepEqual([b.solpeds.map((s) => [s.numero, s.dias]), c.filas.map((f) => f.sin), c.solpeds, d.filas[0].viejas[0].numero, k.kit], [[['9', 3]], [1, 1], [], '4', kit])
 }
 console.log('OK check_pedidos')
 { // código repetido en la descripción y textos del taller

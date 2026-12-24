@@ -1,9 +1,12 @@
 import { useState, useRef } from 'react'
-import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package } from 'lucide-react'
+import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package, ShoppingCart } from 'lucide-react'
 import CicloPM from '../components/mantenimiento/CicloPM'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
 import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml, claveStock } from '../components/mantenimiento/formatoCartilla'
-import { useGdsDe } from '../hooks/useRepuestos'
+import { useGdsDe, useKitsPM } from '../hooks/useRepuestos'
+import { usePedidos } from '../components/control/PedidosAlmacen'
+import { conProximoPM } from '../components/pedidos/PedidoPM'
+import { preparacionPM } from '../lib/pedidos'
 import { cartillaDe } from '../data/cartillasPM'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -717,6 +720,73 @@ const TABS = [
   { val: 'amarilla', label: 'Línea Amarilla', Icon: Construction },
 ]
 
+// ¿Ya están los repuestos del próximo PM? Cruza cartilla, kits, stock y SOLPED (solo lectura)
+const PREPARACION = {
+  listo: { txt: 'Repuestos listos', Icon: CheckCircle2, caja: 'border-emerald-300 bg-emerald-50', icono: 'bg-emerald-600', color: 'text-emerald-800' },
+  pedido: { txt: 'Pedido hecho', Icon: Truck, caja: 'border-sky-300 bg-sky-50', icono: 'bg-sky-600', color: 'text-sky-800' },
+  falta: { txt: 'Falta pedir', Icon: ShoppingCart, caja: 'border-dashed border-amber-400 bg-amber-50', icono: 'bg-amber-600', color: 'text-amber-800' },
+}
+function PreparacionPM({ todos, pmCounts, visible }) {
+  const { res, error } = usePedidos()
+  const kits = useKitsPM()
+  const [verTodos, setVerTodos] = useState(false)
+  const err = error || kits.error
+  if (err) return <p className="mb-4 text-sm text-red-700">No se pudo revisar los repuestos de los PM: {err.message}</p>
+  if (!res || !kits.data) return <p className="mb-4 text-sm text-slate-500">Revisando repuestos de los próximos PM...</p>
+  const prox = conProximoPM(todos, pmCounts)
+  // el reparto se hace con toda la flota; el filtro de la página solo decide qué se muestra
+  const pms = prox.filter(x => x.ok).sort((a, b) => a.p.horasRest - b.p.horasRest).map(x => ({ ...x, reps: cartillaDe(x.e, x.p.tipo).repuestos }))
+  const lista = preparacionPM(pms, kits.data, res, new Date().toLocaleDateString('sv-SE')).filter(x => visible(x.e, x.p))
+  const sinCartilla = prox.filter(x => x.p && !x.ok && visible(x.e, x.p)).map(x => x.e.codigo)
+  if (!lista.length && !sinCartilla.length) return null
+  const cerca = lista.filter(x => x.p.horasRest <= 150) // críticos y próximos; el resto, con el botón
+  const hayMas = cerca.length > 0 && cerca.length < lista.length
+  return (
+    <section className="mb-5" aria-labelledby="prep-pm">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+        <h2 id="prep-pm" className="text-sm font-bold text-slate-800">Repuestos del próximo PM</h2>
+        <p className="text-xs text-slate-600">{Object.entries(PREPARACION).map(([k, v]) => `${v.txt}: ${lista.filter(x => x.estado === k).length}`).join(' · ')}
+          {sinCartilla.length > 0 && ` · Sin cartilla: ${sinCartilla.join(', ')}`}</p>
+        {hayMas && <button onClick={() => setVerTodos(v => !v)} aria-expanded={verTodos}
+          className="ml-auto cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+          {verTodos ? 'Ver solo los próximos 150 h' : `Ver los ${lista.length} equipos`}</button>}
+      </div>
+      <ul className="grid grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {(hayMas && !verTodos ? cerca : lista).map(({ e, p, estado, kit, filas, solpeds }) => {
+          const { txt, Icon, caja, icono, color } = PREPARACION[estado]
+          const enAlm = filas.filter(f => f.hay >= f.n).length, sin = filas.filter(f => f.sin > 0), h = Math.round(p.horasRest)
+          return (
+            <li key={e.id} className={`rounded-lg border px-3 py-2 text-xs text-slate-700 ${caja}`}>
+              <div className="flex items-center gap-2.5">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${icono}`}><Icon size={18} aria-hidden /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 font-semibold text-slate-800">{e.codigo} <PmBadge tipo={p.tipo} /></p>
+                  <p className={`text-base font-bold leading-tight ${color}`}>{kit ? 'Kit armado' : estado === 'falta' ? `${txt} ${sin.length}` : txt}</p>
+                </div>
+                <p className="shrink-0 text-right"><b className={h < 30 ? 'text-red-700' : ''}>{h <= 0 ? `Vencido ${-h} h` : `En ${h} h`}</b><br />aprox. {fechaEstimada(p.horasRest, e.fecha_horometro, e.linea).prom}</p>
+              </div>
+              {kit ? <p className="mt-2">{kit.descripcion}{kit.ubicacion && ` · ${kit.ubicacion}`}</p> : <>
+                <div className="mb-1 mt-2 h-2 overflow-hidden rounded-full bg-white ring-1 ring-slate-300" aria-hidden><div className="h-full bg-emerald-600" style={{ width: `${enAlm / filas.length * 100}%` }} /></div>
+                <p><b>{enAlm} de {filas.length}</b> repuestos en almacén</p>
+              </>}
+              {solpeds.map(s => <p key={s.numero} className="flex flex-wrap justify-between gap-x-2"><b>SOLPED {s.numero}</b><span>{s.fecha.slice(8, 10)}/{s.fecha.slice(5, 7)} · {s.dias === 0 ? 'hoy' : `hace ${s.dias} d`}</span></p>)}
+              {sin.length > 0 && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer py-2 font-semibold text-amber-800">Ver qué falta pedir</summary>
+                  <ul className="space-y-1">
+                    {sin.map(f => <li key={f.cod}><b>{f.sin} {f.u}</b> · {f.cod} {f.desc}
+                      {f.viejas.length > 0 && <span className="block text-slate-600">Pedido antiguo por confirmar: SOLPED {f.viejas.map(v => v.numero).join(', ')}</span>}</li>)}
+                  </ul>
+                </details>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 export default function Mantenimiento() {
   const [linea, setLinea] = useState('todas')
   const [filtro, setFiltro] = useState(null) // 'critico' | 'proximo' | 'ok' | null
@@ -799,6 +869,10 @@ export default function Mantenimiento() {
 
       {!isLoading && !error && mensual && (
         <PlanMensual equipos={equipos} hechos={pmHechos} pmCounts={pmCounts} pmBase={pmBase} busqueda={busqueda} />
+      )}
+      {!isLoading && !error && !mensual && (
+        <PreparacionPM todos={todos} pmCounts={pmCounts} visible={(e, p) => equipos.includes(e) && (linea === 'todas' || e.linea === linea)
+          && (!filtro || nivelDe(p.horasRest) === filtro) && e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase())} />
       )}
       {!isLoading && !error && !mensual && (
         <TablaLinea equipos={equipos} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
