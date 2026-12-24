@@ -1,6 +1,8 @@
 // Prueba de la pestaña Pedidos (sin base de datos): node scripts/check_pedidos.mjs
 import assert from 'node:assert/strict'
-import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino } from '../src/lib/pedidos.js'
+import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino, pedidoLlanta } from '../src/lib/pedidos.js'
+import { tipoLlanta } from '../src/lib/repuestos.js'
+import { asignar, lineasGuia } from '../src/lib/contraste.js'
 
 const lin = lineasDe([{ codigo: 'ARC-012', linea: 'blanca' }, { codigo: 'ARC-019', linea: 'amarilla' }])
 const cat = (categoria, descripcion) => areaDe({ categoria, descripcion }, lin)
@@ -36,6 +38,20 @@ assert.equal(llantasEnCamino(cam, 'delantero').length, 0)
 assert.deepEqual(['posterior', 'motoniveladora', 'minicargador'].map((t) => esLlanta('LLANTA POSTERIOR MINICARGADOR 12X16.5', t)), [false, false, true])
 assert.ok(esLlanta('LLANTA 14.00-24 - MOTONIVELADORA', 'motoniveladora'))
 assert.equal(areasPorCodigo([{ fecha: '2026-01', items: [{ cod: 'Z', categoria: 'EPP' }] }, { fecha: '2026-05', items: [{ cod: 'Z', categoria: 'CONSUMIBLE' }] }], (c) => c, lin).get('Z'), 'consumibles')
+// con el código delante también es llanta; las cámaras, orings y cachetes no
+for (const [d, t] of [['LLVOD12X20 - LLANTA DELANTERA C/CAMARA 12X20', 'delantero'], ['LLMO140024 - LLANTA 14.00-24 - MOTONIVELADORA', 'motoniveladora'], ['LLANTAS MOTONIVELADOA  14.00-24', 'motoniveladora'],
+  ['LLANTA 12.00-20PR BKT POWER TRAX HD T. OTR/INDUSTRIAL POS (TRACCION MINERA)', 'posterior'], ['CAMARA DE LLANTA 12 X 20'], ['224TG ORING DE LLANTA 14X24'], ['CACHETES DE NEUMATICOS'], ['LLANTA MICHELIN']]) assert.equal(tipoLlanta(d), t, d)
+{ // la guía nombra distinto a la posterior: igual atiende la SOLPED, y no atiende la de delanteras
+  const g = lineasGuia([{ guia: 'T001-7296', fecha: '2026-12-16', archivo: 'T001-7296 ENVIO SOLPED 365.pdf', items: [{ codigo_norm: 'LLBK12', descripcion: 'LLANTA 12.00-20PR BKT POS (TRACCION MINERA)', cantidad: 12 }, { codigo_norm: 'LLVOP12X20', descripcion: 'LLANTA POSTERIOR C/CAMARA Y PONCHO 12X20', cantidad: 4 }] }])
+  const s = asignar([{ key: 'a', numero: '365', fecha: '2026-12-12', items: [{ descripcion: 'LLANTAS POSTERIORES 12RX20', cantidad: 8, equipo: 'ARC-12' }, { descripcion: 'LLANTAS POSTERIORES 12RX20', cantidad: 8, equipo: 'ARC-26' }] },
+    { key: 'b', numero: '370', fecha: '2026-12-14', items: [{ descripcion: 'LLVOD12X20 - LLANTA DELANTERA C/CAMARA 12X20', cantidad: 2, equipo: 'ARC-001' }] },
+    { key: 'd', numero: '11', fecha: '2026-01-09', items: [{ descripcion: 'LLANTAS POSTERIOR', cantidad: 8 }] }, // más antigua, pero la guía es de la 365
+    { key: 'c', numero: '200', fecha: '2026-08-01', items: [{ descripcion: 'LLANTA MINICARGADOR', cantidad: 4 }] }], g)
+  const [p, d, m] = ['posterior', 'delantero', 'minicargador'].map((t) => pedidoLlanta(s, t, HOY))
+  assert.deepEqual([p.estado, p.solpeds[0].llego, p.solpeds[0].pedido, p.solpeds[0].equipos, p.solpeds[0].guias], ['llego', 16, 16, [12, 26], ['T001-7296']])
+  assert.deepEqual([d.estado, d.solpeds[0].llego, d.solpeds[0].pedido, d.solpeds[0].dias], ['pedido', 0, 2, 9])
+  assert.equal(m.estado, 'sin') // pedida hace más de 60 días
+}
 console.log('OK check_pedidos')
 { // código repetido en la descripción y textos del taller
   const [r] = consolidar([{ id: 1, origen: 'BACKLOG', codigo: 'KNORR22223805', desc: '22223805 FILTRO', n: 1, area: 'volquetes', nota: '' }], { stockDe: (c) => ({ cod: c, codigo: c, stock: 0 }), pend: new Map() }, '2026-12-23')

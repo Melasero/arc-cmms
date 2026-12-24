@@ -10,6 +10,8 @@ import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import { desgastePeriodo } from '../lib/desgaste'
+import { pedidoLlanta } from '../lib/pedidos'
+import { useSolpedsAsignadas } from '../components/control/PedidosAlmacen'
 import { useNeuCocada, useNeuSimulado, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, cocadaNueva, useNeuStock, useEditarNeuStock, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
@@ -902,6 +904,46 @@ function RendimientoNeu({ filas: todas, fmt, pos, modo }) {
 // ── Página principal ───────────────────────────────────────────────────────
 // Explica de dónde sale el simulado: ritmo por tipo de llanta y su error
 const TITULO_TIPO = { delantero: 'Delanteras', posterior: 'Posteriores', motoniveladora: 'Motoniveladora', minicargador: 'Minicargador' }
+// ¿Ya se pidió cada tipo de llanta? Sale de las SOLPED y de las guías de ingreso (solo lectura)
+const ESTADO_PEDIDO = {
+  pedido: { txt: 'Pedido hecho', Icon: Truck, caja: 'border-sky-300 bg-sky-50', icono: 'bg-sky-600', color: 'text-sky-800' },
+  llego: { txt: 'Ya llegó', Icon: CheckCircle2, caja: 'border-emerald-300 bg-emerald-50', icono: 'bg-emerald-600', color: 'text-emerald-800' },
+  sin: { txt: 'Aún sin pedido', Icon: ShoppingCart, caja: 'border-dashed border-amber-400 bg-amber-50', icono: 'bg-amber-600', color: 'text-amber-800' },
+}
+function PedidoLlantas() {
+  const { data, error } = useSolpedsAsignadas()
+  if (error) return <p className="self-center text-sm text-red-700">No se pudo leer las SOLPED: {error.message}</p>
+  if (!data) return <p className="self-center text-sm text-slate-500">Buscando pedidos de llantas...</p>
+  const hoy = new Date().toLocaleDateString('sv-SE')
+  return (
+    <ul className="grid min-w-0 flex-1 basis-full grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:basis-0 2xl:grid-cols-4" aria-label="Pedido de llantas">
+      {Object.entries(TITULO_TIPO).map(([tipo, titulo]) => {
+        const { estado, solpeds } = pedidoLlanta(data, tipo, hoy)
+        const { txt, Icon, caja, icono, color } = ESTADO_PEDIDO[estado]
+        return (
+          <li key={tipo} className={`rounded-lg border px-3 py-2 ${caja}`}>
+            <div className="flex items-center gap-2.5">
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${icono}`}><Icon size={18} aria-hidden /></span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-600">{titulo}</p>
+                <p className={`text-base font-bold leading-tight ${color}`}>{txt}</p>
+              </div>
+            </div>
+            {solpeds.map(s => (
+              <div key={s.numero} className="mt-2 text-xs text-slate-700">
+                <p className="flex flex-wrap justify-between gap-x-2"><b>SOLPED {s.numero}</b><span>{s.fecha.slice(8, 10)}/{s.fecha.slice(5, 7)} · {s.dias === 0 ? 'hoy' : `hace ${s.dias} d`}</span></p>
+                <div className="my-1 h-2 overflow-hidden rounded-full bg-white ring-1 ring-slate-300" aria-hidden><div className="h-full bg-emerald-600" style={{ width: `${s.llego / s.pedido * 100}%` }} /></div>
+                <p>Llegaron <b>{s.llego} de {s.pedido}</b>{s.guias.length > 0 && ` · guía ${s.guias.join(', ')}`}</p>
+                {s.equipos.length > 0 && <p className="text-slate-600">Para ARC {s.equipos.map(n => String(n).padStart(3, '0')).join(', ')}</p>}
+              </div>
+            ))}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function NotaSimulado({ sim, error }) {
   if (error) return <p className="mb-4 text-sm text-red-700">No se pudo calcular el simulado: {error.message}. Se muestra lo medido.</p>
   if (!sim) return <p className="mb-4 text-sm text-slate-500">Calculando simulado...</p>
@@ -961,13 +1003,16 @@ export default function Neumaticos() {
 
       <StockNeu />
 
-      <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Cocada a mostrar">
+      <div className="mb-4 flex flex-wrap items-start gap-3">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Cocada a mostrar">
         {[[false, 'Medido', Gauge], [true, 'Simulado a hoy', TrendingDown]].map(([v, t, Icon]) => (
           <button key={t} type="button" aria-pressed={simulado === v} onClick={() => setSimulado(v)}
             className={`inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold cursor-pointer ${simulado === v ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
             <Icon size={16} />{t}
           </button>
         ))}
+      </div>
+      <PedidoLlantas />
       </div>
       {simulado && <NotaSimulado sim={sim} error={errSim} />}
 

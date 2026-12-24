@@ -1,4 +1,4 @@
-import { normCodigo } from './repuestos.js'
+import { normCodigo, tipoLlanta } from './repuestos.js'
 import { claveAlterna, palabras } from './stockAlmacen.js'
 
 // Contraste SOLPED ↔ guías (ingresos) ↔ stock. Solo lectura: no modifica nada.
@@ -37,15 +37,16 @@ export const unirSolpeds = (app, excel) => {
   return [...app.filter((s) => !enExcel.has(s.numero)), ...excel]
 }
 
-// ingresos: filas de ingresos_almacen { guia, fecha, created_at, items[{ codigo_norm, codigo, descripcion, cantidad }] }
+// ingresos: filas de ingresos_almacen { guia, fecha, created_at, archivo, items[{ codigo_norm, codigo, descripcion, cantidad }] }
 export function lineasGuia(ingresos) {
   return ingresos.flatMap((g) => (g.items ?? []).map((l) => ({
     guia: String(g.guia ?? '').toUpperCase(), fecha: g.fecha ?? g.created_at?.slice(0, 10) ?? '', cantidad: Number(l.cantidad) || 0,
-    cod: normCodigo(l.codigo_norm) || codigoDe(l), w: palabras(l.descripcion),
+    cod: normCodigo(l.codigo_norm) || codigoDe(l), w: palabras(l.descripcion), ll: tipoLlanta(l.descripcion),
+    solped: /SOLPED\D{0,4}(\d+)/i.exec(g.archivo ?? '')?.[1], // "T001-7296 ENVIO ANDAYCHAGUA SOLPED 365.pdf"
   }))).sort((a, b) => a.fecha.localeCompare(b.fecha))
 }
 
-// Reparte cada línea de guía UNA sola vez: primero a la SOLPED más antigua que la espera (FIFO),
+// Reparte cada línea de guía UNA sola vez: primero a la SOLPED que nombra el archivo de la guía, luego a la más antigua que la espera (FIFO),
 // primero por código y luego por descripción. Así una guía nunca atiende dos pedidos con la misma unidad.
 // control: filas de solped_control { numero, cerrada, manual: { "<n° ítem>": { cantidad, guia, fecha } } }
 export function asignar(solpeds, lineas, control = []) {
@@ -61,7 +62,7 @@ export function asignar(solpeds, lineas, control = []) {
         const m = c?.manual?.[i]
         const man = Number(m?.cantidad) || 0
         return {
-          ...it, cod: codigoDe(it), w: palabras(it.descripcion), recibido: (it.recibidoExcel ?? 0) + man, reservado: 0, manual: m ?? null,
+          ...it, cod: codigoDe(it), w: palabras(it.descripcion), ll: tipoLlanta(it.descripcion), recibido: (it.recibidoExcel ?? 0) + man, reservado: 0, manual: m ?? null,
           guias: [...(it.gr ? [{ guia: it.gr, cantidad: it.recibidoExcel ?? 0, origen: 'excel' }] : []),
             ...(m ? [{ guia: m.guia || '', fecha: m.fecha || '', cantidad: man, origen: 'manual' }] : [])],
         }
@@ -70,7 +71,8 @@ export function asignar(solpeds, lineas, control = []) {
   })
   const orden = out.flatMap((s) => s.items.map((it) => ({ s, it })))
     .sort((a, b) => (a.s.fecha ?? '').localeCompare(b.s.fecha ?? '') || (Number(a.s.numero) || 0) - (Number(b.s.numero) || 0))
-  const coincide = (it, l, porCod) => (porCod ? it.cod && l.cod === it.cod : parecido(it.w, l.w))
+  // Llantas: manda el tipo, no las palabras (una posterior no atiende un pedido de delanteras)
+  const coincide = (it, l, porCod) => (porCod ? it.cod && l.cod === it.cod : it.ll && l.ll ? it.ll === l.ll : parecido(it.w, l.w))
 
   for (const porCod of [true, false]) {
     // 1) Si la guía ya está anotada en el Excel (GR), esa línea es de ese ítem: no se le da a otra SOLPED
@@ -81,14 +83,14 @@ export function asignar(solpeds, lineas, control = []) {
       }
     }
   }
-  for (const porCod of [true, false]) {
+  for (const [porCod, suya] of [[true, true], [false, true], [true, false], [false, false]]) {
     // 2) Lo que falta de cada SOLPED se cubre con guías cargadas en la app desde su fecha
     for (const { s, it } of orden) {
       if (it.status === 'ANULADO' || it.status === 'RECIBIDO') continue
       for (const l of ls) {
         const falta = it.cantidad - it.recibido
         if (falta <= 0) break
-        if (l.resto <= 0 || l.fecha < (s.fecha ?? '') || !coincide(it, l, porCod)) continue
+        if (l.resto <= 0 || (suya && l.solped !== String(s.numero)) || l.fecha < (s.fecha ?? '') || !coincide(it, l, porCod)) continue
         const c = Math.min(l.resto, falta)
         l.resto -= c; it.recibido += c
         it.guias.push({ guia: l.guia, fecha: l.fecha, cantidad: c, origen: 'app', posible: !porCod })

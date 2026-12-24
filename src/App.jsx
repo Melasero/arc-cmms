@@ -18,7 +18,6 @@ import RevisionesTecnicas from './pages/RevisionesTecnicas'
 import Campo from './pages/Campo'
 import AlmacenMovil from './pages/AlmacenMovil'
 import Observaciones from './pages/Observaciones'
-import Operaciones from './pages/Operaciones'
 import EnVivo from './pages/EnVivo'
 import Control from './pages/Control'
 import PlanAccion from './pages/PlanAccion'
@@ -50,7 +49,6 @@ export default function App() {
             <Route path="frenos" element={<Frenos />} />
             <Route path="revisiones-tecnicas" element={<RevisionesTecnicas />} />
             <Route path="observaciones" element={<Observaciones />} />
-            <Route path="operaciones" element={<Operaciones />} />
             <Route path="en-vivo" element={<EnVivo />} />
             <Route path="control" element={<Control />} />
             <Route path="plan-accion" element={<PlanAccion />} />

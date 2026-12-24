@@ -647,7 +647,7 @@ export function useBorrarSolped() {
 export function useIngresosTodos() {
   return useQuery({
     queryKey: ['repuestos', 'ingresosTodos'],
-    queryFn: () => fetchAll(() => supabase.from('ingresos_almacen').select('guia,fecha,created_at,items').order('created_at')),
+    queryFn: () => fetchAll(() => supabase.from('ingresos_almacen').select('guia,fecha,created_at,archivo,items').order('created_at')),
   })
 }
 

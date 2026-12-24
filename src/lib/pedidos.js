@@ -1,5 +1,6 @@
-import { normCodigo } from './repuestos.js'
+import { esLlanta, normCodigo, plano } from './repuestos.js'
 import { numsEquipo } from './contraste.js'
+export { esLlanta, plano, TIPOS_LLANTA } from './repuestos.js'
 
 // Pestaña Pedidos: qué falta pedir y qué está en camino, por área. Cálculo puro, solo lectura.
 // cat = categoría con la que sale en la SOLPED cuando el pedido no es de un equipo
@@ -17,8 +18,6 @@ export const AREAS = [
   { k: 'admin', nombre: 'Oficina y bienestar', cat: 'ADMINISTRACION' },
   { k: 'otros', nombre: 'Sin clasificar', cat: '' },
 ]
-
-export const plano = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
 
 // La categoría la escribe una persona ("REPUESTO VOVLO", "EPP´S"): se reconoce por partes. El orden importa.
 const POR_CATEGORIA = [
@@ -102,15 +101,22 @@ export function enCamino(solpeds, lineas, hoy) {
   }).sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? '') || (Number(b.numero) || 0) - (Number(a.numero) || 0))
 }
 
-// Llantas en camino por tipo: se piden sin código ("LLANTAS POSTERIORES 12RX20 + CAMARAS")
+// Llantas en camino por tipo, para descontarlas de lo que falta pedir
 // shortcut: solo SOLPED de los últimos 60 días y con la palabra que dice el tipo; si se piden con código, usar el código
-export const TIPOS_LLANTA = {
-  delantero: { titulo: 'DELANTEROS', pedido: 'LLANTA DELANTERA', es: (t) => /DELANTER/.test(t) && !/MOTONIVELADORA|MINICARGADOR/.test(t) },
-  posterior: { titulo: 'POSTERIORES', pedido: 'LLANTA POSTERIOR', es: (t) => /POSTERIOR/.test(t) && !/MOTONIVELADORA|MINICARGADOR/.test(t) },
-  motoniveladora: { titulo: 'MOTONIVELADORA', pedido: 'LLANTA 14.00-24 MOTONIVELADORA', es: (t) => /MOTONIVELADORA/.test(t) },
-  minicargador: { titulo: 'MINICARGADOR', pedido: 'LLANTA MINICARGADOR 12X16.5', es: (t) => /MINICARGADOR/.test(t) },
-}
-export const esLlanta = (desc, tipo) => { const t = plano(desc); return /^\W*(LLANTA|NEUMATICO)S?\b/.test(t) && TIPOS_LLANTA[tipo].es(t) }
 export const llantasEnCamino = (camino, tipo) => camino.filter((s) => s.tramo < 3).flatMap((s) => s.items
   .filter((it) => esLlanta(it.desc, tipo))
   .map((it) => ({ numero: s.numero, fecha: s.fecha, falta: it.falta })))
+
+// ¿Ya se pidió este tipo de llanta? estado: 'pedido' (falta llegar) | 'llego' (el último pedido llegó completo) | 'sin'
+// shortcut: solo SOLPED de los últimos 60 días, igual que Pedidos; una más vieja ya no cuenta como pedido
+export function pedidoLlanta(solpeds, tipo, hoy) {
+  const ps = solpeds.flatMap((s) => {
+    const its = s.items.filter((it) => it.estado !== 'anulado' && it.cantidad > 0 && esLlanta(it.descripcion, tipo)), dias = diasDe(s.fecha, hoy)
+    if (s.cerrada || !its.length || tramoDe(dias) === 3) return []
+    const suma = (f) => its.reduce((a, it) => a + f(it), 0)
+    return [{ numero: s.numero, fecha: s.fecha, dias, pedido: suma((it) => it.cantidad), llego: suma((it) => Math.min(it.recibido, it.cantidad)),
+      equipos: [...new Set(its.flatMap((it) => [...numsEquipo(it.equipo)]))].sort((a, b) => a - b), guias: [...new Set(its.flatMap((it) => it.guias ?? []).map((g) => g.guia).filter(Boolean))] }]
+  }).sort((a, b) => b.fecha.localeCompare(a.fecha))
+  const abiertos = ps.filter((p) => p.llego < p.pedido)
+  return abiertos.length ? { estado: 'pedido', solpeds: abiertos } : ps.length ? { estado: 'llego', solpeds: ps.slice(0, 1) } : { estado: 'sin', solpeds: [] }
+}

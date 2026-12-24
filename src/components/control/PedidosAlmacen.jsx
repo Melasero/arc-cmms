@@ -92,7 +92,7 @@ export function calcularPedidos({ salidas, almacen, solpeds, alias = [] }) {
 
 // Datos de "Pedir ya" compartidos por el Centro de Control, Almacén y Pedidos (solo lectura)
 // SOLPED (app + Excel histórico) con lo recibido por guías y el control manual; null mientras carga
-function useSolpedsAsignadas() {
+export function useSolpedsAsignadas() {
   const app = useSolpeds(), hist = useSolpedHistorico(), ing = useIngresosTodos(), ctl = useSolpedControl()
   const data = useMemo(() => app.data && ing.data && (hist.data || hist.error)
     ? asignar(unirSolpeds(solpedsApp(app.data), solpedsHistoricas(hist.data ?? [])), lineasGuia(ing.data), ctl.data ?? []) : null,

@@ -14,4 +14,18 @@ export function cruzarCriticos(criticos, gds) {
   })
 }
 
+export const plano = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+
+// Tipo de llanta por lo que dice el texto. Las guías las nombran distinto que la SOLPED ("LLANTA 12.00-20PR BKT … POS (TRACCION MINERA)")
+const AMARILLA = /MOTONIVELAD|MINICARGADOR/
+export const TIPOS_LLANTA = {
+  delantero: { titulo: 'DELANTEROS', pedido: 'LLANTA DELANTERA', es: (t) => /DELANTER/.test(t) && !AMARILLA.test(t) },
+  posterior: { titulo: 'POSTERIORES', pedido: 'LLANTA POSTERIOR', es: (t) => /POSTE+RIOR|\bPOS\b|TRACCION/.test(t) && !AMARILLA.test(t) },
+  motoniveladora: { titulo: 'MOTONIVELADORA', pedido: 'LLANTA 14.00-24 MOTONIVELADORA', es: (t) => /MOTONIVELAD/.test(t) },
+  minicargador: { titulo: 'MINICARGADOR', pedido: 'LLANTA MINICARGADOR 12X16.5', es: (t) => /MINICARGADOR/.test(t) },
+}
+// Con o sin el código delante: "LLVOD12X20 - LLANTA DELANTERA"
+export const esLlanta = (desc, tipo) => { const t = plano(desc); return /^\W*(\S*\d\S*[\s-]+)?(LLANTA|NEUMATICO)S?\b/.test(t) && TIPOS_LLANTA[tipo].es(t) }
+export const tipoLlanta = (desc) => Object.keys(TIPOS_LLANTA).find((t) => esLlanta(desc, t))
+
 export const usd = (n) => n == null ? '—' : `$${Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
