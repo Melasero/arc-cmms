@@ -131,19 +131,20 @@ export function useRegistrarCocada() {
   })
 }
 
-// Stock de neumáticos nuevos: { delantero: n, posterior: n }
+// Stock de neumáticos nuevos: { delantero|posterior|motoniveladora|minicargador: { cantidad } }
 export function useNeuStock() {
   return useQuery({
     queryKey: ['neu_stock'],
     queryFn: async () => {
-      // Las de volquete se cuentan en Neumáticos; las de motoniveladora y minicargador salen del almacén
+      // Manda lo contado a mano en Neumáticos (neu_stock); motoniveladora y minicargador sin fila ahí salen del almacén (solo lectura)
       const [{ data, error }, alm] = await Promise.all([
         supabase.from('neu_stock').select('tipo,cantidad,actualizado'),
         supabase.from('repuestos_gds').select('descripcion,stock_gds').eq('en_almacen', true).ilike('descripcion', '%llanta%'),
       ])
       if (error || alm.error) throw error || alm.error
       const enAlmacen = (t) => alm.data.reduce((s, r) => s + (esLlanta(r.descripcion, t) ? Number(r.stock_gds) || 0 : 0), 0)
-      return { ...Object.fromEntries(data.map(r => [r.tipo, r])), motoniveladora: { cantidad: enAlmacen('motoniveladora') }, minicargador: { cantidad: enAlmacen('minicargador') } }
+      const alma = (t) => ({ cantidad: enAlmacen(t), almacen: true })
+      return { motoniveladora: alma('motoniveladora'), minicargador: alma('minicargador'), ...Object.fromEntries(data.map(r => [r.tipo, r])) }
     },
     retry: false,
   })

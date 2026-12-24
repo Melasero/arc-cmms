@@ -62,31 +62,20 @@ function StockNeu() {
   const cambiar = (tipo, n) => editar.mutate({ tipo, cantidad: Math.max(0, n) }, { onError: (e) => alert(e.message) })
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3 mb-5">
-      {[['delantero', 'Delanteros nuevos', 'Pos. 1 y 2 · cocada de nuevo 23–25 mm'], ['posterior', 'Posteriores nuevos', 'Cocada de nuevo 33–36 mm']].map(([tipo, titulo, sub]) => {
-        const n = data?.[tipo]?.cantidad
+      {[['delantero', 'Delanteros nuevos', 'Pos. 1 y 2 · cocada de nuevo 23–25 mm'], ['posterior', 'Posteriores nuevos', 'Cocada de nuevo 33–36 mm'],
+        ['motoniveladora', 'Motoniveladora nuevos', 'Usa 6'], ['minicargador', 'Minicargador nuevos', 'Usa 4']].map(([tipo, titulo, sub]) => {
+        const n = data?.[tipo]?.cantidad, almacen = data?.[tipo]?.almacen
         return (
           <div key={tipo} className={`${SURFACE} flex items-center gap-3 px-4 py-3`}>
             <div className="flex-1 min-w-0">
               <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</div>
-              <div className="text-[11px] text-slate-400">{sub}</div>
+              <div className="text-[11px] text-slate-500">{sub}{almacen && ' · sale del almacén'}</div>
             </div>
-            <button type="button" onClick={() => cambiar(tipo, n - 1)} disabled={n == null || n <= 0 || editar.isPending} aria-label={`Restar un ${tipo}`}
-              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">−</button>
+            {!almacen && <button type="button" onClick={() => cambiar(tipo, n - 1)} disabled={n == null || n <= 0 || editar.isPending} aria-label={`Restar un ${tipo}`}
+              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">−</button>}
             <span className={`w-12 text-center text-2xl font-bold tabular-nums ${n === 0 ? 'text-red-600' : 'text-slate-900'}`}>{n ?? '—'}</span>
-            <button type="button" onClick={() => cambiar(tipo, n + 1)} disabled={n == null || editar.isPending} aria-label={`Sumar un ${tipo}`}
-              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">+</button>
-          </div>
-        )
-      })}
-      {[['motoniveladora', 'Motoniveladora nuevas', '6 posiciones'], ['minicargador', 'Minicargador nuevas', '4 posiciones']].map(([tipo, titulo, sub]) => {
-        const n = data?.[tipo]?.cantidad
-        return (
-          <div key={tipo} className={`${SURFACE} flex items-center gap-3 px-4 py-3`}>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</div>
-              <div className="text-[11px] text-slate-500">{sub} · sale del almacén</div>
-            </div>
-            <span className={`w-12 text-center text-2xl font-bold tabular-nums ${n === 0 ? 'text-red-600' : 'text-slate-900'}`}>{n ?? '—'}</span>
+            {!almacen && <button type="button" onClick={() => cambiar(tipo, n + 1)} disabled={n == null || editar.isPending} aria-label={`Sumar un ${tipo}`}
+              className="w-10 h-10 rounded-lg border border-slate-200 text-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-40">+</button>}
           </div>
         )
       })}
