@@ -2,14 +2,15 @@ import { useEffect, useState, lazy, Suspense } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 const Visor3D = lazy(() => import('../components/neumaticos/Visor3D'))
-import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, Gauge, Pencil, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, XCircle, Plus, Truck, ShoppingCart, Clock, Zap, TrendingDown, Gauge, Pencil, Trash2 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { Input, Select } from '../components/ui/Input'
 import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
-import { useNeuCocada, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, cocadaNueva, useNeuStock, useEditarNeuStock, NEU_PARAMS } from '../hooks/useNeumaticos'
+import { desgastePeriodo } from '../lib/desgaste'
+import { useNeuCocada, useNeuSimulado, useNeuHistorial, useRegistrarCocada, useEditarMedicionNeu, useEliminarMedicionNeu, rendimientoPos, cocadaStatus, minCocada, cocadaNueva, useNeuStock, useEditarNeuStock, NEU_PARAMS } from '../hooks/useNeumaticos'
 
 const POSICIONES = [
   { num: 1,  keyE: 'p1e',  keyI: 'p1i',  label: 'P1',  desc: 'Del. Chofer' },
@@ -92,6 +93,7 @@ function Rueda({ pos, row }) {
       <div className="text-[11px] font-bold mb-0.5">{pos.label}</div>
       <div className="text-xs font-mono font-bold tabular-nums">{mm != null ? `${mm}` : '—'}</div>
       {mm != null && <div className="text-[10px]">mm</div>}
+      {row.sim && <div className="text-[10px] whitespace-nowrap">med. {minCocada(row.sim.real[pos.keyE], row.sim.real[pos.keyI]) ?? '—'}</div>}
       <div className="mt-1">{icon}</div>
       <div className="w-full mt-1"><CocadaBar mm={mm} nuevo={cocadaNueva(pos.label)} /></div>
     </div>
@@ -215,7 +217,10 @@ function TruckLayout({ row }) {
 }
 
 // Resumen por equipo
-function EquipoNeu({ row, onSelect }) {
+const fechaLima = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+const horasTxt = (h) => Math.round(h).toLocaleString('es-PE')
+
+function EquipoNeu({ row, onSelect, simulado }) {
   const pos = posDe(row.equipo?.tipo)
   const mins = pos.map(p => minCocada(row[p.keyE], row[p.keyI]))
   const retiro = mins.filter(v => v != null && v <= NEU_PARAMS.retiro).length
@@ -247,7 +252,10 @@ function EquipoNeu({ row, onSelect }) {
           <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
             Medición: {fechaStr} · {row.horometro != null ? `${row.horometro} h` : 'sin horómetro'}
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs" onClick={e => e.stopPropagation()}>
+          {simulado && (row.sim
+            ? <p className="mt-1.5 text-xs font-semibold text-sky-700 tabular-nums">Simulado al {fechaLima(row.sim.hasta)}: ~{horasTxt(row.sim.hHoy)} h, unas {horasTxt(row.sim.horas)} h trabajadas desde la medición</p>
+            : <p className="mt-1.5 text-xs font-semibold text-amber-700">Sin simular: está fuera de servicio, sin horómetro o le falta otra medición. Se muestra lo medido</p>)}
+          {!simulado && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs" onClick={e => e.stopPropagation()}>
             <span className="text-slate-500">Al:</span>
             <input type="date" aria-label="Fecha de cálculo" value={calcFecha} onChange={e => setCalcFecha(e.target.value)}
               className="rounded border border-slate-200 px-1.5 py-0.5 tabular-nums" />
@@ -256,7 +264,7 @@ function EquipoNeu({ row, onSelect }) {
             <span className="font-semibold text-slate-700 tabular-nums">
               {dias != null ? `${dias} días` : '—'} · {horas != null ? `${horas.toLocaleString('es-PE')} h trabajadas` : 'h: falta horómetro de medición'}
             </span>
-          </div>
+          </div>}
         </div>
         <div className="flex gap-1.5">
           {retiro > 0 && (
@@ -687,6 +695,107 @@ function DesgasteNeu({ equipoId, tipo }) {
   )
 }
 
+const isoDia = (d) => new Date(Date.now() + d * 864e5).toLocaleDateString('sv')
+const PERIODOS = [['Día', 1], ['Semana', 7], ['Mes', 30]]
+
+// Desgaste por día, semana, mes o entre dos fechas, y rendimiento medido / estimado contra el ideal de la flota
+function DesgastePeriodo() {
+  const { data: sim, error } = useNeuSimulado(true)
+  const [desde, setDesde] = useState(() => isoDia(-30))
+  const [hasta, setHasta] = useState(() => isoDia(0))
+  const [equipo, setEquipo] = useState('')
+  if (error) return <p className="text-sm text-red-700">No se pudo calcular el desgaste: {error.message}</p>
+  if (!sim) return <p className="py-6 text-center text-sm text-slate-500">Calculando desgaste...</p>
+
+  const todas = desgastePeriodo(sim, desde, hasta)
+  const equipos = [...new Map(todas.map(f => [f.equipo, f.codigo]))]
+  const filas = todas.filter(f => !equipo || f.equipo === equipo)
+  const grupos = Object.keys(TITULO_TIPO).map(tipo => ({ tipo, tasa: sim.tasas[tipo], filas: filas.filter(f => f.tipo === tipo) }))
+  const conRitmo = grupos.filter(g => g.tasa?.mmh > 0 && g.filas.length)
+  const mm = (v, d = 1) => v.toLocaleString('es-PE', { minimumFractionDigits: d, maximumFractionDigits: d })
+  const hmm = (t) => t > 0 ? `${Math.round(1 / t)} h/mm` : '—'
+  const num = 'px-2 py-2 text-right tabular-nums whitespace-nowrap'
+  const Fecha = ({ label, ...p }) => (
+    <label className="text-xs font-medium text-slate-600">{label}
+      <input type="date" className="mt-1 block min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900" {...p} />
+    </label>
+  )
+  return (
+    <section className={`${SURFACE} overflow-hidden`}>
+      <div className="flex flex-wrap items-end gap-3 p-3">
+        <h3 className="w-full text-sm font-bold uppercase tracking-wide text-slate-800">Desgaste por fechas</h3>
+        <div className="inline-flex rounded-lg border border-slate-200 p-1" role="group" aria-label="Periodo">
+          {PERIODOS.map(([t, d]) => {
+            const on = desde === isoDia(-d) && hasta === isoDia(0)
+            return <button key={t} type="button" aria-pressed={on} onClick={() => { setDesde(isoDia(-d)); setHasta(isoDia(0)) }}
+              className={`min-h-11 rounded-md px-4 text-sm font-semibold cursor-pointer ${on ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t}</button>
+          })}
+        </div>
+        {Fecha({ label: 'Desde', value: desde, max: hasta, onChange: e => e.target.value && setDesde(e.target.value) })}
+        {Fecha({ label: 'Hasta', value: hasta, min: desde, onChange: e => e.target.value && setHasta(e.target.value) })}
+        <div className="w-44"><Select label="Equipo" value={equipo} onChange={e => setEquipo(e.target.value)}>
+          <option value="">Toda la flota</option>{equipos.map(([id, cod]) => <option key={id} value={id}>{cod}</option>)}
+        </Select></div>
+      </div>
+
+      {desde >= hasta ? <p className="px-3 pb-4 text-sm text-amber-700">La fecha «Hasta» debe ser posterior a «Desde».</p>
+        : !conRitmo.length ? <p className="px-3 pb-4 text-sm text-slate-500">Todavía no hay mediciones suficientes para calcular el desgaste.</p>
+        : conRitmo.map(g => {
+          const diario = g.filas.reduce((s, f) => s + f.mmh * f.horas / f.dias, 0) / g.filas.length
+          const ideal = g.tasa.ideal
+          const detalle = equipo ? g.filas[0].llantas.map(l => ({ ...l, id: l.n, nombre: `P${l.n}`, horas: g.filas[0].horas, dias: g.filas[0].dias })) : g.filas.map(f => ({ ...f, id: f.equipo, nombre: f.codigo }))
+          return (
+            <div key={g.tipo}>
+              <p className="px-3 text-sm text-slate-600"><b className="text-slate-800">{TITULO_TIPO[g.tipo]}</b>, desgaste estimado por llanta (promedio)</p>
+              <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+                {[['Por día', diario, 2], ['Por semana', diario * 7, 1], ['Por mes', diario * 30, 1], [`Del ${fechaLima(desde)} al ${fechaLima(hasta)}`, diario * g.filas[0].dias, 1]].map(([t, v, d]) => (
+                  <div key={t} className="rounded-lg border border-slate-200 px-3 py-2">
+                    <p className="text-xs text-slate-500">{t}</p>
+                    <p className="text-xl font-bold tabular-nums text-slate-900">{mm(v, d)} <span className="text-sm font-medium text-slate-500">mm</span></p>
+                  </div>
+                ))}
+              </div>
+              <div className="overflow-x-auto border-t border-slate-200">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                      <th className="px-3 py-2 text-left font-semibold">{equipo ? 'Llanta' : 'Equipo'}</th>
+                      {['Horas/día', 'mm/día', 'mm/semana', 'mm/mes', 'mm en el periodo', 'Rend. medido', 'Rend. estimado', '% del ideal'].map(t => <th key={t} className="px-2 py-2 text-right font-semibold whitespace-nowrap">{t}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {detalle.map(f => {
+                      const hd = f.horas / f.dias, d = f.mmh * hd, real = f.medido ?? f.mmh
+                      return (
+                        <tr key={f.id}>
+                          <td className="px-3 py-2 font-semibold text-slate-800">{f.nombre}</td>
+                          <td className={num}>{mm(hd)}</td>
+                          <td className={num}>{mm(d, 2)}</td>
+                          <td className={num}>{mm(d * 7)}</td>
+                          <td className={num}>{mm(d * 30)}</td>
+                          <td className={`${num} font-bold text-slate-900`}>{mm(f.mmh * f.horas)}</td>
+                          <td className={num}>{hmm(f.medido)}</td>
+                          <td className={num}>{hmm(f.mmh)}</td>
+                          <td className={`${num} font-semibold`}>{ideal && real > 0 ? `${Math.round(ideal.mmh / real * 100)}%` : '—'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {ideal && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+                <b>Rendimiento ideal: {hmm(ideal.mmh)}</b>, lo que ya logra uno de los mejores equipos de tu flota ({sim.equipos.find(e => e.id === ideal.equipo)?.codigo}). Más h/mm es mejor. El % usa lo medido en esas fechas; si no hay dos mediciones, lo estimado.
+              </p>}
+            </div>
+          )
+        })}
+      {grupos.filter(g => !conRitmo.includes(g) && (!equipo || g.filas.length)).map(g => (
+        <p key={g.tipo} className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600"><b>{TITULO_TIPO[g.tipo]}:</b> {g.tasa ? 'las mediciones aún no muestran un desgaste claro' : 'falta una segunda medición para calcular'}</p>
+      ))}
+    </section>
+  )
+}
+
 // Pestaña Rendimiento: elegir equipo y ver cuánto dura cada neumático
 function RendimientoTab({ mediciones }) {
   const [equipoId, setEquipoId] = useState('')
@@ -696,6 +805,7 @@ function RendimientoTab({ mediciones }) {
   const fmt = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
   return (
     <div className="space-y-4">
+      <DesgastePeriodo />
       <div className="max-w-xs">
         <Select label="Equipo" value={id ?? ''} onChange={e => setEquipoId(e.target.value)}>
           {mediciones.map(m => <option key={m.equipo_id} value={m.equipo_id}>{m.equipo?.codigo} – {m.equipo?.nombre}</option>)}
@@ -790,8 +900,31 @@ function RendimientoNeu({ filas: todas, fmt, pos, modo }) {
 }
 
 // ── Página principal ───────────────────────────────────────────────────────
+// Explica de dónde sale el simulado: ritmo por tipo de llanta y su error
+const TITULO_TIPO = { delantero: 'Delanteras', posterior: 'Posteriores', motoniveladora: 'Motoniveladora', minicargador: 'Minicargador' }
+function NotaSimulado({ sim, error }) {
+  if (error) return <p className="mb-4 text-sm text-red-700">No se pudo calcular el simulado: {error.message}. Se muestra lo medido.</p>
+  if (!sim) return <p className="mb-4 text-sm text-slate-500">Calculando simulado...</p>
+  return (
+    <div className="mb-5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-slate-700">
+      <p><b className="text-sky-800">Simulado a hoy.</b> Es una estimación, no una medición: última cocada menos el desgaste por las horas trabajadas. No guarda nada y se afina con cada medición nueva.</p>
+      <ul className="mt-1.5 space-y-0.5 text-xs">
+        {Object.entries(TITULO_TIPO).map(([t, titulo]) => {
+          const x = sim.tasas[t]
+          return <li key={t}><b>{titulo}:</b> {!x ? 'falta una segunda medición para estimar'
+            : x.mmh > 0 ? `${(x.mmh * 100).toFixed(1)} mm cada 100 h · error típico ±${x.error.toFixed(1)} mm · ${x.n} comparaciones`
+            : `las mediciones aún no muestran un desgaste claro, por eso casi no bajan · ${x.n} comparaciones`}</li>
+        })}
+      </ul>
+    </div>
+  )
+}
+
 export default function Neumaticos() {
-  const { data: mediciones = [], isLoading } = useNeuCocada()
+  const { data: medidas = [], isLoading } = useNeuCocada()
+  const [simulado, setSimulado] = useState(false)
+  const { data: sim, error: errSim } = useNeuSimulado(simulado)
+  const mediciones = simulado && sim ? medidas.map(m => { const s = sim.filas[m.equipo_id]; return s ? { ...m, ...s.mm, sim: s } : m }) : medidas
   const [showForm, setShowForm] = useState(false)
   const [filtro, setFiltro] = useState('todos')
   const [detalle, setDetalle] = useState(null)
@@ -827,6 +960,16 @@ export default function Neumaticos() {
       />
 
       <StockNeu />
+
+      <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Cocada a mostrar">
+        {[[false, 'Medido', Gauge], [true, 'Simulado a hoy', TrendingDown]].map(([v, t, Icon]) => (
+          <button key={t} type="button" aria-pressed={simulado === v} onClick={() => setSimulado(v)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-semibold cursor-pointer ${simulado === v ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+            <Icon size={16} />{t}
+          </button>
+        ))}
+      </div>
+      {simulado && <NotaSimulado sim={sim} error={errSim} />}
 
       {/* Alertas resumen */}
       {(retiroCnt > 0 || alertaCnt > 0) && (
@@ -885,7 +1028,7 @@ export default function Neumaticos() {
 
       {!['pedidos', 'historial', 'rendimiento'].includes(filtro) && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {lista.map(m => <EquipoNeu key={m.id} row={m} onSelect={() => setDetalle(m)} />)}
+          {lista.map(m => <EquipoNeu key={m.id} row={m} simulado={simulado && !!sim} onSelect={() => setDetalle(m)} />)}
         </div>
       )}
 
@@ -893,7 +1036,7 @@ export default function Neumaticos() {
       <Modal
         open={!!detalle}
         onClose={() => setDetalle(null)}
-        title={detalle ? `${detalle.equipo?.codigo} — Detalle de cocadas` : ''}
+        title={detalle ? `${detalle.equipo?.codigo} — ${detalle.sim ? `Cocada simulada al ${fechaLima(detalle.sim.hasta)}` : 'Detalle de cocadas'}` : ''}
         size="xl"
       >
         {detalle && (

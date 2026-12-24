@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { esLlanta } from '../lib/pedidos'
+import { simular } from '../lib/desgaste'
 
 // Parámetros del Excel NEU_PARAMETROS
 export const NEU_PARAMS = {
@@ -66,7 +67,7 @@ export function useNeuCocada() {
       const { data, error } = await supabase
         .from('neu_cocada')
         .select(`*, equipo:equipos(id,codigo,nombre,tipo,placa,linea,horas_uso,fecha_horometro)`)
-        .order('fecha', { ascending: false })
+        .order('fecha', { ascending: false }).order('created_at', { ascending: false })
       if (error) throw error
       // Keep only the latest entry per equipo
       const seen = new Set()
@@ -76,6 +77,26 @@ export function useNeuCocada() {
         if (!seen.has(key)) { seen.add(key); latest.push(row) }
       }
       return latest
+    },
+  })
+}
+
+// Cocada estimada a hoy por equipo (no guarda nada). Se recalcula sola con cada medición u horómetro nuevo
+export function useNeuSimulado(activo) {
+  return useQuery({
+    queryKey: ['neu_cocada', 'simulado'],
+    enabled: activo,
+    refetchOnMount: 'always',
+    queryFn: async () => {
+      const desde = new Date(Date.now() - 200 * 864e5).toISOString()
+      const [h, e, o] = await Promise.all([
+        supabase.from('neu_cocada').select('*'),
+        supabase.from('equipos').select('id,codigo,tipo,estado,inoperativo_desde,horas_uso,fecha_horometro'),
+        supabase.from('ordenes_trabajo').select('equipo_id,fecha_cierre,horometro_cierre').not('horometro_cierre', 'is', null).gte('fecha_cierre', desde),
+      ])
+      const error = h.error || e.error || o.error
+      if (error) throw error
+      return simular(h.data, e.data, o.data, new Date().toLocaleDateString('sv'))
     },
   })
 }
