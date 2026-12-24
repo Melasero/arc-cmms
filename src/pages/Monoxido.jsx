@@ -4,10 +4,11 @@ import { FormatoMonoxido } from '../components/monoxido/FormatoMonoxido'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
+import { FlechaOrden } from '../components/ui/FlechaOrden'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import {
   useMonoxido, useHistorialMonoxido, useRegistrarMonoxido,
-  MONOXIDO_INTERVALO, estadoIntervalo, diasDesde,
+  MONOXIDO_INTERVALO, estadoIntervalo, diasDesde, porVencer,
 } from '../hooks/useMonoxidoRT'
 
 const ESTADO_UI = {
@@ -226,6 +227,7 @@ export default function Monoxido() {
   const [filtro, setFiltro] = useState('Todos')
   const [linea, setLinea] = useState('todos')
   const [formato, setFormato] = useState(false)
+  const [dir, setDir] = useState(0)
 
   const equiposFiltrados = equipos
     .filter(e => {
@@ -237,7 +239,7 @@ export default function Monoxido() {
       if (filtro === 'Al día' && estado !== 'ok') return false
       return true
     })
-    .sort((a, b) => {
+    .sort(dir ? porVencer(ultimos, dir) : (a, b) => {
       if (a.estado === 'operativo' && b.estado !== 'operativo') return -1
       if (b.estado === 'operativo' && a.estado !== 'operativo') return 1
       const aDias = ultimos[a.id] ? diasDesde(ultimos[a.id].fecha) : -1
@@ -307,7 +309,7 @@ export default function Monoxido() {
           <span className="w-28">Equipo</span>
           <span className="w-28">Último control</span>
           <span className="w-28">Vence</span>
-          <span className="flex-1">Estado</span>
+          <span className="flex-1"><FlechaOrden dir={dir} onChange={setDir}>Estado</FlechaOrden></span>
           <span className="w-32">Fecha de vencimiento</span>
           <span className="w-24 text-center">Resultado</span>
           <span className="shrink-0 w-32 text-right">Acciones</span>

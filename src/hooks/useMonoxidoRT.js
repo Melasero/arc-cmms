@@ -17,6 +17,13 @@ export function estadoIntervalo(dias, intervalo) {
   return 'ok'
 }
 
+// Ordena equipos por cercanía a vencer (dir 1 = primero vencidos y próximos, -1 = al revés); sin registro siempre al final
+export const porVencer = (ultimos, dir) => (a, b) => {
+  const fa = ultimos[a.id]?.fecha, fb = ultimos[b.id]?.fecha
+  if (!fa || !fb) return (fa ? 0 : 1) - (fb ? 0 : 1)
+  return (new Date(fa) - new Date(fb)) * dir || a.codigo.localeCompare(b.codigo)
+}
+
 // ── Monóxido ─────────────────────────────────────────────────
 
 export function useMonoxido() {

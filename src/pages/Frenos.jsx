@@ -4,10 +4,11 @@ import { FormatoSemanal } from '../components/frenos/FormatoSemanal'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
+import { FlechaOrden } from '../components/ui/FlechaOrden'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import {
   useFrenosData, useHistorialFrenosData, useRegistrarFrenosData,
-  FRENOS_INTERVALO, estadoIntervalo, diasDesde,
+  FRENOS_INTERVALO, estadoIntervalo, diasDesde, porVencer,
 } from '../hooks/useMonoxidoRT'
 
 const RESULTADO_UI = {
@@ -189,6 +190,7 @@ export default function Frenos() {
   const equipos = todos.filter(e => e.estado !== 'fuera_servicio' && e.linea !== 'amarilla') // línea amarilla no tiene programa de frenos
   const [filtro, setFiltro] = useState('Todos')
   const [formato, setFormato] = useState(false)
+  const [dir, setDir] = useState(0)
 
   const equiposFiltrados = equipos
     .filter(e => {
@@ -199,7 +201,7 @@ export default function Frenos() {
       if (filtro === 'Al día' && estado !== 'ok') return false
       return true
     })
-    .sort((a, b) => {
+    .sort(dir ? porVencer(ultimos, dir) : (a, b) => {
       if (a.estado === 'operativo' && b.estado !== 'operativo') return -1
       if (b.estado === 'operativo' && a.estado !== 'operativo') return 1
       const aDias = ultimos[a.id] ? diasDesde(ultimos[a.id].fecha) : -1
@@ -255,7 +257,7 @@ export default function Frenos() {
           <span className="w-28">Equipo</span>
           <span className="w-36">Última revisión</span>
           <span className="w-28">Resultado</span>
-          <span className="flex-1">Estado</span>
+          <span className="flex-1"><FlechaOrden dir={dir} onChange={setDir}>Estado</FlechaOrden></span>
           <span className="w-32">Fecha de vencimiento</span>
           <span className="shrink-0 w-32 text-right">Acciones</span>
         </div>
