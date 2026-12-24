@@ -3,7 +3,7 @@ import { claveAlterna, palabras } from './stockAlmacen.js'
 
 // Contraste SOLPED ↔ guías (ingresos) ↔ stock. Solo lectura: no modifica nada.
 // Código: N. parte o, si no hay, el primer token con dígitos de la descripción ("353-3478 - EMPAQUETADURA").
-const codigoDe = (f) => normCodigo(f.parte ?? f.codigo) || claveAlterna(f)
+export const codigoDe = (f) => normCodigo(f.parte ?? f.codigo) || claveAlterna(f)
 // Sin código: coincidencia por palabras (marcada "posible" para que el usuario la confirme)
 const parecido = (a, b) => {
   const comun = [...a].filter((w) => b.has(w)).length

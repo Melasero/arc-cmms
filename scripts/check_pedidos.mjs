@@ -1,6 +1,6 @@
 // Prueba de la pestaña Pedidos (sin base de datos): node scripts/check_pedidos.mjs
 import assert from 'node:assert/strict'
-import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino, pedidoLlanta, preparacionPM } from '../src/lib/pedidos.js'
+import { areaDe, areasPorCodigo, completarFilas, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino, pedidoLlanta, pendCon, preparacionPM } from '../src/lib/pedidos.js'
 import { tipoLlanta } from '../src/lib/repuestos.js'
 import { asignar, lineasGuia } from '../src/lib/contraste.js'
 
@@ -61,6 +61,23 @@ for (const [d, t] of [['LLVOD12X20 - LLANTA DELANTERA C/CAMARA 12X20', 'delanter
     pm('ARC-031', 'PM1', ['F1', 2]), pm('ARC-031', 'PM2', ['F1', 2])], [kit], pen, HOY)
   assert.deepEqual([a.estado, b.estado, c.estado, d.estado, k.estado, k2.estado], ['listo', 'pedido', 'falta', 'falta', 'listo', 'falta'])
   assert.deepEqual([b.solpeds.map((s) => [s.numero, s.dias]), c.filas.map((f) => f.sin), c.solpeds, d.filas[0].viejas[0].numero, k.kit], [[['9', 3]], [1, 1], [], '4', kit])
+}
+{ // editar una SOLPED: se recalcula con lo que hay en el editor, menos lo que ya llegó; las otras SOLPED no cambian
+  const V = (c) => ({ VIEJO: 'F1' }[c] ?? c)
+  const pend = new Map([['F1', [{ numero: '8', fecha: '2026-12-20', falta: 1 }, { numero: '9', fecha: '2026-12-21', falta: 3 }]], ['F2', [{ numero: '9', fecha: '2026-12-21', falta: 2 }]]])
+  const s9 = { numero: '9', fecha: '2026-12-21', items: [{ cod: 'F1', cantidad: 5, recibido: 2 }, { cod: 'F2', cantidad: 2, recibido: 0 }] }
+  const p = pendCon(pend, s9, [{ parte: 'VIEJO', cantidad: '6' }, { parte: 'F3', cantidad: '1' }, { parte: '', descripcion: '' }], V)
+  assert.deepEqual(['F1', 'F2', 'F3'].map((c) => p.get(c).map((x) => [x.numero, x.falta])), [[['8', 1], ['9', 4]], [], [['9', 1]]])
+  assert.deepEqual(pend.get('F1').map((x) => x.falta), [1, 3]) // no toca lo original
+  assert.equal(pendCon(pend, { numero: 'nueva', fecha: HOY, items: [] }, [], V).get('F2').length, 1)
+  const stockDe = (c) => ({ cod: c, codigo: c, stock: c === 'F1' ? 1 : 0 })
+  const pms = [{ e: { codigo: 'ARC-001', linea: 'blanca', modelo: 'FMX' }, p: { tipo: 'PM1' }, reps: [['F1', 3], ['F2', 9.8], ['F4', 1]].map(([c, n]) => ({ c, d: c, u: 'UND', n })) }]
+  const ver = (filas) => preparacionPM(pms, [], { stockDe, pend: pendCon(pend, s9, filas, V) }, HOY)[0]
+  const x = ver([{ parte: 'F2', cantidad: '5' }])
+  assert.deepEqual(x.filas.map((f) => [f.hay, f.de.map((d) => [d.numero, d.n]), f.sin]), [[1, [['8', 1]], 1], [0, [['9', 5]], 4.8], [0, [], 1]])
+  const lleno = completarFilas([{ parte: 'F2', cantidad: '5' }, { parte: '', descripcion: '' }], x.filas.filter((f) => f.sin > 0), V, (f) => ({ parte: f.cod, cantidad: String(Math.ceil(f.sin)) }))
+  assert.deepEqual(lleno.map((f) => [f.parte, f.cantidad]), [['F2', '10'], ['F1', '1'], ['F4', '1']])
+  assert.ok(ver(lleno).filas.find((f) => f.norm === 'F1').sin > 0) // de F1 ya llegaron 2 de la 9: 1 más no cubre
 }
 console.log('OK check_pedidos')
 { // código repetido en la descripción y textos del taller

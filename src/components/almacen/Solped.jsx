@@ -105,7 +105,8 @@ const abrirImpresion = (h, filas) => {
 // N° comparable: sin espacios ni ceros a la izquierda ("0372" = "372"; "372-A" se compara tal cual)
 const numKey = (n) => String(n ?? '').replace(/\s+/g, '').toUpperCase().replace(/^0+(?=.)/, '')
 export const filaSolped = (codigo, descripcion, cantidad) => ({ ...filaVacia(), parte: codigo, descripcion: `${codigo} - ${descripcion ?? ''}`, cantidad: String(cantidad) })
-export function Solped({ onClose, items, inicial, prellenado }) {
+// panel: (opcional) revisión en vivo de lo que se está editando, encima de la tabla
+export function Solped({ onClose, items, inicial, prellenado, panel }) {
   const prefs = leerPrefs()
   const [id, setId] = useState(inicial?.id ?? null)
   const [h, setH] = useState(() => inicial ? { ...inicial.cabecera, numero: inicial.numero } : {
@@ -193,6 +194,7 @@ export function Solped({ onClose, items, inicial, prellenado }) {
         <Input label="Fecha" type="date" value={h.fecha} onChange={(e) => e.target.value && setHdr('fecha')(e)} />
         <Input label="Unidad operativa" value={h.unidad} onChange={setHdr('unidad')} />
       </div>
+      {panel?.({ id, filas, setFilas, emitida: !!h.emitida })}
       <datalist id="solped-partes">{items.map((i) => <option key={i.key} value={i.codigo_norm}>{i.descripcion}</option>)}</datalist>
       <datalist id="solped-equipos">{equipos.map((e) => <option key={e.id} value={e.codigo}>{e.nombre}</option>)}</datalist>
       <div className="overflow-x-auto">

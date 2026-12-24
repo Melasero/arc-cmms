@@ -22,6 +22,11 @@ export const conProximoPM = (equipos, pmCounts) => equipos.filter((e) => e.estad
   return { e, p, ok: !!p && !!cartillaDe(e, p.tipo) }
 })
 
+// SOLPED ya hecha (emitida o borrador) para este equipo y PM en el ciclo actual: pedida con horómetro posterior al último PM
+export const solpedsDelPM = (solApp, eq, t) => (solApp ?? []).flatMap((x) => (x.cabecera?.origen ?? [])
+  .filter((o) => o.equipo === eq.codigo && o.pm === t && (eq.ultima_hora_pm == null || o.horometro > eq.ultima_hora_pm))
+  .map((o) => ({ x, o, eq })))
+
 // Pedido del mantenimiento: equipo → PM → cartilla vs stock → SOLPED. Solo lee stock; la SOLPED se guarda en su editor.
 // pen = resultado de usePedidos (stock por código vigente y lo que está en SOLPED); null mientras carga
 export default function PedidoPM({ pen }) {
@@ -96,11 +101,7 @@ export default function PedidoPM({ pen }) {
   }, [pen, e, blReps, reps, tipo, descontar, pms])
   const todas = filas ? [...filas.pm, ...filas.bl] : []
 
-  // SOLPED ya hecha (emitida o borrador) para este equipo y PM en el ciclo actual: pedida con horómetro posterior al último PM
-  const dupDe = (eq, t) => (solApp ?? []).flatMap((x) => (x.cabecera?.origen ?? [])
-    .filter((o) => o.equipo === eq.codigo && o.pm === t && (eq.ultima_hora_pm == null || o.horometro > eq.ultima_hora_pm))
-    .map((o) => ({ x, o, eq })))
-  const dupl = e && tipo ? dupDe(e, tipo) : pms.flatMap((p) => dupDe(p.equipo, p.tipo))
+  const dupl = e && tipo ? solpedsDelPM(solApp, e, tipo) : pms.flatMap((p) => solpedsDelPM(solApp, p.equipo, p.tipo))
 
   // al cambiar equipo/PM: marcar lo que falta (si hay kit armado, nada del PM) y proponer la falta como cantidad
   const elegir = (id, t) => {

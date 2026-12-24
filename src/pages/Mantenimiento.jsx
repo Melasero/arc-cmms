@@ -3,9 +3,11 @@ import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, Hist
 import CicloPM from '../components/mantenimiento/CicloPM'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
 import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml, claveStock } from '../components/mantenimiento/formatoCartilla'
-import { useGdsDe, useKitsPM } from '../hooks/useRepuestos'
+import { useGdsDe, useItemsAlmacen, useKitsPM, useSolpeds } from '../hooks/useRepuestos'
 import { usePedidos } from '../components/control/PedidosAlmacen'
-import { conProximoPM } from '../components/pedidos/PedidoPM'
+import { conProximoPM, solpedsDelPM } from '../components/pedidos/PedidoPM'
+import { RepuestoPM, RevisionSolped, SolpedExcel, filaFaltante } from '../components/pedidos/RevisionSolped'
+import { Solped } from '../components/almacen/Solped'
 import { preparacionPM } from '../lib/pedidos'
 import { cartillaDe } from '../data/cartillasPM'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
@@ -729,8 +731,12 @@ const PREPARACION = {
 function PreparacionPM({ todos, pmCounts, visible }) {
   const { res, error } = usePedidos()
   const kits = useKitsPM()
+  const solApp = useSolpeds().data
+  const { items } = useItemsAlmacen()
   const [verTodos, setVerTodos] = useState(false)
-  const err = error || kits.error
+  const [abierta, setAbierta] = useState(null) // SOLPED abierta desde un cuadro: { equipo, s, inicial, prellenado }
+  // con datos ya cargados, un corte de red no cierra la SOLPED que se está editando
+  const err = (!res && error) || (!kits.data && kits.error)
   if (err) return <p className="mb-4 text-sm text-red-700">No se pudo revisar los repuestos de los PM: {err.message}</p>
   if (!res || !kits.data) return <p className="mb-4 text-sm text-slate-500">Revisando repuestos de los próximos PM...</p>
   const prox = conProximoPM(todos, pmCounts)
@@ -738,7 +744,16 @@ function PreparacionPM({ todos, pmCounts, visible }) {
   const pms = prox.filter(x => x.ok).sort((a, b) => a.p.horasRest - b.p.horasRest).map(x => ({ ...x, reps: cartillaDe(x.e, x.p.tipo).repuestos }))
   const lista = preparacionPM(pms, kits.data, res, new Date().toLocaleDateString('sv-SE')).filter(x => visible(x.e, x.p))
   const sinCartilla = prox.filter(x => x.p && !x.ok && visible(x.e, x.p)).map(x => x.e.codigo)
-  if (!lista.length && !sinCartilla.length) return null
+  if (!lista.length && !sinCartilla.length && !abierta) return null
+  const abrir = (e, numero) => {
+    const s = res.solpeds.find(x => x.numero === numero)
+    setAbierta({ equipo: e.id, s, inicial: solApp?.find(r => `a${r.id}` === s.key) })
+  }
+  const pedirFalta = (e, p, sin) => setAbierta({ equipo: e.id, prellenado: {
+    filas: sin.map(f => filaFaltante(f, e, p)), origen: [{ equipo: e.codigo, pm: p.tipo, horometro: Math.round(e.horas_uso ?? 0) }],
+    avisos: sin.flatMap(f => f.viejas.map(v => `${f.cod} ${f.desc} — en la SOLPED N° ${v.numero} del ${v.fecha.split('-').reverse().join('/')}, faltan ${v.falta}`)),
+  } })
+  const revision = (props) => <RevisionSolped res={res} kits={kits.data} pms={pms} equipo={abierta.equipo} {...props} />
   const cerca = lista.filter(x => x.p.horasRest <= 150) // críticos y próximos; el resto, con el botón
   const hayMas = cerca.length > 0 && cerca.length < lista.length
   return (
@@ -754,7 +769,9 @@ function PreparacionPM({ todos, pmCounts, visible }) {
       <ul className="grid grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {(hayMas && !verTodos ? cerca : lista).map(({ e, p, estado, kit, filas, solpeds }) => {
           const { txt, Icon, caja, icono, color } = PREPARACION[estado]
-          const enAlm = filas.filter(f => f.hay >= f.n).length, sin = filas.filter(f => f.sin > 0), h = Math.round(p.horasRest)
+          const sin = filas.filter(f => f.sin > 0), enAlm = filas.filter(f => f.hay >= f.n).length, h = Math.round(p.horasRest)
+          const partes = [[enAlm, 'en almacén', 'bg-emerald-600'], [filas.length - enAlm - sin.length, 'en SOLPED', 'bg-sky-500'], [sin.length, sin.length === 1 ? 'falta pedir' : 'faltan pedir', 'bg-amber-500']].filter(([n]) => n)
+          const borrador = sin.length > 0 && solpedsDelPM(solApp, e, p.tipo).find(({ x }) => x.cabecera?.emitida === false)?.x
           return (
             <li key={e.id} className={`rounded-lg border px-3 py-2 text-xs text-slate-700 ${caja}`}>
               <div className="flex items-center gap-2.5">
@@ -766,23 +783,37 @@ function PreparacionPM({ todos, pmCounts, visible }) {
                 <p className="shrink-0 text-right"><b className={h < 30 ? 'text-red-700' : ''}>{h <= 0 ? `Vencido ${-h} h` : `En ${h} h`}</b><br />aprox. {fechaEstimada(p.horasRest, e.fecha_horometro, e.linea).prom}</p>
               </div>
               {kit ? <p className="mt-2">{kit.descripcion}{kit.ubicacion && ` · ${kit.ubicacion}`}</p> : <>
-                <div className="mb-1 mt-2 h-2 overflow-hidden rounded-full bg-white ring-1 ring-slate-300" aria-hidden><div className="h-full bg-emerald-600" style={{ width: `${enAlm / filas.length * 100}%` }} /></div>
-                <p><b>{enAlm} de {filas.length}</b> repuestos en almacén</p>
+                <div className="mb-1 mt-2 flex h-2 gap-0.5" aria-hidden>{partes.map(([n, t, c]) => <div key={t} className={`rounded-full ${c}`} style={{ flexGrow: n }} />)}</div>
+                <p className="flex flex-wrap gap-x-3">{partes.map(([n, t, c]) => <span key={t} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-full ${c}`} aria-hidden /><b>{n}</b> {t}</span>)}</p>
               </>}
-              {solpeds.map(s => <p key={s.numero} className="flex flex-wrap justify-between gap-x-2"><b>SOLPED {s.numero}</b><span>{s.fecha.slice(8, 10)}/{s.fecha.slice(5, 7)} · {s.dias === 0 ? 'hoy' : `hace ${s.dias} d`}</span></p>)}
+              {solpeds.map(s => (
+                <button key={s.numero} type="button" onClick={() => abrir(e, s.numero)} title="Abrir para revisar o corregir"
+                  className="mt-2 flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 text-left hover:bg-sky-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
+                  <span className="min-w-0 flex-1"><b className="text-sm text-sky-800">SOLPED {s.numero}</b> · {s.fecha.slice(8, 10)}/{s.fecha.slice(5, 7)} · {s.dias === 0 ? 'hoy' : `hace ${s.dias} d`}
+                    <span className="block">Trae para este PM: {filas.flatMap(f => f.de.filter(d => d.numero === s.numero).map(d => `${d.n} ${f.u} ${f.desc}`)).join(' · ')}</span></span>
+                  <Pencil size={16} className="shrink-0 text-sky-700" aria-hidden />
+                </button>
+              ))}
               {sin.length > 0 && (
+                <button type="button" onClick={() => (borrador ? setAbierta({ equipo: e.id, inicial: borrador }) : pedirFalta(e, p, sin))}
+                  className="mt-2 flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-amber-700 px-3 text-sm font-semibold text-white hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1">
+                  <ShoppingCart size={16} aria-hidden />{borrador ? `Abrir borrador N° ${borrador.numero}` : 'Pedir lo que falta'}
+                </button>
+              )}
+              {filas.length > 0 && (
                 <details className="mt-1">
-                  <summary className="cursor-pointer py-2 font-semibold text-amber-800">Ver qué falta pedir</summary>
-                  <ul className="space-y-1">
-                    {sin.map(f => <li key={f.cod}><b>{f.sin} {f.u}</b> · {f.cod} {f.desc}
-                      {f.viejas.length > 0 && <span className="block text-slate-600">Pedido antiguo por confirmar: SOLPED {f.viejas.map(v => v.numero).join(', ')}</span>}</li>)}
-                  </ul>
+                  <summary className="cursor-pointer py-2 font-semibold">Ver los {filas.length} repuestos</summary>
+                  <ul className="divide-y divide-slate-200">{[...filas].sort((a, b) => (b.sin > 0) - (a.sin > 0)).map((f, i) => <RepuestoPM key={i} f={f} abrir={n => abrir(e, n)} />)}</ul>
                 </details>
               )}
             </li>
           )
         })}
       </ul>
+      {abierta && (abierta.s && !abierta.inicial
+        ? <SolpedExcel s={abierta.s} onClose={() => setAbierta(null)}>{revision({ clave: abierta.s.key })}</SolpedExcel>
+        : <Solped items={items} inicial={abierta.inicial} prellenado={abierta.prellenado} onClose={() => setAbierta(null)}
+            panel={({ id, ...ed }) => revision({ ...ed, clave: `a${id}` })} />)}
     </section>
   )
 }

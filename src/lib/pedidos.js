@@ -1,5 +1,5 @@
 import { esLlanta, normCodigo, plano } from './repuestos.js'
-import { numsEquipo } from './contraste.js'
+import { codigoDe, numsEquipo } from './contraste.js'
 import { esKitDe } from './kitsPM.js'
 export { esLlanta, plano, TIPOS_LLANTA } from './repuestos.js'
 
@@ -124,6 +124,7 @@ export function pedidoLlanta(solpeds, tipo, hoy) {
 
 // ¿Cada PM que viene ya tiene sus repuestos? pms: [{ e, p, reps }] del más cercano al más lejano (reps = cartilla).
 // El stock y lo que viene en SOLPED se reparten en ese orden: dos equipos no cuentan el mismo filtro.
+// Cada fila dice cuánto sale del almacén (hay), cuánto trae cada SOLPED (de) y cuánto falta pedir (sin).
 // estado: 'listo' (kit armado o todo en almacén) | 'pedido' (lo que falta ya viene en SOLPED) | 'falta' (hay algo sin pedir)
 // shortcut: cruza por código y solo SOLPED de los últimos 60 días, igual que Pedidos; un ítem pedido sin código no se reconoce
 export function preparacionPM(pms, kits, { stockDe, pend }, hoy) {
@@ -140,14 +141,43 @@ export function preparacionPM(pms, kits, { stockDe, pend }, hoy) {
       const hay = Math.min(r.n, l.stock)
       l.stock = r1(l.stock - hay)
       let sin = r1(r.n - hay)
+      const de = []
       for (const x of l.ps) {
         const n = tramoDe(x.dias) === 3 ? 0 : Math.min(sin, x.falta)
         if (n <= 0) continue
-        x.falta = r1(x.falta - n); sin = r1(sin - n); solpeds.set(x.numero, x)
+        x.falta = r1(x.falta - n); sin = r1(sin - n); solpeds.set(x.numero, x); de.push({ numero: x.numero, n })
       }
-      return { cod: s.codigo, desc: s.descripcion || r.d, n: r.n, u: r.u, hay, sin, viejas: sin > 0 ? l.ps.filter((x) => tramoDe(x.dias) === 3) : [] }
+      return { norm: s.cod, cod: s.codigo, desc: s.descripcion || r.d, n: r.n, u: r.u, hay, de, sin, viejas: sin > 0 ? l.ps.filter((x) => tramoDe(x.dias) === 3) : [] }
     })
     const estado = filas.some((f) => f.sin > 0) ? 'falta' : filas.some((f) => f.hay < f.n) ? 'pedido' : 'listo'
     return { e, p, estado, filas, solpeds: [...solpeds.values()] }
   })
+}
+
+// Lo pendiente si la SOLPED s = { numero, fecha, items } se guardara con estas filas (las del editor), menos lo que ya llegó de ella
+export function pendCon(pend, s, filas, vigente) {
+  const falta = new Map()
+  const sumar = (c, n) => falta.set(c, Math.round(((falta.get(c) ?? 0) + n) * 10) / 10)
+  for (const f of filas) if (codigoDe(f)) sumar(vigente(codigoDe(f)), Number(f.cantidad) || 0)
+  for (const it of s.items) if (it.cod && falta.has(vigente(it.cod))) sumar(vigente(it.cod), -it.recibido)
+  const out = new Map()
+  for (const c of new Set([...pend.keys(), ...falta.keys()])) {
+    const ps = pend.get(c) ?? [], i = ps.findIndex((p) => p.numero === s.numero), n = falta.get(c) ?? 0
+    const otras = ps.filter((p) => p.numero !== s.numero)
+    if (n > 0) otras.splice(i < 0 ? otras.length : i, 0, { numero: s.numero, fecha: s.fecha, falta: n })
+    out.set(c, otras)
+  }
+  return out
+}
+
+// Agrega a las filas de una SOLPED lo que falta (filas de preparacionPM con sin > 0): si el código ya está, sube su cantidad.
+// Lo nuevo va siempre al final: lo recibido a mano se guarda por posición del ítem
+export function completarFilas(filas, faltan, vigente, nueva) {
+  const out = filas.filter((f) => f.parte?.trim() || f.descripcion?.trim())
+  for (const f of faltan) {
+    const i = out.findIndex((r) => codigoDe(r) && vigente(codigoDe(r)) === f.norm)
+    if (i < 0) out.push(nueva(f))
+    else out[i] = { ...out[i], cantidad: String(Math.ceil((Number(out[i].cantidad) || 0) + f.sin)) }
+  }
+  return out
 }
