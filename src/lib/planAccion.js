@@ -82,7 +82,7 @@ export const RUTINA = [
     'Si falla luces, frenos, dirección o cámara, el equipo no baja hasta corregirlo.',
   ]],
   ['Cada semana, en la parada programada', 'Mecánico y electricista · 2 a 3 h, junto al engrase', [
-    'Cerrar los problemas que se repiten en ese equipo (ver calendario).',
+    'Cerrar los problemas que se repiten en ese equipo (ver agenda).',
     'Revisar conectores de faros, cámara y ABS; limpiar aros dentados.',
     'Indicador de filtro de aire, mangueras y abrazaderas del turbo.',
     'Lavar radiador e intercooler por fuera, sin apuntar a conectores.',
@@ -96,57 +96,9 @@ export const RUTINA = [
     'Medir CO y compararlo con el PM anterior.',
   ]],
   ['Cada lunes, 20 minutos', 'Jefe de taller, planner y almacén', [
-    'Abrir esta pestaña y revisar las prioridades.',
+    'Abrir esta pestaña y revisar la agenda de 7 días.',
     'Definir qué volquete para cada día y separar sus repuestos la tarde anterior.',
     'Pedir lo que está bajo el mínimo.',
     'Revisar por qué volvió cada falla repetida.',
-  ]],
-]
-
-export const FASES = [
-  { hasta: '2026-12-29', titulo: 'Semana 1: cortar lo que más se repite', meta: 'Los 5 primeros casos de la lista con causa encontrada', tareas: [
-    ['Inspeccionar los 8 volquetes: luces, cámara, códigos y filtro de aire', 'Electricista y mecánico'],
-    ['Pedir sensores ABS e intercooler; armar la caja de auxilio para mina', 'Almacén'],
-    ['Cambiar el juego completo de cámara en ARC-026, igual que en ARC-028, que no falla desde el 23/11', 'Electricista'],
-    ['ARC-010 volvió a perder potencia el 23/12, después del turbo del 19/12: hacer los 7 pasos antes de tocar otra pieza', 'Mecánico de motor'],
-    ['Exigir en cada OT la posición, la causa y la pieza cambiada', 'Jefe de taller'],
-  ] },
-  { hasta: '2027-01-22', titulo: 'Mes 1: una parada programada por volquete', meta: 'Repeticiones a la mitad', tareas: [
-    ['Cumplir el calendario semanal sin saltarse equipos', 'Planner'],
-    ['Renovar conectores y cable de faros: ARC-027, 026 y 001 primero', 'Electricista'],
-    ['Desarmar y corregir las posiciones ABS repetidas', 'Mecánico de frenos'],
-    ['Probar LED sellado en un volquete', 'Electricista'],
-    ['Hacer los 7 pasos de potencia en los 8 volquetes', 'Mecánico de motor'],
-  ] },
-  { hasta: '2027-02-21', titulo: 'Mes 2: extender lo que funcionó', meta: 'Disponibilidad de 88 % o más', tareas: [
-    ['LED y conectores sellados en toda la flota, si la prueba salió bien', 'Electricista'],
-    ['Cámara IP69K con cable de una pieza en los que falten', 'Electricista'],
-    ['Ajustar los mínimos de almacén al consumo real', 'Almacén'],
-  ] },
-  { hasta: '2027-03-23', titulo: 'Mes 3: sostener', meta: 'Máximo 1 repetición por semana en cada sistema', tareas: [
-    ['Agregar a la cartilla PM los controles que evitaron fallas', 'Planner'],
-    ['Evaluar un volquete de respaldo entre los fuera de servicio', 'Jefe de taller'],
-    ['Revisar resultados y corregir el plan', 'Todos'],
-  ] },
-]
-
-export const AMARILLA = [
-  ['ARC-031', 'Tractor D5K', [
-    'Cadenas y pernos de sprocket se trabajaron en noviembre: revisar tensión y torque en cada engrase.',
-    'Medir desgaste de zapatas, rodillos y sprocket en cada PM para pedir con tiempo.',
-    'Voltear o cambiar cuchillas y cantoneras antes de gastar el portacuchilla.',
-    'Limpiar radiador y barro del tren de rodaje al terminar la guardia.',
-  ]],
-  ['ARC-019', 'Minicargador CAT', [
-    'Viene de reparación de motor y el 21/12 se reportó el radiador con hueco: no operarlo hasta dejarlo sin fuga; otro recalentamiento malogra el motor.',
-    'Tras la reparación: controlar aceite, refrigerante y temperatura cada guardia por 50 h, y cambiar aceite y filtro según el manual CAT.',
-    'Revisar completa la falla eléctrica del 20/12: batería, masas, cables y fusibles.',
-    'Pines y bocinas del brazo de levante: engrasar y medir juego.',
-  ]],
-  ['ARC-017', 'Motoniveladora 140K', [
-    'Arrancador que se queda pegado (18/12): cambiar automático o arrancador y revisar masas; tener uno de repuesto.',
-    'Articulación central: el pin se soldó dos veces en noviembre. Cambiar pines y bocinas, no volver a soldar.',
-    'Tornamesa: se puso un motor de giro usado (20/12). Pedir el nuevo y regular la holgura.',
-    'Llantas: revisar presión cada guardia y retirar rocas de la vía.',
   ]],
 ]

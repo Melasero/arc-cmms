@@ -1,8 +1,8 @@
 // Clasifica las OT por lo que de verdad pasó (síntoma + trabajo hecho), no por el código del título:
 // "4012 PERDIDA DE POTENCIA" y "ANOMALIA EN RENDIMIENTO DE MOTOR" se usan para casi todo lo de motor.
-const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
+export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ')
 
-const REGLAS = {
+export const REGLAS = {
   faros: (t) => /\b(faros?|focos?|neblineros?|luz|luces)\b/.test(t),
   camara: (t) => /\bcamaras?\b/.test(t.replace(/camaras? (de |del )?(llanta|freno|aire|neumatico)s?/g, '')),
   abs: (t) => /\babs\b|aro dentado|rueda (dentada|sensora)/.test(t),

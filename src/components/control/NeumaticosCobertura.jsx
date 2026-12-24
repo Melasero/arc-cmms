@@ -7,11 +7,12 @@ import { supabase } from '../../lib/supabase'
 import { Card, CardHeader, KpiCard, TONOS } from '../ui/Card'
 import { NEU_PARAMS, cocadaNueva, minCocada, rendimientoPos, useNeuStock } from '../../hooks/useNeumaticos'
 import { bajarExcel, sello } from '../../lib/excelControl'
+import { TIPOS_LLANTA } from '../../lib/pedidos'
 
 const POS = Array.from({ length: 10 }, (_, i) => ({ label: `P${i + 1}`, keyE: `p${i + 1}e`, keyI: `p${i + 1}i` }))
-const N_NEU = { motoniveladora: 6, minicargador: 4 }
-const posDe = (tipo) => POS.slice(0, N_NEU[tipo?.toLowerCase().replace(/\s/g, '')] ?? 10)
-const esDelantera = (label) => label === 'P1' || label === 'P2'
+const N_NEU = { motoniveladora: 6, minicargador: 4, tractor: 0 } // el tractor va sobre cadenas
+const claseDe = (tipo) => tipo?.toLowerCase().replace(/\s/g, '')
+const tipoLlanta = (clase, label) => (TIPOS_LLANTA[clase] ? clase : label === 'P1' || label === 'P2' ? 'delantero' : 'posterior')
 const COLS = 'equipo_id,fecha,horometro,' + POS.map(p => `${p.keyE},${p.keyI}`).join(',')
 const DIAS_VIEJO = 30
 const HOY = () => new Date().toISOString().slice(0, 10)
@@ -41,29 +42,33 @@ export function calcular(historial, equipos, hoy = HOY()) {
   const llantas = []
   const viejas = []
   const sinMedicion = []
+  const sinPos = [] // posiciones que faltaron en la última medición
   for (const eq of equipos) {
     const filas = porEq[eq.id]
-    if (eq.estado === 'fuera_servicio') continue
+    const clase = claseDe(eq.tipo), pos = POS.slice(0, N_NEU[clase] ?? 10)
+    if (eq.estado === 'fuera_servicio' || !pos.length) continue
     if (!filas?.length) { sinMedicion.push(eq.codigo); continue }
     const ult = filas[filas.length - 1]
     const edad = diasEntre(ult.fecha, hoy)
     if (edad > DIAS_VIEJO) viejas.push({ codigo: eq.codigo, fecha: ult.fecha, edad })
-    for (const p of posDe(eq.tipo)) {
+    const faltan = pos.filter(p => minCocada(ult[p.keyE], ult[p.keyI]) == null).map(p => p.label)
+    if (faltan.length) sinPos.push({ codigo: eq.codigo, faltan })
+    for (const p of pos) {
       const mm = minCocada(ult[p.keyE], ult[p.keyI])
       if (mm == null) continue
       const r = rendimientoPos(filas, p.keyE, p.keyI, cocadaNueva(p.label))
-      llantas.push({ codigo: eq.codigo, label: p.label, tipo: esDelantera(p.label) ? 'delantero' : 'posterior', mm, edad, fecha: ult.fecha, porMm: r?.porMm ?? null })
+      llantas.push({ codigo: eq.codigo, label: p.label, tipo: tipoLlanta(clase, p.label), mm, edad, fecha: ult.fecha, porMm: r?.porMm ?? null })
     }
   }
   // tasa de flota (días por mm) por tipo: mediana de las llantas con historial propio
   const tasa = {}
-  for (const t of ['delantero', 'posterior']) tasa[t] = mediana(llantas.filter(l => l.tipo === t && l.porMm).map(l => l.porMm))
+  for (const t of Object.keys(TIPOS_LLANTA)) tasa[t] = mediana(llantas.filter(l => l.tipo === t && l.porMm).map(l => l.porMm))
   for (const l of llantas) {
     l.propia = !!l.porMm
     const ritmo = l.porMm ?? tasa[l.tipo]
     l.dias = l.mm <= NEU_PARAMS.retiro ? 0 : ritmo ? Math.max(0, Math.round((l.mm - NEU_PARAMS.retiro) * ritmo - l.edad)) : null
   }
-  return { llantas, viejas, tasa, sinMedicion }
+  return { llantas, viejas, tasa, sinMedicion, sinPos }
 }
 
 export function resumen(llantas, tipo, stock, pasaEq = () => true) {
@@ -76,11 +81,11 @@ export function resumen(llantas, tipo, stock, pasaEq = () => true) {
   const tono = retiro + p30 > stock ? 'red' : retiro + p60 > stock ? 'amber' : 'emerald'
   const todas = ls.filter(l => pasaEq(l.codigo) && (l.mm <= NEU_PARAMS.alerta || (l.dias != null && l.dias <= 60)))
     .sort((a, b) => (a.dias ?? 999) - (b.dias ?? 999) || a.mm - b.mm)
-  return { montadas: ls.length, retiro, alerta, p30, p60, pedir, tono, todas, criticas: todas.slice(0, 12), retiroEq: ls.filter(l => pasaEq(l.codigo) && l.mm <= NEU_PARAMS.retiro).length }
+  return { montadas: ls.length, sinRitmo: ls.every(l => l.dias == null), retiro, alerta, p30, p60, pedir, tono, todas, criticas: todas.slice(0, 12), retiroEq: ls.filter(l => pasaEq(l.codigo) && l.mm <= NEU_PARAMS.retiro).length }
 }
 
-const mensaje = (titulo, info) => info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
-const tituloDe = (t) => (t === 'delantero' ? 'DELANTEROS' : 'POSTERIORES')
+export const mensaje = (titulo, info) => info.sinRitmo ? `${info.montadas ? 'Sin llantas en retiro. Falta otra medición para proyectar' : 'Sin medición de'} ${titulo.toLowerCase()}` : info.tono === 'emerald' ? `Stock cubre ${titulo.toLowerCase()}` : info.pedir > 0 ? `PEDIR ${info.tono === 'red' ? 'URGENTE' : 'PRONTO'}: ${info.pedir} ${titulo.toLowerCase()}` : `Stock justo para ${titulo.toLowerCase()}`
+const tituloDe = (t) => TIPOS_LLANTA[t].titulo
 
 // Hoja del reporte de guardia: todas las llantas en alerta o retiro (sin el tope de 12) y el stock
 export const filasNeu = (bloques, stock, vencidas = [], sinMed = []) => [
@@ -160,13 +165,14 @@ export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResume
   const { data, isLoading, error } = useCoberturaData()
   const { data: stock } = useNeuStock()
   const calc = useMemo(() => (data ? calcular(data.historial, data.equipos) : null), [data])
-  const bloques = useMemo(() => calc && ['delantero', 'posterior'].map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0, pasaEq) })), [calc, stock, pasaEq])
+  const bloques = useMemo(() => calc && Object.keys(TIPOS_LLANTA).map(t => ({ t, info: resumen(calc.llantas, t, stock?.[t]?.cantidad ?? 0, pasaEq) })), [calc, stock, pasaEq])
   const retiro = bloques?.reduce((s, b) => s + b.info.retiroEq, 0), urgente = bloques?.filter(b => b.info.tono === 'red' && b.info.pedir > 0).map(b => b.t).join(',')
   // Mediciones vencidas (> 30 d) y equipos sin medición, con el filtro de equipo
   const vencidas = useMemo(() => calc ? calc.viejas.filter(v => pasaEq(v.codigo))
     .map(v => ({ ...v, criticas: calc.llantas.filter(l => l.codigo === v.codigo && l.mm <= NEU_PARAMS.alerta).length }))
     .sort((a, b) => b.edad - a.edad) : [], [calc, pasaEq])
   const sinMed = useMemo(() => (calc ? calc.sinMedicion.filter(c => pasaEq(c)).sort() : []), [calc, pasaEq])
+  const sinPos = calc?.sinPos.filter(s => pasaEq(s.codigo)) ?? []
   const nVenc = calc ? vencidas.length : undefined, nSin = calc ? sinMed.length : undefined
   useEffect(() => { onResumen?.('neu', bloques ? { retiro, urgente, nVenc, nSin } : null) }, [onResumen, bloques, retiro, urgente, nVenc, nSin])
   const [verVencidas, setVerVencidas] = useState(false)
@@ -182,6 +188,9 @@ export default function NeumaticosCobertura({ pasaEq, filtrado = false, onResume
         <p className="text-xs text-slate-500">{filtrado ? 'Semáforo y stock: toda la flota. La tabla de llantas críticas muestra solo el equipo elegido. ' : ''}No aplica a fuera de servicio.</p>
         <button type="button" onClick={() => bajarExcel([{ sheet: 'Neumáticos críticos', filas }], `Neumaticos_${sello()}${sufijo}.xlsx`)} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer"><FileSpreadsheet size={14} />Excel neumáticos (todas)</button>
       </div>
+      {sinPos.length > 0 && (
+        <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"><AlertTriangle size={16} className="shrink-0" />Faltó medir: {sinPos.map(s => `${s.codigo} ${s.faltan.join(', ')}`).join(' · ')}</p>
+      )}
       {(vencidas.length > 0 || sinMed.length > 0) && (
         <Card className="!border-amber-200 !bg-amber-50">
           <button type="button" onClick={() => setVerVencidas(v => !v)} aria-expanded={verVencidas}

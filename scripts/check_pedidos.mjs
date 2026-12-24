@@ -1,6 +1,6 @@
 // Prueba de la pestaña Pedidos (sin base de datos): node scripts/check_pedidos.mjs
 import assert from 'node:assert/strict'
-import { areaDe, areasPorCodigo, consolidar, enCamino, lineasDe, llantasEnCamino } from '../src/lib/pedidos.js'
+import { areaDe, areasPorCodigo, consolidar, enCamino, esLlanta, lineasDe, llantasEnCamino } from '../src/lib/pedidos.js'
 
 const lin = lineasDe([{ codigo: 'ARC-012', linea: 'blanca' }, { codigo: 'ARC-019', linea: 'amarilla' }])
 const cat = (categoria, descripcion) => areaDe({ categoria, descripcion }, lin)
@@ -33,6 +33,8 @@ const cam = enCamino([
 assert.deepEqual([cam.length, cam[0].dias, cam[0].tramo, cam[0].total, cam[0].items.length, cam[0].items[0].area], [1, 11, 0, 2, 1, 'llanteria'])
 assert.equal(llantasEnCamino(cam, 'posterior')[0].falta, 8)
 assert.equal(llantasEnCamino(cam, 'delantero').length, 0)
+assert.deepEqual(['posterior', 'motoniveladora', 'minicargador'].map((t) => esLlanta('LLANTA POSTERIOR MINICARGADOR 12X16.5', t)), [false, false, true])
+assert.ok(esLlanta('LLANTA 14.00-24 - MOTONIVELADORA', 'motoniveladora'))
 assert.equal(areasPorCodigo([{ fecha: '2026-01', items: [{ cod: 'Z', categoria: 'EPP' }] }, { fecha: '2026-05', items: [{ cod: 'Z', categoria: 'CONSUMIBLE' }] }], (c) => c, lin).get('Z'), 'consumibles')
 console.log('OK check_pedidos')
 { // código repetido en la descripción y textos del taller

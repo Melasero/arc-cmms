@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { esLlanta } from '../lib/pedidos'
 
 // Parámetros del Excel NEU_PARAMETROS
 export const NEU_PARAMS = {
@@ -135,9 +136,14 @@ export function useNeuStock() {
   return useQuery({
     queryKey: ['neu_stock'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('neu_stock').select('tipo,cantidad,actualizado')
-      if (error) throw error
-      return Object.fromEntries(data.map(r => [r.tipo, r]))
+      // Las de volquete se cuentan en Neumáticos; las de motoniveladora y minicargador salen del almacén
+      const [{ data, error }, alm] = await Promise.all([
+        supabase.from('neu_stock').select('tipo,cantidad,actualizado'),
+        supabase.from('repuestos_gds').select('descripcion,stock_gds').eq('en_almacen', true).ilike('descripcion', '%llanta%'),
+      ])
+      if (error || alm.error) throw error || alm.error
+      const enAlmacen = (t) => alm.data.reduce((s, r) => s + (esLlanta(r.descripcion, t) ? Number(r.stock_gds) || 0 : 0), 0)
+      return { ...Object.fromEntries(data.map(r => [r.tipo, r])), motoniveladora: { cantidad: enAlmacen('motoniveladora') }, minicargador: { cantidad: enAlmacen('minicargador') } }
     },
     retry: false,
   })

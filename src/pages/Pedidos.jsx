@@ -18,7 +18,7 @@ import { EnCamino } from '../components/pedidos/EnCamino'
 import { seguimiento } from '../lib/contraste'
 import { esKitDe } from '../lib/kitsPM'
 import { bajarExcel, sello } from '../lib/excelControl'
-import { AREAS, TRAMOS, areaDe, areasPorCodigo, consolidar, enCamino, lineasDe, llantasEnCamino, plano } from '../lib/pedidos'
+import { AREAS, TRAMOS, areaDe, areasPorCodigo, consolidar, enCamino, lineasDe, llantasEnCamino, plano, TIPOS_LLANTA } from '../lib/pedidos'
 
 const HOY = () => new Date().toLocaleDateString('sv-SE')
 const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : '')
@@ -73,9 +73,9 @@ function usePedidosTodos() {
     // 5) Llantas: en retiro + las que llegan a retiro en 60 días − stock nuevo
     if (neu.data && neuSt.data) {
       const { llantas } = calcular(neu.data.historial, neu.data.equipos)
-      for (const t of ['delantero', 'posterior']) {
+      for (const t of Object.keys(TIPOS_LLANTA)) {
         const st = neuSt.data[t]?.cantidad ?? 0, i = resumen(llantas, t, st)
-        if (i.pedir > 0) dem.push({ id: `ll${t}`, origen: 'LLANTAS', desc: t === 'delantero' ? 'LLANTA DELANTERA' : 'LLANTA POSTERIOR', n: i.pedir, area: 'llanteria', urgente: i.tono === 'red', ps: llantasEnCamino(camino, t),
+        if (i.pedir > 0) dem.push({ id: `ll${t}`, origen: 'LLANTAS', desc: TIPOS_LLANTA[t].pedido, n: i.pedir, area: 'llanteria', urgente: i.tono === 'red', ps: llantasEnCamino(camino, t),
           nota: `${i.retiro} en retiro · ${i.p60} llegan a retiro en 60 días · stock nuevo ${st} (indica la medida)`, obs: 'COCADA' })
       }
     }

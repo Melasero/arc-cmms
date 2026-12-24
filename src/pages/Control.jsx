@@ -4,6 +4,7 @@ import { PageHeader } from '../components/layout/PageHeader'
 import PedidosAlmacen, { usePedidos, esUrgente } from '../components/control/PedidosAlmacen'
 import MecanicaBacklogs from '../components/control/MecanicaBacklogs'
 import NeumaticosCobertura from '../components/control/NeumaticosCobertura'
+import { TIPOS_LLANTA } from '../lib/pedidos'
 import Soldadura from '../components/control/Soldadura'
 import { usePlanPM } from '../hooks/useMantenimiento'
 import { bajarExcel, sello } from '../lib/excelControl'
@@ -84,7 +85,7 @@ export default function Control() {
       ['Neumáticos en retiro', neu?.retiro],
       ['Mediciones > 30 d (equipos)', neu?.nVenc],
       ['Equipos sin medición', neu?.nSin],
-      ['PEDIR URGENTE neumáticos', neu?.urgente ? neu.urgente.replace('delantero', 'delanteros').replace('posterior', 'posteriores') : 'No'],
+      ['PEDIR URGENTE neumáticos', neu?.urgente ? neu.urgente.split(',').map((t) => TIPOS_LLANTA[t].titulo.toLowerCase()).join(', ') : 'No'],
       [],
       ['Nota', 'Pedir ya y stock son de toda la flota. PM y neumáticos no incluyen fuera de servicio.'],
     ]
@@ -111,7 +112,7 @@ export default function Control() {
           <Contador titulo="Pedir ya" destino="sec-pedir" partes={[[sinSolped, 'sin SOLPED', 'text-red-600']]} />
           <Contador titulo="Backlogs" destino="sec-backlogs" partes={[[mec?.ejecutar, 'listos para ejecutar', 'text-emerald-600'], [mec?.falta7, 'falta pedir > 7 d', 'text-red-600']]} />
           <Contador titulo="PM" destino="sec-pm" partes={[[mec?.pmVenc, 'vencidos', 'text-red-600'], [mec?.pm50, '≤ 50 h', 'text-amber-600'], [mec?.kitsInc, 'kits incompletos', 'text-red-600'], [mec?.engrAtr, 'engrases atrasados', 'text-red-600']]} />
-          <Contador titulo="Neumáticos" destino="sec-neu" partes={[[neu?.retiro, 'en retiro', 'text-red-600'], ...(neu?.urgente ? neu.urgente.split(',').map((t) => [1, `PEDIR URGENTE ${t === 'delantero' ? 'delanteros' : 'posteriores'}`, 'text-red-600']) : []), [neu?.nVenc, 'medición > 30 d', 'text-amber-600'], ...(neu?.nSin ? [[neu.nSin, 'sin medición', 'text-amber-600']] : [])]} />
+          <Contador titulo="Neumáticos" destino="sec-neu" partes={[[neu?.retiro, 'en retiro', 'text-red-600'], ...(neu?.urgente ? neu.urgente.split(',').map((t) => [1, `PEDIR URGENTE ${TIPOS_LLANTA[t].titulo.toLowerCase()}`, 'text-red-600']) : []), [neu?.nVenc, 'medición > 30 d', 'text-amber-600'], ...(neu?.nSin ? [[neu.nSin, 'sin medición', 'text-amber-600']] : [])]} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Estado de equipos">

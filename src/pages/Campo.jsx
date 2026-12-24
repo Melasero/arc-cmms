@@ -746,6 +746,7 @@ function Repuestos() {
 
 // ── Neumáticos (misma tabla neu_cocada que la PC) ────────────
 const POS_NEU = ['Del. Chofer', 'Del. Copiloto', 'E2 Chofer Ext', 'E2 Chofer Int', 'E2 Copiloto Int', 'E2 Copiloto Ext', 'E3 Chofer Ext', 'E3 Chofer Int', 'E3 Copiloto Int', 'E3 Copiloto Ext']
+const POS_TIPO = { minicargador: ['Del. Izq', 'Del. Der', 'Post. Izq', 'Post. Der'], motoniveladora: ['Del. Izq', 'Del. Der', 'E2 Izq', 'E2 Der', 'E3 Izq', 'E3 Der'] }
 const CLS_NEU = { retiro: 'border-red-400 bg-red-50', alerta: 'border-amber-400 bg-amber-50', ok: 'border-emerald-300 bg-emerald-50', sin_dato: 'border-slate-200 bg-white' }
 const mmOrNull = (v) => (v === '' || v == null ? null : Number(v))
 const minRowNeu = (r) => {
@@ -755,9 +756,10 @@ const minRowNeu = (r) => {
 
 function FormNeu({ e, last, onOk }) {
   const reg = useRegistrarCocada()
+  const pos = POS_TIPO[e.tipo?.toLowerCase()] ?? POS_NEU
   const { data: hist = [] } = useNeuHistorial(e.id)
   // Cada medición guarda todas las posiciones; la fecha de una posición es cuando su valor cambió por última vez.
-  const actualizado = POS_NEU.map((_, i) => {
+  const actualizado = pos.map((_, i) => {
     const k = [`p${i + 1}e`, `p${i + 1}i`]
     if (!hist[0] || k.every(x => hist[0][x] == null)) return null
     let j = 0
@@ -767,17 +769,17 @@ function FormNeu({ e, last, onOk }) {
   const [f, setF] = useState(() => {
     // si el horómetro del equipo es de hoy, viene puesto
     const s = { fecha: hoy(), horometro: e.horas_uso != null && e.fecha_horometro?.slice(0, 10) === hoy() ? e.horas_uso : '' }
-    POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) s[k] = last?.[k] ?? '' })
+    pos.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) s[k] = last?.[k] ?? '' })
     return s
   })
   const set = (k) => (ev) => setF(s => ({ ...s, [k]: ev.target.value }))
-  const mins = POS_NEU.map((_, i) => minCocada(mmOrNull(f[`p${i + 1}e`]), mmOrNull(f[`p${i + 1}i`])))
+  const mins = pos.map((_, i) => minCocada(mmOrNull(f[`p${i + 1}e`]), mmOrNull(f[`p${i + 1}i`])))
   const cuenta = (st) => mins.filter(m => cocadaStatus(m) === st).length
   const submit = async (ev) => {
     ev.preventDefault()
     const payload = { equipo_id: e.id, fecha: f.fecha }
     if (f.horometro !== '') payload.horometro = Number(f.horometro)
-    POS_NEU.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
+    pos.forEach((_, i) => { for (const k of [`p${i + 1}e`, `p${i + 1}i`]) if (f[k] !== '') payload[k] = Number(f[k]) })
     await reg.mutateAsync(payload)
     onOk('Medición de neumáticos guardada')
   }
@@ -800,7 +802,7 @@ function FormNeu({ e, last, onOk }) {
         <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
           <span>Cocada (mm)</span><span className="text-center">Ext</span><span className="text-center">Int</span>
         </div>
-        {POS_NEU.map((d, i) => (
+        {pos.map((d, i) => (
           <div key={i} className={`grid grid-cols-[1fr_5rem_5rem] items-center gap-2 rounded-xl border-2 px-3 py-2 ${CLS_NEU[cocadaStatus(mins[i])]}`}>
             <span className="text-sm font-bold text-slate-900">P{i + 1} <span className="font-normal text-slate-500">{d}</span>
               {actualizado[i] && <span className="block text-[11px] font-normal text-slate-500">act. {fmtF(actualizado[i])}</span>}</span>

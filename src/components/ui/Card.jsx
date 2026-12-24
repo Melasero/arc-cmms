@@ -10,7 +10,7 @@ export function Card({ children, className = '' }) {
 
 export function CardHeader({ title, subtitle, action }) {
   return (
-    <div className="flex items-start justify-between gap-3 mb-4">
+    <div className="flex items-start justify-between gap-3 mb-4 break-after-avoid">
       <div>
         <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
         {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}

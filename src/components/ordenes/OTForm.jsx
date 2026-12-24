@@ -21,7 +21,7 @@ function horaActual() {
   return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 function fechaHoy() {
-  return new Date().toISOString().slice(0, 10)
+  return new Date().toLocaleDateString('sv')
 }
 function addMinutes(timeStr, mins) {
   const [h, m] = timeStr.split(':').map(Number)
@@ -39,6 +39,7 @@ function fromISO(iso) {
   return { fecha: local.slice(0, 10), hora: local.slice(11, 16) }
 }
 
+// ot sin id = borrador prellenado (Plan de acción): mismo formulario completo, pero crea la OT
 export function OTForm({ ot, onClose }) {
   const { data: equipos = [] } = useEquiposSelect()
   const create = useCreateOT()
@@ -121,7 +122,7 @@ export function OTForm({ ot, onClose }) {
       creado_por:          form.tecnico || null,
     }
 
-    if (!ot) {
+    if (!ot?.id) {
       payload.estado = fechaCierre ? 'cerrada' : fechaInicio ? 'en_proceso' : 'abierta'
       payload.fecha_apertura = fechaInicio ?? new Date().toISOString()
     } else if (fechaCierre && ot.estado !== 'cerrada') {
@@ -131,7 +132,7 @@ export function OTForm({ ot, onClose }) {
     }
 
     try {
-      if (ot) await update.mutateAsync({ id: ot.id, ...payload })
+      if (ot?.id) await update.mutateAsync({ id: ot.id, ...payload })
       else await create.mutateAsync(payload)
       onClose()
     } catch (err) {
@@ -248,7 +249,7 @@ export function OTForm({ ot, onClose }) {
       <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
         <Button variant="secondary" onClick={onClose} type="button">Cancelar</Button>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Guardando...' : ot ? 'Guardar cambios' : 'Crear OT'}
+          {busy ? 'Guardando...' : ot?.id ? 'Guardar cambios' : 'Crear OT'}
         </Button>
       </div>
     </form>

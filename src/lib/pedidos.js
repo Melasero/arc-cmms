@@ -103,7 +103,14 @@ export function enCamino(solpeds, lineas, hoy) {
 }
 
 // Llantas en camino por tipo: se piden sin código ("LLANTAS POSTERIORES 12RX20 + CAMARAS")
-// shortcut: solo SOLPED de los últimos 60 días y con la palabra delantera/posterior; si se piden con código, usar el código
+// shortcut: solo SOLPED de los últimos 60 días y con la palabra que dice el tipo; si se piden con código, usar el código
+export const TIPOS_LLANTA = {
+  delantero: { titulo: 'DELANTEROS', pedido: 'LLANTA DELANTERA', es: (t) => /DELANTER/.test(t) && !/MOTONIVELADORA|MINICARGADOR/.test(t) },
+  posterior: { titulo: 'POSTERIORES', pedido: 'LLANTA POSTERIOR', es: (t) => /POSTERIOR/.test(t) && !/MOTONIVELADORA|MINICARGADOR/.test(t) },
+  motoniveladora: { titulo: 'MOTONIVELADORA', pedido: 'LLANTA 14.00-24 MOTONIVELADORA', es: (t) => /MOTONIVELADORA/.test(t) },
+  minicargador: { titulo: 'MINICARGADOR', pedido: 'LLANTA MINICARGADOR 12X16.5', es: (t) => /MINICARGADOR/.test(t) },
+}
+export const esLlanta = (desc, tipo) => { const t = plano(desc); return /^\W*(LLANTA|NEUMATICO)S?\b/.test(t) && TIPOS_LLANTA[tipo].es(t) }
 export const llantasEnCamino = (camino, tipo) => camino.filter((s) => s.tramo < 3).flatMap((s) => s.items
-  .filter((it) => { const t = plano(it.desc); return /^\W*(LLANTA|NEUMATICO)S?\b/.test(t) && t.includes(tipo === 'delantero' ? 'DELANTER' : 'POSTERIOR') })
+  .filter((it) => esLlanta(it.desc, tipo))
   .map((it) => ({ numero: s.numero, fecha: s.fecha, falta: it.falta })))
