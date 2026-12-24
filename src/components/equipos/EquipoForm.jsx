@@ -11,7 +11,7 @@ const EMPTY = {
   codigo: '', nombre: '', tipo: '', linea: 'blanca',
   marca: '', modelo: '', anio: '', serie: '', placa: '', ubicacion: '',
   estado: 'operativo', horas_uso: '', km_odometro: '', proxima_pm: '', notas: '',
-  prox_engrase: '', cocada_min_mm: '',
+  prox_engrase: '', cocada_min_mm: '', venc_soat: '', motor: '',
 }
 
 const NUM_FIELDS = ['anio', 'horas_uso', 'km_odometro', 'cocada_min_mm']
@@ -88,7 +88,8 @@ export function EquipoForm({ open, onClose, equipo }) {
           </Select>
           <Select label="Tipo *" value={form.tipo} onChange={set('tipo')} required>
             <option value="">Seleccionar...</option>
-            {tipos.map(t => <option key={t} value={t}>{t}</option>)}
+            {/* el tipo ya guardado puede no estar en la lista ('volquete'): se conserva tal cual */}
+            {[...(form.tipo && !tipos.includes(form.tipo) ? [form.tipo] : []), ...tipos].map(t => <option key={t} value={t}>{t}</option>)}
           </Select>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -97,10 +98,11 @@ export function EquipoForm({ open, onClose, equipo }) {
           <Input label="Año" type="number" value={form.anio} onChange={set('anio')} min="1990" max="2099" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Input label="Serie" value={form.serie} onChange={set('serie')} />
+          <Input label="Serie (VIN)" value={form.serie} onChange={set('serie')} />
           <Input label="Placa" value={form.placa} onChange={set('placa')} />
-          <Input label="Ubicación" value={form.ubicacion} onChange={set('ubicacion')} />
+          <Input label="Motor" value={form.motor} onChange={set('motor')} />
         </div>
+        <Input label="Ubicación" value={form.ubicacion} onChange={set('ubicacion')} />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Select label="Estado" value={form.estado} onChange={set('estado')}>
             {Object.entries(ESTADO_EQUIPO).map(([k, v]) => (
@@ -131,6 +133,7 @@ export function EquipoForm({ open, onClose, equipo }) {
           </p>
           <p className="text-xs text-slate-500 mb-2">R/T, Monóxido y Frenos se calculan solos desde su pestaña al registrar cada control. El engrase se proyecta solo (informativo).</p>
           <div className="grid grid-cols-2 gap-3">
+            <Input label="SOAT vence" type="date" value={form.venc_soat} onChange={set('venc_soat')} />
             <Input label="Cocada mín. (mm)" type="number" min="0" step="0.5" value={form.cocada_min_mm} onChange={set('cocada_min_mm')} placeholder="0.0" />
           </div>
         </div>

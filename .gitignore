@@ -28,3 +28,6 @@ dist-ssr
 
 # SQL con datos de equipos (solo local)
 supabase/
+
+# Respaldos de la base (datos reales, solo local)
+respaldos/
