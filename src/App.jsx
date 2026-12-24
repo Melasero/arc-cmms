@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Layout } from './components/layout/Layout'
 import { AuthGate } from './components/AuthGate'
+import { Deshacer } from './components/Deshacer'
 import Dashboard from './pages/Dashboard'
 import { Equipos } from './pages/Equipos'
 import { OrdenesTrabajo } from './pages/OrdenesTrabajo'
@@ -59,6 +60,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      <Deshacer />
       </AuthGate>
     </QueryClientProvider>
   )
