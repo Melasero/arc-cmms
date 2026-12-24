@@ -137,14 +137,14 @@ function VistaPM({ e, pmDone, base, fechas, soloVer }) {
   const registrar = useRegistrarPM()
   const [reg, setReg] = useState(null) // { horometro, fecha } mientras se registra
   if (e.horas_uso == null) return <p className="rounded-xl bg-slate-100 px-4 py-6 text-center text-slate-600">Este equipo aún no tiene horómetro registrado.</p>
-  const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone, e.linea)
+  const { nextHoras, horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone, e.linea, e.codigo)
   const est = horasRest <= 0 ? ['VENCIDO', 'bg-red-600', 'bg-red-600']
     : horasRest < 30 ? ['URGENTE', 'bg-red-500', 'bg-red-500']
     : horasRest <= 150 ? ['PRÓXIMO', 'bg-amber-500', 'bg-amber-500']
     : ['AL DÍA', 'bg-emerald-600', 'bg-emerald-500']
   const iv = intervaloPM(e.linea)
   const avance = Math.min(100, Math.max(0, ((iv - horasRest) / iv) * 100))
-  const sig = calcNextPM(nextHoras, nextHoras, nextNum, e.linea)
+  const sig = calcNextPM(nextHoras, nextHoras, nextNum, e.linea, e.codigo)
   return (
     <div className="flex flex-col gap-4">
       <div className={`rounded-2xl ${est[1]} px-5 py-5 text-white shadow-sm`}>
@@ -163,7 +163,7 @@ function VistaPM({ e, pmDone, base, fechas, soloVer }) {
         <p className="mt-1 text-xs text-slate-500">Intervalo de {iv} h</p>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Ciclo de preventivos</p>
         <div className="mt-2 flex justify-center">
-          <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} fechas={fechas}
+          <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={horasRest < 30 ? 'ring-red-500' : horasRest <= 150 ? 'ring-amber-500' : 'ring-emerald-500'} base={base} linea={e.linea} codigo={e.codigo} fechas={fechas}
             notas={e.obs_pm ?? {}} onNota={soloVer ? undefined : (n) => setNota({ n, texto: e.obs_pm?.[n] ?? '' })} />
         </div>
         {nota ? (
@@ -1249,7 +1249,7 @@ function VistaEquipos({ equipos, reg, neu, pmCounts, pmBase }) {
   const stPm = (e) => {
     if (e.horas_uso == null) return { c: 'gris', t: 'Sin horómetro' }
     const done = e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
-    const { horasRest, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea)
+    const { horasRest, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done, e.linea, e.codigo)
     const d = new Date((e.fecha_horometro ? String(e.fecha_horometro).slice(0, 10) : hoy0.toLocaleDateString('sv')) + 'T12:00:00')
     d.setDate(d.getDate() + Math.ceil(Math.max(0, horasRest) / horasDia(e.linea).prom))
     const fecha = d < hoy0 ? 'hoy' : fmtF(d.toISOString())
@@ -1381,7 +1381,7 @@ export default function Campo({ perfil }) {
     if (modo === 'horometro') return { t: `${num(e.horas_uso)} h · ${fmtF(e.fecha_horometro)}`, c: 'gris' }
     if (modo === 'pm' || modo === 'ot') {
       if (e.horas_uso == null) return { t: 'Sin horómetro', c: 'gris' }
-      const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e), e.linea)
+      const { horasRest, nextNum, tipo } = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, pmDone(e), e.linea, e.codigo)
       const t = `PM#${pmVis(nextNum, pmBase[e.id])} ${tipo} · ${horasRest <= 0 ? `vencido ${num(-horasRest)} h` : `faltan ${num(horasRest)} h`}`
       return { t, c: horasRest < 30 ? 'rojo' : horasRest <= 150 ? 'ambar' : 'verde' }
     }

@@ -45,7 +45,7 @@ function estadoTono(estado) {
 
 // Días hasta el vencimiento más cercano (R/T, CO, frenos, PM). Sin fechas → al final. El engrase es solo informativo.
 // Próximo PM por horómetro, igual que el Plan de Mantenimiento (la fecha manual proxima_pm no se usa)
-const proxPM = (e, done) => e.horas_uso == null ? null : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done ?? e.ultimo_pm_num ?? 0, e.linea)
+const proxPM = (e, done) => e.horas_uso == null ? null : calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, done ?? e.ultimo_pm_num ?? 0, e.linea, e.codigo)
 const vencMasCercano = (e) => {
   const pm = proxPM(e)
   const ds = [e.venc_revision_tecnica, e.venc_monoxido, e.venc_frenos, e.venc_soat].map(diasHasta)

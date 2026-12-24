@@ -74,7 +74,7 @@ export default function MecanicaBacklogs({ pasa = todos, pasaEq = todos, onResum
     const { equipos, pmCounts } = pm
     const hoy = hoyISO()
     const filas = equipos.filter(e => e.estado !== 'fuera_servicio' && e.horas_uso != null && pasaEq(e.codigo)).flatMap(e => {
-      const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea)
+      const c = calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea, e.codigo)
       return c.horasRest <= 150 ? [{ e, ...c, reps: cartillaDe(e, c.tipo)?.repuestos || [] }] : []
     }).sort((a, b) => a.horasRest - b.horasRest)
     // Engrase: real si hay OT "ENGRASE GENERAL" (o PM en amarilla), si no la proyección. Atrasados primero.

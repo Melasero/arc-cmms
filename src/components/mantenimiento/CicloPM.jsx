@@ -4,7 +4,7 @@ const fmtCorta = (f) => f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}
 
 // Ciclo PM: hechos en verde con su tipo ✓ y fecha; el próximo con anillo del color de urgencia; los futuros en blanco.
 // notas: observaciones por PM; onNota(n): si viene, la bolita del próximo se puede tocar para escribir una.
-export default function CicloPM({ pmDone, nextNum, nextHoras, ring, base, linea, fechas = {}, notas = {}, onNota }) {
+export default function CicloPM({ pmDone, nextNum, nextHoras, ring, base, linea, codigo, fechas = {}, notas = {}, onNota }) {
   const start = Math.max(1, nextNum - 2)
   const items = Array.from({ length: 5 }, (_, i) => start + i)
   return (
@@ -14,7 +14,7 @@ export default function CicloPM({ pmDone, nextNum, nextHoras, ring, base, linea,
         const done = n <= pmDone
         const isNext = n === nextNum
         // hechos: el tipo que se registró; pendientes: por hora máquina (amarilla) o contador (blanca)
-        const tipo = done ? fechas[n]?.t ?? pmTipo(n, linea) : tipoPM(n, nextHoras == null ? null : nextHoras + (n - nextNum) * intervaloPM(linea), linea)
+        const tipo = done ? fechas[n]?.t ?? pmTipo(n, linea, codigo) : tipoPM(n, nextHoras == null ? null : nextHoras + (n - nextNum) * intervaloPM(linea), linea, codigo)
         const cls = isNext ? `bg-white text-slate-900 border-slate-400 ring-2 ring-offset-2 ${ring}`
           : done ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-400 border-dashed border-slate-300'
         return (

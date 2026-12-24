@@ -7,15 +7,18 @@ export const intervaloPM = (linea) => linea === 'amarilla' ? 250 : 300
 // Línea amarilla tiene ciclo de 8 con PM4; blanca (y sin línea) ciclo de 4
 const CICLO = { blanca: ['PM1', 'PM2', 'PM1', 'PM3'], amarilla: ['PM1', 'PM2', 'PM1', 'PM3', 'PM1', 'PM2', 'PM1', 'PM4'] }
 export const cicloPM = (linea) => CICLO[linea] ?? CICLO.blanca
-export function pmTipo(n, linea) {
+// Equipos que siguen el ciclo por contador y no por hora máquina: cuántos puestos va adelantado su contador.
+// ARC-017: su PM#4 es PM4 (decisión del taller, 24/12/2026) y de ahí sigue PM1, PM2, PM1, PM3…
+const ADELANTO = { 'ARC-017': 4 }
+export function pmTipo(n, linea, codigo) {
   const c = cicloPM(linea)
-  return c[(n - 1) % c.length]
+  return c[(Number(n) - 1 + (ADELANTO[codigo] ?? 0)) % c.length]
 }
 
 // Línea amarilla: el tipo lo manda la hora máquina objetivo (múltiplo de 250 h más cercano: 500→PM2, 1000→PM3, 2000→PM4).
 // Línea blanca: sigue el contador de PM hechos.
-export const tipoPM = (num, horas, linea) => linea === 'amarilla' && horas != null
-  ? pmTipo(Math.max(1, Math.round(horas / intervaloPM(linea))), linea) : pmTipo(num, linea)
+export const tipoPM = (num, horas, linea, codigo) => linea === 'amarilla' && horas != null && !(codigo in ADELANTO)
+  ? pmTipo(Math.max(1, Math.round(horas / intervaloPM(linea))), linea) : pmTipo(num, linea, codigo)
 
 // Duración estándar de cada PM (h): define fecha_cierre y horas_trabajo de la OT
 export const PM_HORAS = { PM1: 3.5, PM2: 5, PM3: 8, PM4: 10 }
@@ -71,7 +74,7 @@ const finPM = (ts, tipo) => new Date(+new Date(ts) + (PM_HORAS[tipo] ?? 0) * 360
 // Solo visual: el primer PM registrado con horómetro se muestra como #01. El número real sigue mandando el ciclo PM1/PM2/PM3.
 export const pmVis = (n, base) => String(n - (base ? base - 1 : 0)).padStart(2, '0')
 
-export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea) {
+export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea, codigo) {
   let nextHoras
   if (ultimaPmHoras != null) {
     nextHoras = ultimaPmHoras + intervaloPM(linea)
@@ -80,7 +83,7 @@ export function calcNextPM(horasActual, ultimaPmHoras, pmDone, linea) {
   }
   const horasRest = nextHoras - horasActual
   const nextNum = pmDone + 1
-  const tipo = tipoPM(nextNum, nextHoras, linea)
+  const tipo = tipoPM(nextNum, nextHoras, linea, codigo)
   return { nextHoras, horasRest, nextNum, tipo }
 }
 
@@ -109,7 +112,7 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
       if (est < hoy) { if (atrasado) continue; atrasado = true }
       const f = est < hoy ? hoy : est
       if (f > fin) break
-      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: tipoPM(nextNum + k, nextHoras + k * intervaloPM(e.linea), e.linea), num: pmVis(nextNum + k, pmBase[e.id]),
+      if (f.slice(0, 7) === ym) filas.push({ equipo: e, tipo: tipoPM(nextNum + k, nextHoras + k * intervaloPM(e.linea), e.linea, e.codigo), num: pmVis(nextNum + k, pmBase[e.id]),
         fecha: f, horometro: nextHoras + k * intervaloPM(e.linea), estado: k === 0 && horasRest < 0 ? 'vencido' : 'pendiente' })
     }
   }
@@ -267,7 +270,7 @@ export function useEditarPM() {
 export function useCorregirCicloPM() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ equipoId, pmNum, linea }) => {
+    mutationFn: async ({ equipoId, pmNum, linea, codigo }) => {
       const { data, error: e0 } = await supabase.from('ordenes_trabajo')
         .select('id, titulo, trabajos_realizados')
         .eq('equipo_id', equipoId).eq('tipo', 'preventivo').like('titulo', 'PM#%')
@@ -278,7 +281,7 @@ export function useCorregirCicloPM() {
       for (const ot of delta ? data ?? [] : []) {
         const viejo = num(ot)
         if (!viejo) continue
-        const n = Math.max(1, viejo + delta), t = pmTipo(n, linea)
+        const n = Math.max(1, viejo + delta), t = pmTipo(n, linea, codigo)
         const { error } = await supabase.from('ordenes_trabajo').update({
           titulo: `PM#${n} — ${t}`,
           trabajos_realizados: (ot.trabajos_realizados ?? '').replace(/PM#\d+ \(PM\d\)/, `PM#${n} (${t})`),

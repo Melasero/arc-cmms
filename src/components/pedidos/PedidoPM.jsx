@@ -18,7 +18,7 @@ const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : '')
 
 // Equipos operables con su próximo PM. ok = tiene horómetro y cartilla de ese PM (ARC-019, por ejemplo, no)
 export const conProximoPM = (equipos, pmCounts) => equipos.filter((e) => e.estado !== 'fuera_servicio').map((e) => {
-  const p = e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea) : null
+  const p = e.horas_uso != null ? calcNextPM(e.horas_uso, e.ultima_hora_pm ?? null, e.ultimo_pm_num ?? pmCounts[e.id] ?? 0, e.linea, e.codigo) : null
   return { e, p, ok: !!p && !!cartillaDe(e, p.tipo) }
 })
 
@@ -41,7 +41,7 @@ export default function PedidoPM({ pen }) {
   const [multi, setMulti] = useState(() => new Set()) // ids de equipos del pedido consolidado
 
   const lista = useMemo(() => equipos.filter((e) => e.estado !== 'fuera_servicio').sort((a, b) => a.codigo.localeCompare(b.codigo)), [equipos])
-  const proxDe = (x) => (x.horas_uso != null ? calcNextPM(x.horas_uso, x.ultima_hora_pm ?? null, x.ultimo_pm_num ?? pmCounts[x.id] ?? 0, x.linea) : null)
+  const proxDe = (x) => (x.horas_uso != null ? calcNextPM(x.horas_uso, x.ultima_hora_pm ?? null, x.ultimo_pm_num ?? pmCounts[x.id] ?? 0, x.linea, x.codigo) : null)
   const e = modo === 'uno' ? lista.find((x) => x.id === eqId) : null
   const prox = e ? proxDe(e) : null
   // Varios equipos: cada uno con su próximo PM; sin horómetro o sin cartilla de ese PM no entra (p. ej. ARC-019)

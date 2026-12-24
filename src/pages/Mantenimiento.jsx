@@ -273,7 +273,7 @@ function ModalHistorial({ equipo, pmDone, base, onClose }) {
                 {historial.map((h) => {
                   const pmN = h.titulo?.match(/PM#(\d+)/)?.[1] ?? '?'
                   const tipoMatch = h.titulo?.match(/—\s*(PM\d)/)
-                  const tipo = tipoMatch ? tipoMatch[1] : pmTipo(pmN, equipo.linea)
+                  const tipo = tipoMatch ? tipoMatch[1] : pmTipo(pmN, equipo.linea, equipo.codigo)
                   const fecha = h.fecha_cierre
                     ? new Date(h.fecha_cierre).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
                     : '—'
@@ -375,16 +375,16 @@ function ModalCorregirCiclo({ equipo, pmDone, base, onClose }) {
           <button className={btn} disabled={n <= 0} onClick={() => setN(n - 1)} aria-label="Retroceder un PM">‹</button>
           <div className="text-center min-w-48">
             <p className="text-xs text-slate-500">Último ejecutado</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{pmVis(n, base)} <PmBadge tipo={pmTipo(n, equipo.linea)} /></> : '—'}</p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold">{n > 0 ? <>PM#{pmVis(n, base)} <PmBadge tipo={pmTipo(n, equipo.linea, equipo.codigo)} /></> : '—'}</p>
             <p className="text-xs text-slate-500 mt-2">Siguiente</p>
-            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{pmVis(n + 1, base)} <PmBadge tipo={pmTipo(n + 1, equipo.linea)} /></p>
+            <p className="flex items-center justify-center gap-1.5 font-mono font-bold text-emerald-700">PM#{pmVis(n + 1, base)} <PmBadge tipo={pmTipo(n + 1, equipo.linea, equipo.codigo)} /></p>
           </div>
           <button className={btn} onClick={() => setN(n + 1)} aria-label="Avanzar un PM">›</button>
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button onClick={onClose} className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">Cancelar</button>
           <button disabled={corregir.isPending}
-            onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n, linea: equipo.linea }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
+            onClick={() => corregir.mutate({ equipoId: equipo.id, pmNum: n, linea: equipo.linea, codigo: equipo.codigo }, { onSuccess: onClose, onError: (e) => alert('No se pudo guardar: ' + e.message) })}
             className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer flex items-center gap-2">
             <Check size={14} />{corregir.isPending ? 'Guardando…' : 'Guardar'}
           </button>
@@ -398,8 +398,8 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
   const [corrigiendo, setCorrigiendo] = useState(false)
   const horas = equipo.horas_uso ?? null
   const { nextHoras, horasRest, nextNum, tipo } = horas != null
-    ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone, equipo.linea)
-    : { nextHoras: null, horasRest: null, nextNum: pmDone + 1, tipo: pmTipo(pmDone + 1, equipo.linea) }
+    ? calcNextPM(horas, equipo.ultima_hora_pm ?? null, pmDone, equipo.linea, equipo.codigo)
+    : { nextHoras: null, horasRest: null, nextNum: pmDone + 1, tipo: pmTipo(pmDone + 1, equipo.linea, equipo.codigo) }
 
   // solo línea amarilla: corregir en qué PM del ciclo va el equipo
   const lapiz = equipo.linea === 'amarilla' && (
@@ -425,7 +425,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
         {pmDone > 0 ? (
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <PmBadge tipo={fechas?.[pmDone]?.t ?? pmTipo(pmDone, equipo.linea)} />
+              <PmBadge tipo={fechas?.[pmDone]?.t ?? pmTipo(pmDone, equipo.linea, equipo.codigo)} />
               {equipo.placa && <span className="text-xs font-semibold text-slate-600">{equipo.placa}</span>}
               {lapiz}
             </div>
@@ -442,7 +442,7 @@ function EquipoRow({ equipo, pmDone, base, fechas, onHistorial, onRegistrar }) {
       </td>
       {/* Ciclo visual */}
       <td className="px-4 py-3">
-        <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} fechas={fechas} notas={equipo.obs_pm ?? {}} />
+        <CicloPM pmDone={pmDone} nextNum={nextNum} nextHoras={nextHoras} ring={NIVELES[nivel ?? 'ok'].ring} base={base} linea={equipo.linea} codigo={equipo.codigo} fechas={fechas} notas={equipo.obs_pm ?? {}} />
       </td>
       {/* Acción */}
       <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
@@ -488,7 +488,7 @@ function TablaLinea({ equipos, pmCounts, pmBase, pmFechas, linea, filtro, busque
   const ordenar = (col) => setOrden(o => ({ col, dir: o.col === col ? -o.dir : 1 }))
 
   const done = (e) => e.ultimo_pm_num ?? pmCounts[e.id] ?? 0
-  const calc = (e) => calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, done(e), e.linea)
+  const calc = (e) => calcNextPM(e.horas_uso ?? 0, e.ultima_hora_pm ?? null, done(e), e.linea, e.codigo)
   const valor = {
     equipo: e => e.codigo,
     ultimo: e => (e.fecha_ultima_pm ? String(e.fecha_ultima_pm).slice(0, 10) : null),
