@@ -9,8 +9,10 @@ export const dia = (ts) => (String(ts).length === 10 ? ts : new Date(ts).toLocal
 // peso: 3 = para el equipo o es de seguridad · 2 = lo limita · 1 = puede esperar
 // donde: guardia = se hace en el cambio de guardia sin entrar a taller · engrase = parada semanal · pm = trabajo largo
 const c = (nombre, peso, donde, quien, re, accion, linea) => ({ nombre, peso, donde, quien, linea, accion, es: typeof re === 'function' ? re : (t) => re.test(t) })
+// La luz de freno es eléctrica, no para el volquete; si es el testigo del tablero sí puede ser el freno
+const LUZ_FRENO = /\b(luz|luces|focos?|faros?) (posterior(es)? )?(del? )?frenos?\b(?!.*\b(tablero|testigo))/g
 export const COMPONENTES = {
-  frenos: c('Frenos', 3, 'engrase', 'Mecánico', /\bfrenos?\b(?! de(l)? motor)|\btambor(es)?\b|\bmatraca|barra sensible|sensor de carga|recalent\w* de rueda/, 'Medir fajas y tambor, revisar pulmones y dejar regulado todo el eje, no una sola rueda'),
+  frenos: c('Frenos', 3, 'engrase', 'Mecánico', (t) => /\bfrenos?\b(?! de(l)? motor)|\btambor(es)?\b|\bmatraca|barra sensible|sensor de carga|recalent\w* de rueda/.test(t.replace(LUZ_FRENO, '')), 'Medir fajas y tambor, revisar pulmones y dejar regulado todo el eje, no una sola rueda'),
   direccion: c('Dirección', 3, 'engrase', 'Mecánico', /\bdireccion\b|\bservo\b|\bbarra (corta|larga)\b/, 'Medir juego de barras y terminales, revisar aceite: si hay limaduras, cambiar servo o caja'),
   ruedas: c('Mangueta, rodajes y espárragos', 3, 'pm', 'Mecánico', /\bmangueta|\bbocamasa|\brodajes?\b|\besparragos?\b|\bcubos?\b/, 'Levantar y medir juego de rodajes y mangueta; torquear o cambiar espárragos', 'blanca'),
   llantas: c('Llantas', 3, 'guardia', 'Llantero', REGLAS.llantas, 'Medir presión y cocada, buscar cortes; cambiar antes de bajar si no llega a la próxima parada'),

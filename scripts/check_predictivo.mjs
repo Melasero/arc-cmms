@@ -1,6 +1,6 @@
 // node scripts/check_predictivo.mjs — riesgo, agenda y calibraciones, con datos inventados (no toca la base)
 import assert from 'node:assert/strict'
-import { agenda, dia, hechoDe, registrados, reportes, riesgos, sumar, tituloPlan, TOPE_PARADA } from '../src/lib/predictivo.js'
+import { agenda, COMPONENTES, dia, hechoDe, registrados, reportes, riesgos, sumar, tituloPlan, TOPE_PARADA } from '../src/lib/predictivo.js'
 import { calibraciones, esCalibracion, programar } from '../src/lib/programaPM.js'
 import { norm } from '../src/lib/fallasRecurrentes.js'
 
@@ -46,4 +46,8 @@ assert.equal(hecho([plan('cerrada', 1)]).fecha, sumar(hoy, -1))
 assert.equal(hecho([plan('cerrada', 5)]), null)
 assert.equal(hecho([plan('cerrada', 9)], { ...freno, ultima: sumar(hoy, -30) }), null)
 assert.equal(hecho([plan('cancelada', 1)]), null)
+// La luz de freno va al electricista y no deja el equipo sin bajar; el freno sí
+const esFreno = COMPONENTES.frenos.es
+for (const t of ['luces de freno asegurar cable de abs', 'luz de freno lado izquierdo falla']) assert.equal(esFreno(t), false, t)
+for (const t of ['luces, frenos largos', 'luz de freno y frenos largos', 'luz de freno encendida en tablero', 'fuga en pulmon de freno']) assert.equal(esFreno(t), true, t)
 console.log('OK predictivo')
