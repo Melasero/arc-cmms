@@ -11,6 +11,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // La ventana de impresión es about:blank: las imágenes necesitan URL absoluta
 const abs = (u) => new URL(u, window.location.href).href
 
+// Solo para imprimir el formato: no están en la flota activa. placa '' = en blanco, para llenarla a mano
+const EXTRAS = [
+  { id: 'extra-007', codigo: 'ARC-007', tipo: 'Volquete', placa: 'BXR-915' },
+  { id: 'extra-018', codigo: 'ARC-018', tipo: 'Motoniveladora' },
+  { id: 'extra-032', codigo: 'ARC-032', tipo: 'Camioneta', placa: '' },
+]
+
 // lista = uno o varios equipos; cada uno sale en su propia hoja
 export function htmlMonoxido(lista, ym) {
   const [y, m] = ym.split('-').map(Number)
@@ -46,7 +53,7 @@ ${lista.map(e => `<div class="hoja">
   <div class="vs"><img src="${abs(logoVolcan)}"></div>
 </div>
 <div class="cab">
-  <div>${campo('EQUIPO:', (e.tipo ?? '').toUpperCase())}${campo('PLACA:', e.placa || 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
+  <div>${campo('EQUIPO:', (e.tipo ?? '').toUpperCase())}${campo('PLACA:', e.placa ?? 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
   <div>${campo('EMPRESA:', 'AMERICA RENT A CAR')}${campo('CODIGO:', e.codigo)}${campo('MES:', MESES[m - 1])}</div>
 </div>
 <table>
@@ -61,7 +68,9 @@ ${lista.map(e => `<div class="hoja">
 }
 
 // Formato oficial de control de gases (solo impresión; no guarda nada)
-export function FormatoMonoxido({ open, onClose, equipos }) {
+export function FormatoMonoxido({ open, onClose, equipos: flota }) {
+  const equipos = [...flota, ...EXTRAS.filter(x => !flota.some(f => f.codigo === x.codigo))]
+    .sort((a, b) => a.codigo.localeCompare(b.codigo))
   const [sel, setSel] = useState(() => new Set())
   const [ym, setYm] = useState(() => { const d = new Date(); if (d.getDate() >= 20) d.setDate(32); return d.toLocaleDateString('sv').slice(0, 7) })
   const operativos = equipos.filter(x => x.estado === 'operativo')
@@ -89,7 +98,7 @@ export function FormatoMonoxido({ open, onClose, equipos }) {
               <input type="checkbox" checked={sel.has(x.id)} onChange={() => toggle(x.id)} className="h-4 w-4" />
               <span className="font-mono font-medium">{x.codigo}</span>
               <span className="text-xs text-slate-500 truncate">{x.tipo || ''}{x.placa ? ` · ${x.placa}` : ''}</span>
-              {x.estado !== 'operativo' && <span className="ml-auto text-[10px] text-slate-400">{x.estado}</span>}
+              {x.estado && x.estado !== 'operativo' && <span className="ml-auto text-[10px] text-slate-400">{x.estado}</span>}
             </label>
           ))}
         </div>
