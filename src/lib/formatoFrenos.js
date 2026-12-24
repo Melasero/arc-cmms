@@ -35,13 +35,14 @@ export const FOTOS = [
   { rid: 'rId3', label: 'Calibración sensor de carga' },
 ]
 
-// Foto → JPEG (máx. 1280 px) con su tamaño, para encajarla en la casilla.
-export async function fotoJpeg(file) {
+// Foto → JPEG con su tamaño, para encajarla en la casilla. Con `ratio` (ancho/alto) la recorta al centro.
+export async function fotoJpeg(file, max = 1280, ratio) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height))
+  const w = ratio ? Math.min(bmp.width, bmp.height * ratio) : bmp.width, h = ratio ? w / ratio : bmp.height
+  const k = Math.min(1, max / Math.max(w, h))
   const cv = document.createElement('canvas')
-  cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k)
-  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height)
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k)
+  cv.getContext('2d').drawImage(bmp, (bmp.width - w) / 2, (bmp.height - h) / 2, w, h, 0, 0, cv.width, cv.height)
   const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.8))
   return { bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }
 }

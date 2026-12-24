@@ -119,16 +119,38 @@ export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().
   return filas.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
 }
 
+// Repuestos de PM editados: filas de config 'cartilla:<id equipo>:<PM>' → equipo.cartillas (lo lee cartillaDe)
+export function conCartillas(equipos, filas) {
+  const ed = {}
+  for (const { clave, valor } of filas) { const [, id, tipo] = clave.split(':'); (ed[id] ??= {})[tipo] = JSON.parse(valor) }
+  return equipos.map((e) => (ed[e.id] ? { ...e, cartillas: ed[e.id] } : e))
+}
+
+// repuestos: null = volver a la lista original
+export function useGuardarCartilla() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ equipoId, tipo, repuestos }) => {
+      const clave = `cartilla:${equipoId}:${tipo}`, t = supabase.from('config')
+      const { error } = await (repuestos ? t.upsert({ clave, valor: JSON.stringify(repuestos) }) : t.delete().eq('clave', clave))
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['equipos_pm'] }),
+  })
+}
+
 export function usePlanPM() {
   const equiposQ = useQuery({
     queryKey: ['equipos_pm'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('equipos')
-        .select('id, codigo, nombre, tipo, linea, estado, serie, placa, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm, prox_engrase, obs_pm')
-        .order('codigo')
-      if (error) throw error
-      return data ?? []
+      const [{ data, error }, ed] = await Promise.all([
+        supabase.from('equipos')
+          .select('id, codigo, nombre, tipo, linea, estado, serie, placa, horas_uso, fecha_horometro, ultima_hora_pm, fecha_ultima_pm, ultimo_pm_num, proxima_pm, prox_engrase, obs_pm')
+          .order('codigo'),
+        supabase.from('config').select('clave,valor').like('clave', 'cartilla:%'),
+      ])
+      if (error || ed.error) throw error || ed.error
+      return conCartillas(data ?? [], ed.data ?? [])
     },
   })
 

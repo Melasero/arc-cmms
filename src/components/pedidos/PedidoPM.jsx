@@ -3,12 +3,12 @@ import { FilePlus2, PackageCheck, AlertTriangle, ClipboardList, Layers } from 'l
 import { Card, CardHeader, StatusDot } from '../ui/Card'
 import { Select } from '../ui/Input'
 import { Button } from '../ui/Button'
-import { usePlanPM, calcNextPM } from '../../hooks/useMantenimiento'
+import { usePlanPM, calcNextPM, cicloPM } from '../../hooks/useMantenimiento'
 import { useKitsPM, useItemsAlmacen, useSolpeds } from '../../hooks/useRepuestos'
 import { useRepuestosBacklogs } from '../../hooks/useBacklogs'
 import { seguimiento } from '../../lib/contraste'
 import { Solped, filaSolped } from '../almacen/Solped'
-import { CARTILLAS, modeloDe, cartillaDe } from '../../data/cartillasPM'
+import { cartillaDe } from '../../data/cartillasPM'
 import { esKitDe } from '../../lib/kitsPM'
 import { sumarRepuestos } from '../mantenimiento/formatoCartilla'
 import { normCodigo } from '../../lib/repuestos'
@@ -54,7 +54,7 @@ export default function PedidoPM({ pen }) {
   const sinCart = conPM.filter((x) => !x.ok).map((x) => x.e.codigo)
   const pms = useMemo(() => (modo === 'varios' ? conPM.filter((x) => x.ok && multi.has(x.e.id)).map((x) => ({ equipo: x.e, tipo: x.p.tipo })) : []), [modo, conPM, multi])
   const kitsVarios = pms.flatMap((p) => { const k = kits?.find((k) => esKitDe(k.descripcion, p.equipo, p.tipo)); return k ? [{ ...p, k }] : [] })
-  const tipos = e ? Object.keys(CARTILLAS[modeloDe(e)] ?? {}) : []
+  const tipos = e ? [...new Set(cicloPM(e.linea))].filter((t) => cartillaDe(e, t)) : []
   const tipo = tipoSel || prox?.tipo || tipos[0] || ''
   const reps = useMemo(() => (e && tipo ? cartillaDe(e, tipo)?.repuestos ?? [] : []).filter((r) => r.c), [e, tipo])
   const kit = e && kits?.find((k) => esKitDe(k.descripcion, e, tipo))

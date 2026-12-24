@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { Truck, Construction, AlertTriangle, CheckCircle2, Clock, Check, X, History, Pencil, Search, MoreVertical, Wrench, CalendarDays, ChevronLeft, ChevronRight, Printer, ClipboardList, Package, ShoppingCart } from 'lucide-react'
+import EditarCartilla from '../components/mantenimiento/EditarCartilla'
 import CicloPM from '../components/mantenimiento/CicloPM'
 import { htmlPlanMensual } from '../components/mantenimiento/formatoPlanMensual'
 import { htmlCartilla, htmlRepuestos, sumarRepuestos, abrirHtml, claveStock } from '../components/mantenimiento/formatoCartilla'
@@ -678,14 +679,16 @@ function PlanMensual({ equipos, hechos, pmCounts, pmBase, busqueda }) {
   const titulo = new Date(ym + '-15T12:00:00').toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
   const ajustar = () => { const d = frame.current?.contentDocument; if (d) frame.current.style.height = d.documentElement.scrollHeight + 'px' }
   const [vista, setVista] = useState('programa')
+  const [borr, setBorr] = useState({}) // repuestos editados sin guardar
   const tabsVista = (
     <div role="group" aria-label="Vista del proyectado" className="inline-flex rounded-lg border border-slate-200 overflow-hidden mb-4">
-      {[['programa', 'Programa', CalendarDays], ['repuestos', 'Repuestos a pedir', Package]].map(([v, l, I], i) => (
+      {[['programa', 'Programa', CalendarDays], ['repuestos', 'Repuestos a pedir', Package], ['editar', 'Editar repuestos', Pencil]].map(([v, l, I], i) => (
         <button key={v} onClick={() => setVista(v)} aria-pressed={vista === v}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold cursor-pointer ${i ? 'border-l border-slate-200' : ''} ${vista === v ? 'bg-sky-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}><I size={14} /> {l}</button>
       ))}
     </div>
   )
+  if (vista === 'editar') return <div>{tabsVista}<EditarCartilla equipos={equipos} borr={borr} setBorr={setBorr} /></div>
   if (vista === 'repuestos') return <div>{tabsVista}<RepuestosPM equipos={eqs} hechos={hechos} pmCounts={pmCounts} pmBase={pmBase} hoy={hoy} ym={ym} /></div>
   return (
     <div>

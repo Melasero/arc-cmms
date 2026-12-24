@@ -2252,4 +2252,8 @@ export function modeloDe(eq) {
   return null
 }
 
-export const cartillaDe = (eq, tipo) => CARTILLAS[modeloDe(eq)]?.[tipo] || null
+// eq.cartillas = { PM4: repuestos } editados en Mantenimiento para ese equipo (los trae usePlanPM); las tareas no cambian
+export function cartillaDe(eq, tipo) {
+  const base = CARTILLAS[modeloDe(eq)]?.[tipo], repuestos = eq?.cartillas?.[tipo]
+  return repuestos ? { tareas: [], ...base, repuestos } : base || null
+}

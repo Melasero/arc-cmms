@@ -107,7 +107,7 @@ export function useRevisionesTecnicas() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('equipos')
-        .select('id, codigo, nombre, linea, estado')
+        .select('id, codigo, nombre, linea, estado, tipo, marca, modelo, placa, serie, horas_uso, fecha_horometro')
         .order('codigo')
       if (error) throw error
       return data ?? []
