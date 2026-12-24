@@ -1,4 +1,5 @@
 // Deshacer (Ctrl+Z): recuerda 30 s lo que se guardó, para poder devolverlo a como estaba.
+// Vive en la memoria de esta pestaña: solo conoce lo guardado aquí, nunca lo que guardan otras personas.
 // Se engancha en el fetch de Supabase, así cubre todas las pantallas sin tocar cada formulario.
 // Almacén queda fuera a propósito: mueve stock en varios pasos y ya tiene Corregir / Anular.
 export const TABLAS = {
@@ -12,11 +13,6 @@ export const VENTANA = 30_000
 const JUNTAR = 2_000 // escrituras seguidas (ej. PM + equipo) son una sola acción
 
 let acciones = [] // [{ ops, fin, rota }]
-let version = 0
-const oyentes = new Set()
-const avisar = () => { version++; oyentes.forEach((f) => f()) }
-export const suscribir = (f) => { oyentes.add(f); return () => oyentes.delete(f) }
-export const leerVersion = () => version
 export const ultimaAccion = () => {
   const g = acciones.at(-1)
   return g && !g.rota && Date.now() - g.fin < VENTANA ? g : null
@@ -30,7 +26,6 @@ function anotar(op, inicio) {
   }
   g.fin = Date.now()
   if (op) g.ops.push(op); else g.rota = true // sin copia de un paso no se ofrece deshacer a medias
-  avisar()
 }
 
 const llaveDe = (tabla) => LLAVE[tabla] ?? 'id'
@@ -49,9 +44,15 @@ export async function fetchConDeshacer(input, init = {}) {
   const u = new URL(typeof input === 'string' ? input : input.url ?? input)
   const tabla = u.pathname.match(/\/rest\/v1\/(\w+)$/)?.[1]
   const metodo = init.method
-  if (!Object.hasOwn(TABLAS, tabla ?? '') || !['POST', 'PATCH', 'DELETE'].includes(metodo)) return fetch(input, init)
+  if (u.pathname.endsWith('/auth/v1/logout')) acciones = [] // la siguiente persona no hereda nada
+  if (!u.pathname.includes('/rest/v1/') || !['POST', 'PATCH', 'DELETE'].includes(metodo)) return fetch(input, init)
 
   const inicio = Date.now()
+  if (!Object.hasOwn(TABLAS, tabla ?? '')) { // Almacén y demás: queda como lo último, para que Ctrl+Z no devuelva algo anterior
+    const res = await fetch(input, init)
+    if (res.ok) anotar(null, inicio)
+    return res
+  }
   const llave = llaveDe(tabla)
   const headers = new Headers(init.headers)
   const op = { metodo, tabla, llave, url: u.origin + u.pathname, headers, antes: [] }
@@ -128,5 +129,5 @@ export async function deshacer() {
   } catch (e) {
     g.fin = Date.now() // si se cortó la señal, da otros 30 s para reintentar
     throw e.name === 'TimeoutError' || e instanceof TypeError ? new Error('Sin conexión: vuelve a intentar') : e
-  } finally { enCurso = false; avisar() }
+  } finally { enCurso = false }
 }

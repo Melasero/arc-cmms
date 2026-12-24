@@ -70,6 +70,15 @@ await caso('sin señal se puede reintentar', async (ini) => {
 await caso('almacén no se ofrece', async () => {
   await ok(sb.from('repuestos_gds').update({ stock: 1 }).eq('id', 'r1')); assert.equal(ultimaAccion(), null)
 })
+await caso('almacén después de otro cambio: no devuelve el anterior', async () => {
+  await ok(sb.from('equipos').update({ horas: 1 }).eq('id', 'e1')); ahora += 5000
+  await ok(sb.from('repuestos_gds').update({ stock: 1 }).eq('id', 'r1'))
+  assert.equal(await deshacer(), false); assert.equal(db.equipos[0].horas, 1)
+})
+await caso('al cerrar sesión se olvida', async () => {
+  await ok(sb.from('equipos').update({ horas: 1 }).eq('id', 'e1')); await fetchConDeshacer('http://falso/auth/v1/logout', { method: 'POST' })
+  assert.equal(ultimaAccion(), null)
+})
 await caso('borrar equipo no ofrece deshacer (cascada)', async () => {
   await ok(sb.from('equipos').delete().eq('id', 'e1')); assert.equal(ultimaAccion(), null); assert.equal(db.equipos.length, 0)
 })
