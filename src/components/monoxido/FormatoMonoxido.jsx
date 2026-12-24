@@ -11,11 +11,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // La ventana de impresión es about:blank: las imágenes necesitan URL absoluta
 const abs = (u) => new URL(u, window.location.href).href
 
-// Solo para imprimir el formato: no están en la flota activa. placa '' = en blanco, para llenarla a mano
+// Solo para imprimir el formato: no están en la flota activa.
 const EXTRAS = [
-  { id: 'extra-007', codigo: 'ARC-007', tipo: 'Volquete', placa: 'BXR-915' },
-  { id: 'extra-018', codigo: 'ARC-018', tipo: 'Motoniveladora' },
-  { id: 'extra-032', codigo: 'ARC-032', tipo: 'Camioneta', placa: '' },
+  { id: 'extra-007', codigo: 'ARC-007', tipo: 'Volquete', placa: 'BXR-915', anio: 2025 },
+  { id: 'extra-018', codigo: 'ARC-018', tipo: 'Motoniveladora', anio: 2024 },
+  { id: 'extra-032', codigo: 'ARC-032', tipo: 'Camioneta', placa: 'BYE-858', anio: 2025 },
 ]
 
 // lista = uno o varios equipos; cada uno sale en su propia hoja
@@ -53,7 +53,7 @@ ${lista.map(e => `<div class="hoja">
   <div class="vs"><img src="${abs(logoVolcan)}"></div>
 </div>
 <div class="cab">
-  <div>${campo('EQUIPO:', (e.tipo ?? '').toUpperCase())}${campo('PLACA:', e.placa ?? 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
+  <div>${campo('EQUIPO:', (e.tipo ?? '').toUpperCase())}${campo('PLACA:', e.placa || 'N/A')}${campo('AÑO DE FABRICACIÓN:', e.anio ?? '')}${campo('V° B° DE SSO:', '')}</div>
   <div>${campo('EMPRESA:', 'AMERICA RENT A CAR')}${campo('CODIGO:', e.codigo)}${campo('MES:', MESES[m - 1])}</div>
 </div>
 <table>
