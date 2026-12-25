@@ -92,7 +92,7 @@ export const horasDia = (linea) => linea === 'amarilla' ? { min: 6, prom: 8, max
 
 // Plan del mes: PM hechos (OT cerradas en el mes) + PM que faltan, proyectados con el promedio de horas/día de su línea desde el último horómetro.
 // Un PM pendiente cuya fecha estimada ya pasó se cuenta hoy (atrasado). ym = 'AAAA-MM'.
-export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().toISOString().slice(0, 10)) {
+export function planMes(equipos, hechos, pmCounts, pmBase, ym, hoy = new Date().toLocaleDateString('sv')) {
   const ids = new Map(equipos.map(e => [e.id, e]))
   const fin = ym + '-31'
   const filas = hechos

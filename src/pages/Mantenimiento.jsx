@@ -16,6 +16,7 @@ import { costear, usdAprox } from '../lib/costos'
 import { usePrecios } from '../hooks/usePrecios'
 import { Costo, PreciosFaltantes } from '../components/costos/PreciosFaltantes'
 import { codigoDe } from '../lib/contraste'
+import { cartillaDe } from '../data/cartillasPM'
 import { sumar } from '../lib/predictivo'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -167,14 +168,14 @@ const dm = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
 // Modal para registrar ejecución de PM
 function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, base, onClose }) {
   const [horometro, setHorometro] = useState(String(nextHoras ?? currentHoras ?? ''))
-  const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10))
+  const [fecha, setFecha] = useState(hoyLocal())
   const registrar = useRegistrarPM()
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => {
     const h = parseFloat(horometro)
     if (isNaN(h) || h < 0) return
-    await registrar.mutateAsync({ equipoId: equipo.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: equipo.horas_uso })
-    onClose()
+    if (!fecha || registrar.isPending) return
+    registrar.mutate({ equipoId: equipo.id, pmNum: nextNum, tipo, horometro: h, fecha, horasActual: equipo.horas_uso }, { onSuccess: onClose })
   }
 
   return (
@@ -214,6 +215,7 @@ function ModalRegistrarPM({ equipo, nextNum, tipo, currentHoras, nextHoras, base
           </div>
         </div>
 
+        {registrar.error && <p role="alert" className="text-sm text-red-700">No se guardó: {registrar.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           {cartillaDe(equipo, tipo) && (
             <button onClick={() => abrirHtml(htmlCartilla(equipo, tipo, { pmNum: pmVis(nextNum, base), horometro, fecha }))}

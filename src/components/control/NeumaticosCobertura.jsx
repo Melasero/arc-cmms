@@ -15,7 +15,7 @@ const claseDe = (tipo) => tipo?.toLowerCase().replace(/\s/g, '')
 const tipoLlanta = (clase, label) => (TIPOS_LLANTA[clase] ? clase : label === 'P1' || label === 'P2' ? 'delantero' : 'posterior')
 const COLS = 'equipo_id,fecha,horometro,' + POS.map(p => `${p.keyE},${p.keyI}`).join(',')
 const DIAS_VIEJO = 30
-const HOY = () => new Date().toISOString().slice(0, 10)
+const HOY = () => new Date().toLocaleDateString('sv')
 const diasEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5)
 
 export function useCoberturaData() {

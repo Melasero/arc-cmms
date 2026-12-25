@@ -26,7 +26,7 @@ function EstadoBadge({ estado }) {
 
 // Modal para registrar nueva medición
 function ModalRegistrar({ equipo, onClose }) {
-  const [form, setForm] = useState({ fecha: new Date().toISOString().slice(0,10), aprobado: true })
+  const [form, setForm] = useState({ fecha: new Date().toLocaleDateString('sv'), aprobado: true })
   const registrar = useRegistrarMonoxido()
 
   const handleSubmit = async (e) => {

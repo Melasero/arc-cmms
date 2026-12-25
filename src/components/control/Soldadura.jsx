@@ -27,7 +27,7 @@ const grupoDe = (d) => GRUPOS.find(g => g.re.test(d ?? '')) ?? GRUPOS[GRUPOS.len
 // Los tipos cuya ausencia se avisa; el resto (gases, otros) es informativo
 const BASICOS = ['6011', '7018', 'discos', 'tintes']
 
-const hoyISO = () => new Date().toISOString().slice(0, 10)
+const hoyISO = () => new Date().toLocaleDateString('sv')
 const diasDesde = (f) => Math.max(0, Math.floor((Date.now() - new Date(f).getTime()) / 86400000))
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('es-PE')
 

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Layout } from './components/layout/Layout'
 import { AuthGate } from './components/AuthGate'
+import { ErrorPantalla } from './components/ErrorPantalla'
 import { Deshacer } from './components/Deshacer'
 import Dashboard from './pages/Dashboard'
 import { Equipos } from './pages/Equipos'
@@ -28,6 +29,7 @@ const queryClient = new QueryClient({
 
 export default function App() {
   return (
+    <ErrorPantalla>
     <QueryClientProvider client={queryClient}>
       <AuthGate>
       <BrowserRouter basename="/arc-cmms">
@@ -61,5 +63,6 @@ export default function App() {
       <Deshacer />
       </AuthGate>
     </QueryClientProvider>
+    </ErrorPantalla>
   )
 }

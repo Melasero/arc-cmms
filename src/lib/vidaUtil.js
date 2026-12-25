@@ -5,7 +5,7 @@ const DIA = 864e5
 const dias = (a, b) => Math.round((new Date(b) - new Date(a)) / DIA)
 
 // vales: salidas_almacen · alias: [{codigo_norm, alias_de}] · flota: Set de códigos de equipo
-export function calcularVida(vales, alias = [], flota = new Set(), hoy = new Date().toISOString().slice(0, 10)) {
+export function calcularVida(vales, alias = [], flota = new Set(), hoy = new Date().toLocaleDateString('sv')) {
   const unido = new Map(alias.map((a) => [a.codigo_norm, a.alias_de]))
   const combos = new Map() // equipo|código → { equipo, codigo, descripcion, um, porDia: Map(fecha → neto) }
   let nVales = 0

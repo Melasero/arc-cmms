@@ -237,7 +237,7 @@ function EquipoNeu({ row, onSelect, simulado }) {
   const minVal = finiteVals.length > 0 ? Math.min(...finiteVals) : null
   const fechaStr = row.fecha ? new Date(row.fecha+'T00:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'2-digit',year:'numeric'}) : '—'
   // Solo cálculo en pantalla: no guarda medición
-  const [calcFecha, setCalcFecha] = useState(row.equipo?.fecha_horometro?.slice(0, 10) || new Date().toISOString().slice(0, 10))
+  const [calcFecha, setCalcFecha] = useState(row.equipo?.fecha_horometro?.slice(0, 10) || new Date().toLocaleDateString('sv'))
   const [calcHoro, setCalcHoro] = useState(row.equipo?.horas_uso ?? '')
   const dias = row.fecha && calcFecha ? Math.round((new Date(calcFecha) - new Date(row.fecha)) / 864e5) : null
   const horas = row.horometro != null && calcHoro !== '' ? Number(calcHoro) - Number(row.horometro) : null
@@ -317,7 +317,7 @@ function MedicionForm({ onClose, equipoId = '', medicion = null }) {
 
   const initForm = () => {
     const m = medicion ?? {}
-    const f = { equipo_id: m.equipo_id ?? equipoId, fecha: m.fecha ?? new Date().toISOString().slice(0,10), horometro: m.horometro ?? '' }
+    const f = { equipo_id: m.equipo_id ?? equipoId, fecha: m.fecha ?? new Date().toLocaleDateString('sv'), horometro: m.horometro ?? '' }
     for (const p of POSICIONES) { f[p.keyE] = m[p.keyE] ?? ''; f[p.keyI] = m[p.keyI] ?? '' }
     return f
   }

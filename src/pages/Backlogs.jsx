@@ -148,7 +148,7 @@ function BacklogForm({ onClose, esDiverso = false }) {
   const create = useCreateBacklog()
   const addRep = useAddRepuesto()
   const [filas, setFilas] = useState([FILA_VACIA])
-  const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toISOString().slice(0,10), solicitante: '', descripcion: '', prioridad: 'media' })
+  const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toLocaleDateString('sv'), solicitante: '', descripcion: '', prioridad: 'media' })
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [err, setErr] = useState({})
   const [serverErr, setServerErr] = useState('')

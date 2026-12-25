@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Outlet, Link } from 'react-router-dom'
+import { Outlet, Link, useLocation } from 'react-router-dom'
 import { Menu, Smartphone } from 'lucide-react'
 import { Sidebar } from './Sidebar'
+import { ErrorPantalla } from '../ErrorPantalla'
 
 export function Layout() {
   const [open, setOpen] = useState(false)
+  const { pathname } = useLocation()
   return (
     <div className="flex h-dvh bg-slate-50 overflow-hidden">
       <Sidebar open={open} onClose={() => setOpen(false)} />
@@ -19,7 +21,7 @@ export function Layout() {
             <Smartphone size={16} /> Campo
           </Link>
         </div>
-        <Outlet />
+        <ErrorPantalla key={pathname}><Outlet /></ErrorPantalla>
       </main>
     </div>
   )

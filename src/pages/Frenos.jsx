@@ -38,7 +38,7 @@ function ResultadoBadge({ resultado }) {
 }
 
 function ModalRegistrar({ equipo, onClose }) {
-  const [form, setForm] = useState({ fecha: new Date().toISOString().slice(0,10), resultado: 'aprobado' })
+  const [form, setForm] = useState({ fecha: new Date().toLocaleDateString('sv'), resultado: 'aprobado' })
   const registrar = useRegistrarFrenosData()
 
   const handleSubmit = async (e) => {
