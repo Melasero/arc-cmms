@@ -11,6 +11,10 @@ import { SURFACE, KpiCard, EmptyState } from '../components/ui/Card'
 import { useEquiposSelect } from '../hooks/useOrdenes'
 import { desgastePeriodo } from '../lib/desgaste'
 import { pedidoLlanta } from '../lib/pedidos'
+import { TIPOS_LLANTA } from '../lib/repuestos'
+import { costear } from '../lib/costos'
+import { usePrecios } from '../hooks/usePrecios'
+import { Costo, PreciosFaltantes } from '../components/costos/PreciosFaltantes'
 import { cuentaLlantas, gastoLlanta, proyectarLlantas, ENTREGA } from '../lib/pedirLlantas'
 import { horasDia } from '../hooks/useMantenimiento'
 import { useSolpedsAsignadas } from '../components/control/PedidosAlmacen'
@@ -915,7 +919,7 @@ const ESTADO_PEDIDO = {
 const ddmm = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`
 
 // Cuántas pedir, hasta cuándo y a qué equipos alcanza lo que hay
-function ProyeccionLlantas({ p }) {
+function ProyeccionLlantas({ p, precio }) {
   const { pedir, luego, sueltas, mes } = p
   // Cada equipo sale una vez, en la línea de lo último que lo completa (almacén va primero: si es lo último, alcanza solo con eso)
   const cubiertos = Object.entries(Object.groupBy(p.equipos.filter(x => x.faltan === 0), x => x.de.at(-1)))
@@ -924,13 +928,14 @@ function ProyeccionLlantas({ p }) {
       <p className={`inline-block rounded-full px-3 py-1 text-base font-bold ${!pedir ? 'bg-emerald-100 text-emerald-900' : pedir.ya ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>
         {!pedir ? 'No hace falta pedir' : `Pedir ${pedir.cantidad} ${pedir.ya ? 'hoy' : `hasta el ${ddmm(pedir.antes)}`}`}
       </p>
+      {pedir && precio !== undefined && <p>Costo estimado: <Costo precio={precio} n={pedir.cantidad} /></p>}
       {pedir && <p className="font-semibold">Para {pedir.codigos.join(', ')}: {pedir.codigos.length > 1 ? 'el primer cambio toca' : 'le toca cambio'} aprox. el {ddmm(pedir.cambio)}</p>}
       {cubiertos.map(([de, xs]) => (
         <p key={de}>{de === 'almacén' ? 'Lo que hay alcanza para' : `La SOLPED ${de} cubre`}: {xs.map(x => `${x.codigo} (${ddmm(x.fecha)})`).join(', ')}</p>
       ))}
       {luego && <p>El siguiente cambio sin llantas es el {ddmm(luego)}; ese pedido puede esperar.</p>}
       {sueltas.length > 0 && <p>Revisar una sola llanta: {sueltas.map(x => `${x.codigo} P${x.pos} (${x.mm} mm)`).join(', ')}. No se pide el juego entero.</p>}
-      {mes > 0 && <p>Gasto normal: unas {mes} al mes</p>}
+      {mes > 0 && <p>Gasto normal: unas {mes} al mes{precio && <> · <Costo precio={precio} n={mes} /> al mes</>}</p>}
     </div>
   )
 }
@@ -939,11 +944,15 @@ function PedidoLlantas() {
   const { data, error } = useSolpedsAsignadas()
   const { data: sim, error: errSim } = useNeuSimulado(true)
   const { data: stock, error: errStock } = useNeuStock()
+  const llantas = Object.fromEntries(Object.keys(TITULO_TIPO).map(t => [t, { desc: TIPOS_LLANTA[t].pedido }]))
+  const { precioDe, listo, error: errPrecio } = usePrecios(Object.values(llantas))
   if (error) return <p className="self-center text-sm text-red-700">No se pudo leer las SOLPED: {error.message}</p>
   if (!data) return <p className="self-center text-sm text-slate-500">Buscando pedidos de llantas...</p>
   const hoy = new Date().toLocaleDateString('sv-SE')
   const hDia = (e) => sim.uso[e.id] ?? horasDia(e.linea).prom
   const fallo = errSim || errStock
+  const conCosto = listo && !errPrecio
+  const conPedido = [] // tipos con algo que costear: ahí hace falta su precio
   return (
     <div className="min-w-0 basis-full">
     {fallo && <p className="mb-2 text-sm text-red-700">No se pudo calcular cuándo pedir llantas: {fallo.message}</p>}
@@ -958,6 +967,8 @@ function PedidoLlantas() {
           const { mmh, n } = gastoLlanta({ ts: sim.ts, solpeds: data, stock: quedan, horas: sim.horasAnio, tipo, desde: sim.anio })
           proy = proyectarLlantas({ sim, hDia, mmh, n, stock: quedan, pedido: { estado, solpeds }, tipo, hoy })
         }
+        const precio = conCosto ? precioDe(undefined, llantas[tipo].desc) : undefined
+        if (solpeds.length || proy?.pedir || proy?.mes > 0) conPedido.push(llantas[tipo])
         return (
           <li key={tipo} className={`rounded-lg border px-3 py-2 ${caja}`}>
             <div className="flex items-center gap-2.5">
@@ -972,6 +983,7 @@ function PedidoLlantas() {
                 <p className="flex flex-wrap justify-between gap-x-2"><b>SOLPED {s.numero}</b><span>{s.fecha.slice(8, 10)}/{s.fecha.slice(5, 7)} · {s.dias === 0 ? 'hoy' : `hace ${s.dias} d`}</span></p>
                 <div className="my-1 h-2 overflow-hidden rounded-full bg-white ring-1 ring-slate-300" aria-hidden><div className="h-full bg-emerald-600" style={{ width: `${s.llego / s.pedido * 100}%` }} /></div>
                 <p>Llegaron <b>{s.llego} de {s.pedido}</b>{s.guias.length > 0 && ` · guía ${s.guias.join(', ')}`}</p>
+                {conCosto && <p>Costo estimado de las {s.pedido}: <Costo precio={precio} n={s.pedido} /></p>}
                 {s.equipos.length > 0 && <p className="text-slate-600">Para ARC {s.equipos.map(n => String(n).padStart(3, '0')).join(', ')}</p>}
               </div>
             ))}
@@ -985,13 +997,19 @@ function PedidoLlantas() {
                 ))}
               </dl>
             )}
-            {proy ? <ProyeccionLlantas p={proy} />
+            {proy ? <ProyeccionLlantas p={proy} precio={precio} />
               : sim && stock && <p className="mt-2 text-xs text-slate-700">Faltan mediciones para dar fecha.</p>}
           </li>
         )
       })}
     </ul>
     {sim && stock && <p className="mt-1.5 text-xs text-slate-700">Las fechas son aproximadas: salen de las horas de cada equipo y del desgaste medido o comprado en el año (el mayor), con retiro a {NEU_PARAMS.retiro} mm y {ENTREGA} días de entrega.</p>}
+    {errPrecio ? <p className="mt-1.5 text-xs text-red-700">No se pudieron leer los precios; no se muestra el costo de las llantas.</p>
+      : !listo ? <p className="mt-1.5 text-xs text-slate-500">Calculando costos...</p>
+      : conPedido.length > 0 && <>
+        <p className="mt-1 mb-2 text-xs text-slate-700">Costos estimados: precio de catálogo o escrito a mano, no de factura; no incluyen mano de obra.</p>
+        <PreciosFaltantes costo={costear(conPedido, precioDe)} />
+      </>}
     </div>
   )
 }

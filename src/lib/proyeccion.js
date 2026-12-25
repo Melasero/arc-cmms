@@ -1,6 +1,7 @@
 // Proyección de repuestos de PM: qué preventivos vienen, cuándo, y qué repuesto se acaba primero. Puro, solo lectura.
 import { cartillaDe } from '../data/cartillasPM'
 import { horasDia, intervaloPM, tipoPM } from '../hooks/useMantenimiento'
+import { costear } from './costos.js'
 import { dif, sumar } from './predictivo'
 
 export const HORIZONTE = 90 // días que se miran hacia adelante
@@ -53,4 +54,12 @@ export function loQueSeAcaba(lista, hoy, dias = HORIZONTE) {
     }).sort((a, b) => a.antes.localeCompare(b.antes) || b.pms.length - a.pms.length),
     vienen: todos.filter((r) => !r.falta && r.viene.size).length,
   }
+}
+
+// Costo de lo que CONSUMEN los PM (cartilla entera, haya o no stock), no de lo que falta comprar.
+// pms = proyectarPM(...) (un parado ya trae solo su próximo PM) · item = repuesto de cartilla → { cod, desc, n }
+export function costoPM(pms, precioDe, hoy, item = (r) => ({ cod: r.c, desc: r.d, n: r.n })) {
+  const hasta = (dias) => pms.filter((y) => y.fecha <= sumar(hoy, dias))
+  const suma = (l) => ({ pms: l.length, ...costear(l.flatMap((y) => y.reps.map(item)), precioDe) })
+  return { mes: suma(hasta(30)), todo: suma(hasta(HORIZONTE)), lista: hasta(HORIZONTE).map((y) => ({ ...y, costo: suma([y]) })) }
 }

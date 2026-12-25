@@ -3,14 +3,18 @@ import { ChevronDown, Truck } from 'lucide-react'
 import { Card, EmptyState, StatusDot } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { AREAS, TRAMOS } from '../../lib/pedidos'
+import { costear, totalTxt } from '../../lib/costos'
 
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('es-PE')
 const NOMBRE = Object.fromEntries(AREAS.map((a) => [a.k, a.nombre]))
 const POR_VEZ = 40
 
 // SOLPED emitidas con algo sin llegar, la más nueva primero. s.items ya viene filtrado; s.pend = todo lo pendiente de la SOLPED
-export function EnCamino({ solpeds, tramo, setTramo }) {
+export function EnCamino({ solpeds, tramo, setTramo, precioDe }) {
   const [n, setN] = useState(POR_VEZ)
+  const costo = (its) => costear(its.map((it) => ({ cod: it.cod, desc: it.desc, n: it.falta })), precioDe)
+  // lo de más de 60 días va aparte: mucho ya habrá llegado sin registrarse
+  const [recientes, viejos] = [false, true].map((v) => solpeds.filter((s) => (s.tramo === 3) === v).flatMap((s) => s.items))
   return (<>
     <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Días de espera">
       {[['', 'Todas'], ...TRAMOS.map(([t], i) => [i, `${t}${i ? ' días' : ''}`])].map(([v, t]) => (
@@ -19,6 +23,10 @@ export function EnCamino({ solpeds, tramo, setTramo }) {
       ))}
     </div>
     {tramo === 3 && <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">Muchas de estas seguramente ya llegaron y nadie lo registró. Se cierran o anulan en Almacén → Contraste.</p>}
+    {precioDe && solpeds.length > 0 && <div className="mb-3 space-y-0.5 text-sm text-slate-800">
+      {recientes.length > 0 && <p>Costo estimado de lo que falta llegar (hasta 60 días): <b>{totalTxt(costo(recientes), recientes.length)}</b></p>}
+      {viejos.length > 0 && <p className="text-amber-900">Aparte, de más de 60 días sin llegar (no sumado arriba): <b>{totalTxt(costo(viejos), viejos.length)}</b></p>}
+    </div>}
     {!solpeds.length && <Card><EmptyState icon={Truck} title="Nada en camino con este filtro" /></Card>}
     <div className="space-y-2">
       {solpeds.slice(0, n).map((s) => {
@@ -31,6 +39,7 @@ export function EnCamino({ solpeds, tramo, setTramo }) {
               <span className="w-44">
                 <span className="flex h-2.5 overflow-hidden rounded bg-slate-200" aria-hidden><span className="bg-emerald-600" style={{ width: `${(llegaron / s.total) * 100}%` }} /></span>
                 <span className="mt-1 block text-xs text-slate-600">{llegaron} de {s.total} ítems completos</span>
+                {precioDe && <span className="block text-xs font-medium text-slate-800">{totalTxt(costo(s.items), s.items.length)}</span>}
               </span>
               <span className="flex min-w-0 flex-1 flex-wrap gap-1">{areas.map((a) => <span key={a} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{NOMBRE[a]}</span>)}</span>
               <ChevronDown size={18} className="shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden />

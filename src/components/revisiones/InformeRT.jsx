@@ -7,6 +7,7 @@ import { fotoJpeg } from '../../lib/formatoFrenos'
 import { borradorInforme, pdfInformeTecnico, altoLista, ALTO_LISTA, FILAS, MAX, RATIO } from '../../lib/informeTecnico'
 import logoArc from '../../assets/logo-arc.png'
 import logoVolvo from '../../assets/logo-volvo.png'
+import logoCat from '../../assets/logo-cat.png'
 
 const inp = 'w-full min-h-11 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500'
 // Etiqueta y ejemplo de cada campo, como en el generador original.
@@ -20,6 +21,7 @@ const LISTAS = [
   ['conclusiones', 'Conclusiones (numeradas)', 'conclusión', i => `${i + 1}.-`, 'Ej. Se realizó cambio de turbocompresor por fractura de turbina.'],
   ['recomendaciones', 'Recomendaciones (con letras)', 'recomendación', i => `${String.fromCharCode(65 + i)}.`, 'Ej. Se recomienda cambio de turbocompresor cada 10,000 horas.'],
 ]
+const LOGO_MARCA = { Volvo: logoVolvo, Caterpillar: logoCat }
 const png = url => fetch(url).then(r => { if (!r.ok) throw new Error('No se pudo cargar el logo'); return r.arrayBuffer() }).then(b => new Uint8Array(b))
 
 async function leerFoto(file, ratio) {
@@ -84,8 +86,8 @@ export function InformeRT({ equipo, rt, onClose }) {
   }
 
   const generar = async () => {
-    const [{ jsPDF }, arc, volvo] = await Promise.all([import('jspdf'), png(logoArc), equipo.marca === 'Volvo' ? png(logoVolvo) : null])
-    const pdf = pdfInformeTecnico(jsPDF, { arc, volvo }, { ...d, conclusiones: d.conclusiones.join('\n'), recomendaciones: d.recomendaciones.join('\n'), principal: d.principal.foto && { bytes: d.principal.foto.bytes, comentario: d.principal.comentario }, fotos: conFoto('fotos'), pruebas: conFoto('pruebas') })
+    const [{ jsPDF }, arc, marca] = await Promise.all([import('jspdf'), png(logoArc), LOGO_MARCA[equipo.marca] ? png(LOGO_MARCA[equipo.marca]) : null])
+    const pdf = pdfInformeTecnico(jsPDF, { arc, marca }, { ...d, conclusiones: d.conclusiones.join('\n'), recomendaciones: d.recomendaciones.join('\n'), principal: d.principal.foto && { bytes: d.principal.foto.bytes, comentario: d.principal.comentario }, fotos: conFoto('fotos'), pruebas: conFoto('pruebas') })
     return URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }))
   }
   const descargar = () => conAviso(async () => {

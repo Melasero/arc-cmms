@@ -1,17 +1,19 @@
 import { AlertTriangle, CheckCircle2, CircleDot, ClipboardList, FilePlus2, Hammer, PackageCheck, Warehouse, Wrench } from 'lucide-react'
 import { Card, EmptyState, StatusDot } from '../ui/Card'
 import { Button } from '../ui/Button'
+import { Costo, PreciosFaltantes } from '../costos/PreciosFaltantes'
 import { AREAS } from '../../lib/pedidos'
+import { costear, totalTxt } from '../../lib/costos'
 
 const ORIGEN = { PM: ['PM', Wrench], BACKLOG: ['Backlog', ClipboardList], ALMACEN: ['Consumo', Warehouse], TALLER: ['Taller', Hammer], LLANTAS: ['Cocada', CircleDot] }
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('es-PE')
 const mes = (f) => (f ? `${f.slice(5, 7)}/${f.slice(0, 4)}` : 'sin fecha')
 
-function Fila({ r, on, toggle, valor, setValor }) {
+function Fila({ r, on, toggle, valor, setValor, costo }) {
   const pct = (n) => `${Math.min(100, (n / (r.necesita || 1)) * 100)}%`
   const id = r.cod || r.desc
   return (
-    <li className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-3 py-3 lg:grid-cols-[auto_minmax(0,1fr)_230px_90px] lg:items-center ${on ? 'bg-emerald-50/60' : ''}`}>
+    <li className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-3 py-3 lg:grid-cols-[auto_minmax(0,1fr)_230px_110px] lg:items-center ${on ? 'bg-emerald-50/60' : ''}`}>
       <label className="flex size-11 cursor-pointer items-center justify-center"><input type="checkbox" className="size-5" aria-label={`Pedir ${id}`} checked={on} onChange={toggle} /></label>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -34,14 +36,19 @@ function Fila({ r, on, toggle, valor, setValor }) {
         </div>
         <p className="mt-1 text-xs text-slate-600">Necesita {fmt(r.necesita)}{r.stock != null && ` · stock ${fmt(r.stock)}`}{r.tr > 0 && ` · en camino ${fmt(r.tr)}`} · <b className="text-red-700">faltan {fmt(r.falta)}</b></p>
       </div>
-      <label className="col-start-2 flex items-center gap-2 text-xs text-slate-600 lg:col-start-4 lg:flex-col lg:items-stretch lg:gap-0.5">A pedir ({r.u})
-        <input type="number" min="0" inputMode="numeric" aria-label={`Cantidad ${id}`} value={valor} onChange={(e) => setValor(e.target.value)} className="min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-sm text-slate-900 lg:w-full" />
-      </label>
+      <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 lg:col-start-4 lg:flex-col lg:items-stretch">
+        <label className="flex items-center gap-2 text-xs text-slate-600 lg:flex-col lg:items-stretch lg:gap-0.5">A pedir ({r.u})
+          <input type="number" min="0" inputMode="numeric" aria-label={`Cantidad ${id}`} value={valor} onChange={(e) => setValor(e.target.value)} className="min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-sm text-slate-900 lg:w-full" />
+        </label>
+        {costo}
+      </div>
     </li>
   )
 }
 
-export function PorPedir({ filas, iconos, sel, setSel, cant, setCant, elegidos, generar, conKit, borradores }) {
+export function PorPedir({ filas, iconos, sel, setSel, cant, setCant, elegidos, generar, conKit, borradores, cantDe, precioDe }) {
+  const costo = (l) => costear(l.map((r) => ({ cod: r.cod, desc: r.desc, u: r.u, n: cantDe(r) })), precioDe)
+  const todo = precioDe && filas.length ? costo(filas) : null
   const marcar = (ks, v) => setSel((s) => { const n = new Set(s); for (const k of ks) { if (v) n.add(k); else n.delete(k) } return n })
   return (<>
     {borradores.length > 0 && <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">SOLPED en borrador (aún no emitidas, no se descuentan): N° {borradores.map((s) => s.numero).join(', ')}.</p>}
@@ -51,6 +58,10 @@ export function PorPedir({ filas, iconos, sel, setSel, cant, setCant, elegidos, 
       <span className="font-medium">Barra de cada repuesto:</span>
       {[['bg-emerald-600', 'en stock'], ['bg-sky-400', 'en camino'], ['bg-slate-200', 'falta']].map(([c, t]) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${c}`} aria-hidden />{t}</span>)}
     </p>}
+    {todo && <>
+      <p className="mb-2 text-sm text-slate-800">Costo estimado de lo que falta pedir: <b>{totalTxt(todo, filas.length)}</b>{todo.parecidos > 0 && ` · ${todo.parecidos} estimados por productos parecidos`}</p>
+      <PreciosFaltantes costo={todo} />
+    </>}
     <div className="space-y-4">
       {AREAS.map((a) => {
         const l = filas.filter((r) => r.area === a.k), Icon = iconos[a.k], todos = l.every((r) => sel.has(r.k))
@@ -58,11 +69,12 @@ export function PorPedir({ filas, iconos, sel, setSel, cant, setCant, elegidos, 
         return (
           <section key={a.k} aria-label={a.nombre} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Icon size={18} className="text-slate-500" aria-hidden />{a.nombre}<span className="font-normal text-slate-600">{l.length} por pedir</span></h2>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Icon size={18} className="text-slate-500" aria-hidden />{a.nombre}<span className="font-normal text-slate-600">{l.length} por pedir{precioDe && ` · ${totalTxt(costo(l), l.length)}`}</span></h2>
               <Button variant="outline" className="min-h-11" onClick={() => marcar(l.map((r) => r.k), !todos)}>{todos ? 'Desmarcar' : 'Marcar todo'}</Button>
             </header>
             <ul className="divide-y divide-slate-100">
-              {l.map((r) => <Fila key={r.k} r={r} on={sel.has(r.k)} toggle={() => marcar([r.k], !sel.has(r.k))} valor={cant[r.k] ?? String(r.falta)} setValor={(v) => setCant((m) => ({ ...m, [r.k]: v }))} />)}
+              {l.map((r) => <Fila key={r.k} r={r} on={sel.has(r.k)} toggle={() => marcar([r.k], !sel.has(r.k))} valor={cant[r.k] ?? String(r.falta)} setValor={(v) => setCant((m) => ({ ...m, [r.k]: v }))}
+                costo={precioDe && <Costo precio={precioDe(r.cod, r.desc)} n={cantDe(r)} />} />)}
             </ul>
           </section>
         )
@@ -70,7 +82,7 @@ export function PorPedir({ filas, iconos, sel, setSel, cant, setCant, elegidos, 
     </div>
     {elegidos.length > 0 && (
       <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white p-3 shadow-lg">
-        <span className="text-sm text-slate-700" aria-live="polite"><b>{elegidos.length}</b> {elegidos.length === 1 ? 'repuesto marcado' : 'repuestos marcados'}{new Set(elegidos.map((r) => r.area)).size > 1 && ` de ${new Set(elegidos.map((r) => r.area)).size} áreas`}</span>
+        <span className="text-sm text-slate-700" aria-live="polite"><b>{elegidos.length}</b> {elegidos.length === 1 ? 'repuesto marcado' : 'repuestos marcados'}{new Set(elegidos.map((r) => r.area)).size > 1 && ` de ${new Set(elegidos.map((r) => r.area)).size} áreas`}{precioDe && <> · <b>{totalTxt(costo(elegidos), elegidos.length)}</b></>}</span>
         <span className="flex gap-2">
           <Button variant="outline" className="min-h-11" onClick={() => setSel(new Set())}>Limpiar</Button>
           <Button className="min-h-11" onClick={generar}><FilePlus2 size={16} aria-hidden />Generar SOLPED ({elegidos.length})</Button>

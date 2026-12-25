@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' })
 try {
-  const { ENTREGA_DIAS, fechasPM, loQueSeAcaba, proyectarPM } = await vite.ssrLoadModule('/src/lib/proyeccion.js')
+  const { ENTREGA_DIAS, costoPM, fechasPM, loQueSeAcaba, proyectarPM } = await vite.ssrLoadModule('/src/lib/proyeccion.js')
   const { preparacionPM } = await vite.ssrLoadModule('/src/lib/pedidos.js')
   const { calcNextPM } = await vite.ssrLoadModule('/src/hooks/useMantenimiento.js')
   const HOY = '2026-12-24'
@@ -49,6 +49,15 @@ try {
   { // Un kit armado sirve para un solo PM: el segundo PM1 ya gasta stock
     const { lista } = caso([eq('ARC-001', 10)], 9, { kits: [{ descripcion: 'KIT DE MANTENIMIENTO PM1 ARC-01', stock_gds: 1 }] })
     assert.deepEqual(lista.map((x) => !!x.kit), [true, false, false])
+  }
+  { // Costo = lo que consumen los PM (2 und × US$ 5 inventados), haya o no stock. PM el 25/12, 24/01 y 23/02: a 30 días entra 1, a 90 los 3
+    const precio = (p) => () => (p ? { precio: p, de: 'propio' } : null)
+    const pms = proyectarPM([eq('ARC-001', 10), eq('ARC-008', 50, 'inoperativo')], () => 10, HOY)
+    const c = costoPM(pms, precio(5), HOY)
+    assert.deepEqual([c.mes.pms, c.mes.total, c.todo.pms, c.todo.total, c.todo.sin.length], [2, 20, 4, 40, 0]) // el parado cuenta una sola vez
+    assert.deepEqual(c.lista.map((y) => [y.e.codigo, y.fecha, y.costo.total]), [['ARC-001', '2026-12-25', 10], ['ARC-008', '2026-12-29', 10], ['ARC-001', '2027-01-24', 10], ['ARC-001', '2027-02-23', 10]])
+    const sin = costoPM(pms, precio(null), HOY)
+    assert.deepEqual([sin.todo.total, sin.todo.sin.length, sin.lista[0].costo.sin.length], [0, 1, 1]) // sin precio: parcial, y el repuesto se pide una sola vez
   }
   console.log('OK proyección de repuestos')
 } finally { await vite.close() }

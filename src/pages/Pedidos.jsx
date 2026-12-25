@@ -15,12 +15,14 @@ import { Solped, filaSolped } from '../components/almacen/Solped'
 import PedidoPM, { conProximoPM } from '../components/pedidos/PedidoPM'
 import { PorPedir } from '../components/pedidos/PorPedir'
 import { EnCamino } from '../components/pedidos/EnCamino'
+import { usePrecios } from '../hooks/usePrecios'
 import { seguimiento } from '../lib/contraste'
 import { esKitDe } from '../lib/kitsPM'
 import { bajarExcel, sello } from '../lib/excelControl'
 import { AREAS, TRAMOS, areaDe, areasPorCodigo, consolidar, enCamino, lineasDe, llantasEnCamino, plano, TIPOS_LLANTA } from '../lib/pedidos'
 
 const HOY = () => new Date().toLocaleDateString('sv-SE')
+const ORIGEN_PRECIO = { propio: 'Escrito a mano', catalogo: 'Catálogo', parecido: 'Estimado por productos parecidos' }
 const dm = (f) => (f ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : '')
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('es-PE')
 const ICONO = { volquetes: Truck, amarilla: Tractor, camionetas: Car, pm: Wrench, llanteria: CircleDot, consumibles: Package, lubricantes: Droplet, herramientas: Hammer, epp: HardHat, seguridad: ShieldAlert, admin: Coffee, otros: HelpCircle }
@@ -97,6 +99,8 @@ export default function Pedidos() {
   const [sel, setSel] = useState(() => new Set())
   const [cant, setCant] = useState({}) // k → cantidad escrita; sin tocar vale lo que falta
   const [solped, setSolped] = useState(null)
+  const precios = usePrecios([...(datos?.porPedir ?? []), ...(datos?.camino ?? []).flatMap((s) => s.items)])
+  const precioDe = precios.listo && !precios.error ? precios.precioDe : null
 
   const porArea = useMemo(() => {
     const m = Object.fromEntries(AREAS.map((a) => [a.k, { pedir: 0, urg: 0, tramos: [0, 0, 0, 0], camino: 0 }]))
@@ -132,11 +136,18 @@ export default function Pedidos() {
     })
   }
   const nombre = (k) => AREAS.find((a) => a.k === k).nombre
+  const COLS_COSTO = ['Precio unit. US$', 'Costo estimado US$', 'Origen del precio']
+  const dos = (n) => Math.round(n * 100) / 100
+  const costoXls = (cod, desc, n) => {
+    if (!precioDe) return []
+    const p = precioDe(cod, desc)
+    return p ? [dos(p.precio), dos(p.precio * n), ORIGEN_PRECIO[p.de]] : ['', '', 'Sin precio']
+  }
   const excel = () => bajarExcel(tab === 'pedir'
-    ? [{ sheet: 'Por pedir', filas: [['Área', 'Código', 'Descripción', 'Urgente', 'Necesita', 'Stock', 'En camino', 'Falta pedir', 'Unidad', 'Equipos', 'Motivo'],
-      ...pedir.map((r) => [nombre(r.area), r.cod, r.desc, r.urgente ? 'SÍ' : '', r.necesita, r.stock, r.tr, r.falta, r.u, r.eqs.join(', '), r.dem.map((d) => d.nota).join(' | ')])] }]
-    : [{ sheet: 'En camino', filas: [['SOLPED', 'Fecha', 'Días', 'Área', 'Código', 'Descripción', 'Pedido', 'Recibido', 'Falta', 'Equipo / categoría'],
-      ...camino.flatMap((s) => s.items.map((it) => [s.numero, s.fecha, s.dias, nombre(it.area), it.cod, it.desc, it.cantidad, it.recibido, it.falta, it.equipo]))] }], `pedidos_${tab}_${sello()}.xlsx`)
+    ? [{ sheet: 'Por pedir', filas: [['Área', 'Código', 'Descripción', 'Urgente', 'Necesita', 'Stock', 'En camino', 'Falta pedir', 'Unidad', 'Equipos', 'Motivo', ...COLS_COSTO],
+      ...pedir.map((r) => [nombre(r.area), r.cod, r.desc, r.urgente ? 'SÍ' : '', r.necesita, r.stock, r.tr, r.falta, r.u, r.eqs.join(', '), r.dem.map((d) => d.nota).join(' | '), ...costoXls(r.cod, r.desc, r.falta)])] }]
+    : [{ sheet: 'En camino', filas: [['SOLPED', 'Fecha', 'Días', 'Área', 'Código', 'Descripción', 'Pedido', 'Recibido', 'Falta', 'Equipo / categoría', ...COLS_COSTO],
+      ...camino.flatMap((s) => s.items.map((it) => [s.numero, s.fecha, s.dias, nombre(it.area), it.cod, it.desc, it.cantidad, it.recibido, it.falta, it.equipo, ...costoXls(it.cod, it.desc, it.falta)]))] }], `pedidos_${tab}_${sello()}.xlsx`)
 
   const visibles = AREAS.filter((a) => a.k !== 'otros' || porArea.otros.pedir + porArea.otros.camino > 0)
   const maxCamino = Math.max(1, ...visibles.map((a) => porArea[a.k].camino))
@@ -202,9 +213,12 @@ export default function Pedidos() {
           <Button variant="outline" className="min-h-11" onClick={excel} disabled={!(tab === 'pedir' ? pedir : camino).length}><FileSpreadsheet size={16} aria-hidden />Excel</Button>
         </div>
 
+        {precios.error ? <p role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">No se pudieron leer los precios: no se muestran costos. El resto de la página funciona.</p>
+          : <p className="mb-2 text-xs text-slate-600">{precios.listo ? 'Costos estimados con precio de catálogo o escrito a mano, no de factura.' : 'Calculando costos…'}</p>}
+
         {tab === 'pedir'
-          ? <PorPedir filas={pedir} iconos={ICONO} sel={sel} setSel={setSel} cant={cant} setCant={setCant} elegidos={elegidos} generar={generar} conKit={datos.conKit} borradores={borradores} />
-          : <EnCamino key={`${area}|${tramo}|${q}`} solpeds={camino} tramo={tramo} setTramo={setTramo} />}
+          ? <PorPedir filas={pedir} iconos={ICONO} sel={sel} setSel={setSel} cant={cant} setCant={setCant} elegidos={elegidos} generar={generar} conKit={datos.conKit} borradores={borradores} cantDe={cantDe} precioDe={precioDe} />
+          : <EnCamino key={`${area}|${tramo}|${q}`} solpeds={camino} tramo={tramo} setTramo={setTramo} precioDe={precioDe} />}
       </>)}
 
       {solped && <Solped items={items} prellenado={solped} onClose={() => setSolped(null)} />}

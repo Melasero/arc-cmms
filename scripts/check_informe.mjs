@@ -24,7 +24,7 @@ for (const tipo of ['volquete', 'tractor', 'Motoniveladora', 'Minicargador', 'ca
   for (const z of d.zonas) assert.ok(z.comentario.length <= MAX.foto && !/[{}]|undefined/.test(z.comentario), z.comentario)
 }
 const foto = { bytes: new Uint8Array(readFileSync('src/assets/volcan-seguro.jpg')) }
-const logos = { arc: new Uint8Array(readFileSync('src/assets/logo-arc.png')), volvo: new Uint8Array(readFileSync('src/assets/logo-volvo.png')) }
+const logos = { arc: new Uint8Array(readFileSync('src/assets/logo-arc.png')), marca: new Uint8Array(readFileSync('src/assets/logo-volvo.png')) }
 const hojas = pdf => Buffer.from(pdf).toString('latin1').match(/\/Type \/Page\b/g).length
 const fotos = ok.zonas.map(z => ({ ...foto, comentario: z.comentario }))
 const pdf = pdfInformeTecnico(jsPDF, logos, { ...ok, principal: { ...foto, comentario: 'Unidad ARC-027 en taller, lista para la revisión técnica.' }, fotos, pruebas: [{ ...foto, comentario: 'Lectura de códigos. '.repeat(13) }] })

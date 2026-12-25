@@ -11,7 +11,10 @@ import { RepuestoPM, RevisionSolped, SolpedExcel, filaFaltante } from '../compon
 import { Solped } from '../components/almacen/Solped'
 import { preparacionPM } from '../lib/pedidos'
 import { usoDiario } from '../lib/programaPM'
-import { CUBRE, ENTREGA_DIAS, HORIZONTE, fechasPM, loQueSeAcaba, proyectarPM } from '../lib/proyeccion'
+import { CUBRE, ENTREGA_DIAS, HORIZONTE, costoPM, fechasPM, loQueSeAcaba, proyectarPM } from '../lib/proyeccion'
+import { costear, usdAprox } from '../lib/costos'
+import { usePrecios } from '../hooks/usePrecios'
+import { Costo, PreciosFaltantes } from '../components/costos/PreciosFaltantes'
 import { codigoDe } from '../lib/contraste'
 import { sumar } from '../lib/predictivo'
 import { useRevisionesTecnicas, useMonoxido, useFrenosData } from '../hooks/useMonoxidoRT'
@@ -727,10 +730,55 @@ const PREPARACION = {
   pedido: { txt: 'Pedido hecho', Icon: Truck, caja: 'border-sky-300 bg-sky-50', icono: 'bg-sky-600', color: 'text-sky-800' },
   falta: { txt: 'Falta pedir', Icon: ShoppingCart, caja: 'border-dashed border-amber-400 bg-amber-50', icono: 'bg-amber-600', color: 'text-amber-800' },
 }
+// Total de un costear(): sin ningún precio no se muestra un US$ 0 que engañe; si faltan algunos, es parcial
+const monto = (c) => !c.conPrecio && c.sin.length ? 'sin precio' : usdAprox(c.total)
+const faltanPrecios = (c) => c.sin.length > 0 && `${c.sin.length === 1 ? 'falta 1 precio' : `faltan ${c.sin.length} precios`}`
+const porPedir = (rs) => rs.map(r => ({ cod: r.cod, desc: r.desc, u: r.u, n: r.pedir }))
+
+// Costo estimado de los preventivos: lo que consumen (cartillas) y, aparte, lo que hay que comprar. Solo analítica
+function CostoPMs({ pms, comprar, stockDe }) {
+  // mismo código y nombre que usa el pedido (un número de parte reemplazado cuenta con el vigente)
+  const item = (r) => { const s = r.c ? stockDe(r.c) : null; return { cod: s?.codigo ?? r.c, desc: s?.descripcion || r.d, u: r.u, n: r.n } }
+  const { precioDe, listo, error } = usePrecios(pms.flatMap(y => y.reps.map(item)))
+  const aviso = error ? 'No se pudieron leer los precios; no se muestra el costo de los preventivos.' : !listo && 'Calculando costo de los preventivos...'
+  if (aviso) return <p className={`mb-3 text-xs ${error ? 'text-red-700' : 'text-slate-500'}`}>{aviso}</p>
+  const c = costoPM(pms, precioDe, hoyLocal(), item), compra = costear(porPedir(comprar), precioDe)
+  const cifra = (titulo, x, detalle) => (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+      <dt className="font-semibold text-slate-700">{titulo}</dt>
+      <dd className="text-lg font-bold tabular-nums text-slate-900">{monto(x)}</dd>
+      <dd className="text-slate-600">{detalle}{x.sin.length > 0 && <b className="text-amber-800"> · parcial, {faltanPrecios(x)}</b>}</dd>
+    </div>
+  )
+  return (
+    <div className="mb-3 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700">
+      <h3 className="mb-2 text-sm font-bold text-slate-900">Costo estimado de los preventivos</h3>
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {cifra('Consumen en 30 días', c.mes, `${c.mes.pms} PM`)}
+        {cifra(`Consumen en ${HORIZONTE} días`, c.todo, `${c.todo.pms} PM`)}
+        {cifra('Por comprar en los próximos 30 días', compra, `${comprar.length} repuestos, descontado almacén y SOLPED; cada pedido cubre ${CUBRE} días de trabajo`)}
+      </dl>
+      <p className="mt-1.5 text-slate-600">Consumen = toda la cartilla de cada PM, haya o no en almacén. Precio de catálogo, escrito a mano o estimado por productos parecidos, no de factura; no incluye mano de obra.</p>
+      <details>
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Ver costo por PM ({c.lista.length})</summary>
+        <ul className="divide-y divide-slate-200">{c.lista.map(y => (
+          <li key={`${y.e.id}-${y.k}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+            <b className="text-slate-900">{y.e.codigo}</b> <PmBadge tipo={y.p.tipo} /> <span>{dm(y.fecha)}{y.parado && ' · parado'}</span>
+            <span className="ml-auto text-right"><b className="tabular-nums text-slate-900">{monto(y.costo)}</b>{y.costo.sin.length > 0 && <span className="text-amber-800"> · parcial, {faltanPrecios(y.costo)}</span>}</span>
+          </li>
+        ))}</ul>
+      </details>
+      <PreciosFaltantes costo={c.todo} />
+    </div>
+  )
+}
+
 // Qué repuestos de PM no alcanzan en los próximos meses, con quién se acaban y hasta cuándo pedirlos (toda la flota)
 function LoQueSeAcaba({ pedir, vienen, parados, onPedir }) {
   const n = (x) => x.toLocaleString('es-PE', { maximumFractionDigits: 1 }), pm = (y) => <b>{y.p.tipo} de {y.e.codigo} ({dm(y.fecha)})</b>
   const semana = pedir.filter(r => r.antes <= sumar(hoyLocal(), 7))
+  const { precioDe, listo, error } = usePrecios(pedir.map(r => ({ cod: r.cod, desc: r.desc })))
+  const conCosto = listo && !error, deSemana = conCosto && costear(porPedir(semana), precioDe)
   const fila = (r) => (
     <li key={r.norm} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
       <div className="min-w-0 flex-1 basis-64">
@@ -740,6 +788,7 @@ function LoQueSeAcaba({ pedir, vienen, parados, onPedir }) {
           {r.falta === r.acaba ? 'Ahí ya no alcanza.' : <>No alcanza para el {pm(r.falta)}.</>}
           {r.total > r.pedir && ` En ${HORIZONTE} días harán falta ${n(r.total)}.`}
           {r.viejas.length > 0 && ` Pedido antiguo por confirmar: SOLPED ${r.viejas.map(v => v.numero).join(', ')}.`}</p>
+        {conCosto && <p className="mt-0.5">Costo del pedido: <Costo precio={precioDe(r.cod, r.desc)} n={r.pedir} /></p>}
       </div>
       <p className={`rounded-full px-2.5 py-1 font-bold ${r.atraso || r.antes <= hoyLocal() ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-950'}`}>{r.antes <= hoyLocal() ? 'Pedir hoy' : `Pedir hasta el ${dm(r.antes)}`}</p>
       <button type="button" onClick={() => onPedir([r])} aria-label={`Pedir ${r.pedir} ${r.u} de ${r.cod}`}
@@ -752,6 +801,7 @@ function LoQueSeAcaba({ pedir, vienen, parados, onPedir }) {
         <h3 className="flex-1 basis-56 text-sm font-bold text-slate-900">Lo que se va a acabar primero</h3>
         {semana.length > 1 && <button type="button" onClick={() => onPedir(semana)}
           className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-amber-700 px-3 text-sm font-semibold text-white hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-1"><ShoppingCart size={16} aria-hidden />Pedir los {semana.length} de esta semana</button>}
+        {semana.length > 1 && deSemana && <p>Estimado: <b className="text-sm tabular-nums text-slate-900">{monto(deSemana)}</b>{deSemana.sin.length > 0 && ` (parcial, ${faltanPrecios(deSemana)})`}</p>}
       </div>
       {pedir.length ? <ul className="divide-y divide-slate-200">{pedir.slice(0, 3).map(fila)}</ul> : <p className="py-1">Los repuestos alcanzan para todos los PM de los próximos {HORIZONTE} días.</p>}
       {pedir.length > 3 && <details className="border-t border-slate-200"><summary className="cursor-pointer py-3 text-sm font-semibold">Ver {pedir.length === 4 ? 'uno más' : `los otros ${pedir.length - 3}`}</summary><ul className="divide-y divide-slate-200">{pedir.slice(3).map(fila)}</ul></details>}
@@ -807,6 +857,7 @@ function PreparacionPM({ todos, pmCounts, hDia, visible }) {
           {verTodos ? 'Ver solo los próximos 150 h' : `Ver los ${lista.length} equipos`}</button>}
       </div>
       <LoQueSeAcaba {...loQueSeAcaba(reparto, hoy)} parados={prox.filter(x => x.ok && x.e.estado !== 'operativo').map(x => x.e.codigo)} onPedir={pedirAcaba} />
+      <CostoPMs pms={pms} stockDe={res.stockDe} comprar={loQueSeAcaba(reparto, hoy).pedir.filter(r => r.antes <= sumar(hoy, 30))} />
       <ul className="grid grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {(hayMas && !verTodos ? cerca : lista).map(({ e, p, fecha, parado, estado, kit, filas, solpeds }) => {
           const { txt, Icon, caja, icono, color } = PREPARACION[estado]

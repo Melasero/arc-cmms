@@ -126,7 +126,7 @@ export const ALTO_LISTA = 298 // caja de 314 pt menos su padding de 8
 const X0 = 38.5, ANCHO = 518.28, COL = ANCHO * 0.475
 export const RATIO = { principal: (ANCHO * 0.75) / 280, foto: COL / 164, prueba: ANCHO / 250 }
 
-// d: borrador + { principal?: { bytes, comentario? }, fotos: [{ bytes, comentario }], pruebas: [igual] }; logos: { arc, volvo? } en bytes PNG
+// d: borrador + { principal?: { bytes, comentario? }, fotos: [{ bytes, comentario }], pruebas: [igual] }; logos: { arc, marca? } en bytes PNG
 export function pdfInformeTecnico(jsPDF, logos, d) {
   const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight()
@@ -149,7 +149,7 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     if (pag++) pdf.addPage()
     pdf.setDrawColor(AZUL).setLineWidth(2.5).roundedRect(17.25, 17.25, W - 34.5, H - 34.5, 10, 10)
     logo(logos.arc, 'arc', X0, 30.5, 88, 36)
-    if (logos.volvo) logo(logos.volvo, 'volvo', X0 + ANCHO - 36, 30.5, 36, 36, true)
+    if (logos.marca) logo(logos.marca, 'marca', X0 + ANCHO - 60, 30.5, 60, 36, true)
     pdf.setDrawColor(AZUL).setLineWidth(1.5).line(X0, 73, X0 + ANCHO, 73)
     const y = H - 70
     pdf.line(X0, y, X0 + ANCHO, y)
