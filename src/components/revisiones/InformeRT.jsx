@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Camera, Eye, FileText, Plus, X } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -37,9 +38,17 @@ async function leerFoto(file, ratio) {
   return { ...foto, fecha: await fechaFoto(file), url: URL.createObjectURL(new Blob([foto.bytes], { type: 'image/jpeg' })) }
 }
 
-function Casillero({ label, foto, onFoto, onFecha, onQuitar, comentario, onComentario, max }) {
+// Recuadro vacío donde cabe la foto pegada en `k` (sin destino: la principal). Si está ocupado o es "otras", null.
+function hueco(p, k, id) {
+  if (!k || k === 'principal') return p.principal.foto ? null : { nombre: 'Foto principal de la unidad', ratio: RATIO.principal, con: foto => ({ ...p, principal: { ...p.principal, foto } }) }
+  const f = p[k].find(x => String(x.id) === id)
+  if (!f || f.foto) return null
+  return { nombre: f.label, ratio: k === 'pruebas' ? RATIO.prueba : RATIO.foto, con: foto => ({ ...p, [k]: p[k].map(x => (x === f ? { ...x, foto } : x)) }) }
+}
+
+function Casillero({ casilla, label, foto, onFoto, onFecha, onQuitar, comentario, onComentario, max }) {
   return (
-    <div className="relative border border-slate-200 rounded-xl p-2 flex flex-col gap-2">
+    <div data-casilla={casilla} className="relative border border-slate-200 hover:border-sky-400 rounded-xl p-2 flex flex-col gap-2">
       <label className={`cursor-pointer rounded-lg flex flex-col items-center justify-center gap-1 h-32 text-center overflow-hidden focus-within:ring-2 focus-within:ring-sky-500 ${foto ? '' : 'border-2 border-dashed border-slate-300 hover:border-sky-400'}`}>
         {foto ? <img src={foto.url} alt={label} className="h-full w-full object-contain" /> : <>
           <Camera size={24} className="text-slate-400" />
@@ -127,11 +136,53 @@ export function InformeRT({ equipo, rt, onClose }) {
     try { await fn() } catch (e) { setError(e.name === 'InvalidStateError' ? 'Esa imagen no se pudo leer. Prueba con JPG o PNG.' : e.message) } finally { setOcupado(false) }
   }
   const poner = (file, ratio, guardar) => file && conAviso(async () => guardar(await leerFoto(file, ratio)))
+  const sumar = (k, foto) => setD(p => ({ ...p, [k]: [...p[k], { id: crypto.randomUUID(), extra: true, label: 'Otra foto', comentario: '', foto }] }))
   const agregar = (k, files, ratio) => conAviso(async () => {
-    for (const file of files) {
-      const foto = await leerFoto(file, ratio)
-      setD(p => ({ ...p, [k]: [...p[k], { id: crypto.randomUUID(), extra: true, label: 'Otra foto', comentario: '', foto }] }))
+    for (const file of files) sumar(k, await leerFoto(file, ratio))
+  })
+
+  // Pegar fotos con Ctrl + V. La primera va al recuadro apuntado si está vacío; el resto, como extras.
+  const [aviso, setAviso] = useState('')
+  useEffect(() => {
+    if (!aviso) return
+    const t = setTimeout(() => setAviso(''), 6000)
+    return () => clearTimeout(t)
+  }, [aviso])
+  const cola = useRef(Promise.resolve()) // un pegado a la vez, para que dos seguidos no se pisen
+  const pegarFotos = (files, k, id) => conAviso(async () => {
+    setAviso('')
+    const seccion = k === 'pruebas' ? 'pruebas' : 'fotos'
+    const ratio = seccion === 'pruebas' ? RATIO.prueba : RATIO.foto
+    let lleno = '', extras = 0
+    for (const [n, file] of files.entries()) {
+      // flushSync ejecuta el setD al momento: así se decide con el estado más reciente.
+      let libre = null
+      if (!n) flushSync(() => setD(p => { libre = hueco(p, k, id); return p }))
+      let foto = await leerFoto(file, libre?.ratio ?? ratio)
+      if (libre) {
+        flushSync(() => setD(p => { const h = hueco(p, k, id); lleno = h?.nombre ?? ''; return h ? h.con(foto) : p }))
+        if (lleno) continue
+        foto = await leerFoto(file, ratio) // lo ocuparon mientras se leía
+      }
+      sumar(seccion, foto); extras++
     }
+    const otras = seccion === 'pruebas' ? 'Capturas del scanner' : 'Otras fotos'
+    setAviso(!extras ? `Foto pegada en: ${lleno}.` : lleno ? `Fotos pegadas en: ${lleno} y ${otras}.` : `${extras > 1 ? 'Fotos pegadas' : 'Foto pegada'} en ${otras}.`)
+  })
+  const pegar = e => {
+    const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'))
+    if (!files.length) return
+    // Excel y Word copian texto e imagen a la vez: en un campo de texto se pega el texto.
+    if (document.activeElement?.matches('textarea, input:not([type=file])') && e.clipboardData.types.includes('text/plain')) return
+    e.preventDefault()
+    const marca = [...document.querySelectorAll(':hover')].at(-1)?.closest('[data-casilla]') ?? document.activeElement?.closest('[data-casilla]')
+    const [k, id] = marca?.dataset.casilla.split(':') ?? []
+    cola.current = cola.current.then(() => pegarFotos(files, k, id))
+  }
+  useEffect(() => {
+    if (!listo) return
+    document.addEventListener('paste', pegar)
+    return () => document.removeEventListener('paste', pegar)
   })
 
   const paraPdf = ({ foto, comentario }) => ({ bytes: foto.bytes, fecha: foto.fecha, comentario })
@@ -170,13 +221,13 @@ export function InformeRT({ equipo, rt, onClose }) {
   }
 
   const casilla = (k, f, max, ratio) => (
-    <Casillero key={f.id} label={f.label} foto={f.foto} max={max} comentario={f.comentario}
+    <Casillero key={f.id} casilla={`${k}:${f.id}`} label={f.label} foto={f.foto} max={max} comentario={f.comentario}
       onFoto={file => poner(file, ratio, foto => cambiar(k, f.id, { foto }))}
       onFecha={fecha => cambiar(k, f.id, { foto: { ...f.foto, fecha } })}
       onQuitar={() => quitar(k, f)} onComentario={comentario => cambiar(k, f.id, { comentario })} />
   )
   const masFotos = (k, texto, ratio) => (
-    <label className="cursor-pointer border-2 border-dashed border-slate-300 hover:border-sky-400 focus-within:ring-2 focus-within:ring-sky-500 rounded-xl min-h-32 flex flex-col items-center justify-center gap-1 text-sm font-medium text-slate-600 text-center p-2">
+    <label data-casilla={k} className="cursor-pointer border-2 border-dashed border-slate-300 hover:border-sky-400 focus-within:ring-2 focus-within:ring-sky-500 rounded-xl min-h-32 flex flex-col items-center justify-center gap-1 text-sm font-medium text-slate-600 text-center p-2">
       <Plus size={22} className="text-slate-400" /> {texto}
       <input type="file" accept="image/*" multiple className="sr-only" onChange={e => { agregar(k, [...e.target.files], ratio); e.target.value = '' }} />
     </label>
@@ -216,8 +267,9 @@ export function InformeRT({ equipo, rt, onClose }) {
         <section>
           <h3 className="text-sm font-semibold text-slate-900">Fotos del servicio</h3>
           <p className="text-xs text-slate-500 mb-2">Cada foto se muestra en el PDF con su recuadro de COMENTARIO debajo (6 fotos por página). El comentario ya viene escrito: corrígelo si no es lo que se ve. Lo que quede sin foto no sale en el informe.</p>
+          <p className="hidden sm:block text-xs text-slate-500 mb-2">También puedes copiar una foto y pegarla con Ctrl + V: pon el mouse sobre el recuadro y pega.</p>
           <div className={grilla}>
-            <Casillero label="Foto principal de la unidad" foto={d.principal.foto} max={MAX.foto}
+            <Casillero casilla="principal" label="Foto principal de la unidad" foto={d.principal.foto} max={MAX.foto}
               comentario={d.principal.comentario} onComentario={comentario => setPrincipal({ comentario })}
               onFecha={fecha => setPrincipal({ foto: { ...d.principal.foto, fecha } })}
               onQuitar={() => setPrincipal({ foto: null })} onFoto={file => poner(file, RATIO.principal, foto => setPrincipal({ foto }))} />
@@ -259,6 +311,7 @@ export function InformeRT({ equipo, rt, onClose }) {
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="sticky -bottom-4 sm:-bottom-5 bg-white border-t border-slate-200 py-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500">{total} foto{total !== 1 ? 's' : ''}. {sinGuardar ? 'Las fotos no se guardan en el sistema: descarga el PDF antes de cerrar.' : 'Tu avance queda guardado en este equipo; descarga el PDF para entregarlo.'}</p>
+          <p role="status" className="order-first w-full text-xs text-emerald-700 empty:-mb-2">{aviso}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={verPrevia} disabled={ocupado || excede} className="min-h-11"><Eye size={16} /> Vista previa PDF</Button>
             <Button onClick={descargar} disabled={ocupado || excede} className="min-h-11"><FileText size={16} /> {ocupado ? 'Procesando…' : 'Descargar PDF'}</Button>
