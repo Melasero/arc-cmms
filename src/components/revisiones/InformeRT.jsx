@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, Eye, FileText, Plus, X } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -6,6 +6,7 @@ import { RT_INTERVALO } from '../../hooks/useMonoxidoRT'
 import { fotoJpeg } from '../../lib/formatoFrenos'
 import { fechaFoto } from '../../lib/fechaFoto'
 import { borradorInforme, pdfInformeTecnico, altoLista, ALTO_LISTA, FILAS, MAX, RATIO } from '../../lib/informeTecnico'
+import { leerBorrador, guardarBorrador, borrarBorrador } from '../../lib/borradorRT'
 import logoArc from '../../assets/logo-arc.png'
 import logoVolvo from '../../assets/logo-volvo.png'
 import logoCat from '../../assets/logo-cat.png'
@@ -24,6 +25,11 @@ const LISTAS = [
 ]
 const LOGO_MARCA = { Volvo: logoVolvo, Caterpillar: logoCat }
 const png = url => fetch(url).then(r => { if (!r.ok) throw new Error('No se pudo cargar el logo'); return r.arrayBuffer() }).then(b => new Uint8Array(b))
+
+const cuando = t => {
+  const x = new Date(t), h = x.getHours()
+  return `${x.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${h % 12 || 12}:${String(x.getMinutes()).padStart(2, '0')} ${h < 12 ? 'a.m.' : 'p.m.'}`
+}
 
 async function leerFoto(file, ratio) {
   // La principal y las pruebas van en recuadros más grandes.
@@ -63,10 +69,51 @@ function Casillero({ label, foto, onFoto, onFecha, onQuitar, comentario, onComen
 
 // Informe técnico de una RT ya registrada: los datos salen del equipo y de la RT, solo faltan las fotos.
 export function InformeRT({ equipo, rt, onClose }) {
-  const [d, setD] = useState(() => {
+  const inicial = () => {
     const { zonas, ...b } = borradorInforme(equipo, rt, RT_INTERVALO)
     return { ...b, conclusiones: b.conclusiones.split('\n'), recomendaciones: b.recomendaciones.split('\n'), principal: { foto: null, comentario: '' }, fotos: zonas.map((z, i) => ({ ...z, id: i })), pruebas: [] }
-  })
+  }
+  const [d, setD] = useState(inicial)
+  // La fecha de la RT (no d.fecha, que es editable) da la misma clave si la RT viene del formulario o del historial.
+  const clave = `${equipo.codigo}_${rt.fecha.slice(0, 10)}`
+  const [listo, setListo] = useState(false)
+  const [recuperado, setRecuperado] = useState(0)
+  const [sinGuardar, setSinGuardar] = useState(false)
+  const actual = useRef(d)
+  const guardado = useRef(d) // si actual es este mismo objeto, no hay nada nuevo que guardar
+  const volcar = useCallback(() => {
+    if (actual.current === guardado.current) return
+    guardado.current = actual.current
+    guardarBorrador(clave, actual.current).then(() => setSinGuardar(false), () => setSinGuardar(true))
+  }, [clave])
+  const reemplazar = x => { actual.current = guardado.current = x; setD(x) }
+
+  useEffect(() => { import('jspdf').catch(() => {}) }, []) // queda en memoria aunque luego salga otra versión de la página
+  useEffect(() => {
+    let vivo = true
+    leerBorrador(clave)
+      .then(b => { if (vivo && b) { reemplazar(b.d); setRecuperado(b.hora) } })
+      .catch(() => { if (vivo) setSinGuardar(true) })
+      .finally(() => { if (vivo) setListo(true) })
+    return () => { vivo = false }
+  }, [clave])
+  useEffect(() => {
+    if (!listo) return
+    actual.current = d
+    const t = setTimeout(volcar, 400)
+    return () => clearTimeout(t)
+  }, [d, listo, volcar])
+  // Al cerrar la ventana o la pestaña se guarda lo que aún esperaba.
+  useEffect(() => {
+    window.addEventListener('pagehide', volcar)
+    return () => { window.removeEventListener('pagehide', volcar); volcar() }
+  }, [volcar])
+
+  const empezarDeNuevo = () => {
+    if (!window.confirm('Se borrará lo que llevabas en este informe, con sus fotos. ¿Empezar de nuevo?')) return
+    borrarBorrador(clave).catch(() => setSinGuardar(true))
+    reemplazar(inicial()); setRecuperado(0); setTope(''); setError('')
+  }
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState('')
   const [tope, setTope] = useState('')
@@ -98,6 +145,7 @@ export function InformeRT({ equipo, rt, onClose }) {
   }
 
   const generar = async () => {
+    volcar()
     const [{ jsPDF }, arc, marca] = await Promise.all([import('jspdf'), png(logoArc), LOGO_MARCA[equipo.marca] ? png(LOGO_MARCA[equipo.marca]) : null])
     const pdf = pdfInformeTecnico(jsPDF, { arc, marca }, { ...d, conclusiones: d.conclusiones.join('\n'), recomendaciones: d.recomendaciones.join('\n'), principal: d.principal.foto && paraPdf(d.principal), fotos: conFoto('fotos'), pruebas: conFoto('pruebas') })
     return URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }))
@@ -136,9 +184,20 @@ export function InformeRT({ equipo, rt, onClose }) {
   const grilla = 'grid grid-cols-2 md:grid-cols-4 gap-3'
   const fechaHor = equipo.fecha_horometro && new Date(equipo.fecha_horometro).toLocaleDateString('es-PE')
 
+  const titulo = `Informe técnico — ${equipo.codigo}`
+  // No se muestra el formulario hasta leer el borrador, para que no pise lo que se escriba.
+  if (!listo) return <Modal open onClose={onClose} title={titulo} size="xl" safeClose><p className="text-sm text-slate-500">Cargando…</p></Modal>
+
   return (
-    <Modal open onClose={onClose} title={`Informe técnico — ${equipo.codigo}`} size="xl" safeClose>
+    <Modal open onClose={onClose} title={titulo} size="xl" safeClose>
       <div className="flex flex-col gap-5">
+        {recuperado > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2">
+            <p className="text-sm text-sky-900">Recuperamos lo que llevabas en este informe ({cuando(recuperado)}).</p>
+            <Button variant="outline" onClick={empezarDeNuevo} disabled={ocupado} className="min-h-11">Empezar de nuevo</Button>
+          </div>
+        )}
+
         <section>
           <h3 className="text-sm font-semibold text-slate-900 mb-2">Datos generales</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -199,7 +258,7 @@ export function InformeRT({ equipo, rt, onClose }) {
 
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="sticky -bottom-4 sm:-bottom-5 bg-white border-t border-slate-200 py-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">{total} foto{total !== 1 ? 's' : ''}. Las fotos no se guardan en el sistema: descarga el PDF antes de cerrar.</p>
+          <p className="text-xs text-slate-500">{total} foto{total !== 1 ? 's' : ''}. {sinGuardar ? 'Las fotos no se guardan en el sistema: descarga el PDF antes de cerrar.' : 'Tu avance queda guardado en este equipo; descarga el PDF para entregarlo.'}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={verPrevia} disabled={ocupado || excede} className="min-h-11"><Eye size={16} /> Vista previa PDF</Button>
             <Button onClick={descargar} disabled={ocupado || excede} className="min-h-11"><FileText size={16} /> {ocupado ? 'Procesando…' : 'Descargar PDF'}</Button>
