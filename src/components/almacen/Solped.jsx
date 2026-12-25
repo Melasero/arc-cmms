@@ -110,7 +110,7 @@ export function Solped({ onClose, items, inicial, prellenado, panel }) {
   const prefs = leerPrefs()
   const [id, setId] = useState(inicial?.id ?? null)
   const [h, setH] = useState(() => inicial ? { ...inicial.cabecera, numero: inicial.numero } : {
-    numero: prefs.numero ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
+    numero: Number(prefs.numero) ? String(Number(prefs.numero) + 1) : '', solicitante: prefs.solicitante ?? '',
     area: 'LOGISTICA', fecha: hoy(), unidad: 'ANDAYCHAGUA', registro: 'ARC-LOG', ...(prellenado?.origen && { origen: prellenado.origen }),
   })
   const [filas, setFilas] = useState(() => inicial?.filas.length ? inicial.filas.map((f) => ({ ...filaVacia(), ...f })) : prellenado?.filas.length ? prellenado.filas : [filaVacia()])

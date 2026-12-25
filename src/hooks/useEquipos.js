@@ -26,8 +26,13 @@ export async function cerrarParada(equipo, t, creadoPor = OT_VIVO, trabajo) {
     .eq('equipo_id', equipo.id).eq('creado_por', OT_VIVO).in('estado', ['abierta', 'en_proceso', 'pendiente'])
     .order('fecha_apertura', { ascending: false }).limit(1).maybeSingle()
   if (e1) throw e1
-  const { error } = abierta
-    ? await supabase.from('ordenes_trabajo').update({ estado: 'cerrada', fecha_cierre: t.toISOString(), horas_trabajo, trabajos_realizados: rango, descripcion }).eq('id', abierta.id)
+  // Reintento: si esta parada ya quedó cerrada y solo falló actualizar el equipo, se reusa su OT (no cuenta dos veces en la DM)
+  const { data: hecha, error: e2 } = abierta ? {} : await supabase.from('ordenes_trabajo').select('id')
+    .eq('equipo_id', equipo.id).in('creado_por', [OT_VIVO, creadoPor]).eq('estado', 'cerrada').eq('fecha_apertura', a.toISOString()).limit(1).maybeSingle()
+  if (e2) throw e2
+  const ot = abierta ?? hecha
+  const { error } = ot
+    ? await supabase.from('ordenes_trabajo').update({ estado: 'cerrada', fecha_cierre: t.toISOString(), horas_trabajo, trabajos_realizados: rango, descripcion }).eq('id', ot.id)
     : await supabase.from('ordenes_trabajo').insert({
         equipo_id: equipo.id, tipo: 'correctivo', estado: 'cerrada', aplica_dm: true, sistema: 'OTROS',
         titulo: `Parada: ${equipo.motivo_inop || (equipo.estado === 'en_mantenimiento' ? 'en taller' : equipo.estado.replace(/_/g, ' '))}`,

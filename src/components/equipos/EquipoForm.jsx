@@ -21,6 +21,7 @@ const local = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.ge
 export function EquipoForm({ open, onClose, equipo }) {
   const [form, setForm] = useState(EMPTY)
   const [err, setErr] = useState('')
+  const [cerrando, setCerrando] = useState(false)
   const [operativoDesde, setOperativoDesde] = useState('')
   const create = useCreateEquipo()
   const update = useUpdateEquipo()
@@ -57,6 +58,7 @@ export function EquipoForm({ open, onClose, equipo }) {
     // inoperativo_desde alimenta la DM: se fija al pasar a no-operativo y se limpia al volver
     if (payload.estado === 'operativo') { payload.inoperativo_desde = null; if ('motivo_inop' in payload) payload.motivo_inop = null }
     else payload.inoperativo_desde = payload.inoperativo_desde ? new Date(payload.inoperativo_desde).toISOString() : new Date().toISOString()
+    setCerrando(true)
     try {
       if (volviendo) {
         const a = new Date(equipo.inoperativo_desde), b = new Date(operativoDesde)
@@ -69,10 +71,10 @@ export function EquipoForm({ open, onClose, equipo }) {
       onClose()
     } catch (e) {
       setErr(e.message ?? 'Error al guardar')
-    }
+    } finally { setCerrando(false) }
   }
 
-  const busy = create.isPending || update.isPending
+  const busy = cerrando || create.isPending || update.isPending
 
   return (
     <Modal open={open} onClose={onClose} title={isEdit ? 'Editar Equipo' : 'Nuevo Equipo'} size="lg">

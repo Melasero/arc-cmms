@@ -210,7 +210,11 @@ export function useRegistrarPM() {
   return useMutation({
     mutationFn: async ({ equipoId, pmNum, tipo, horometro, fecha, horasActual }) => {
       const ts = fecha ? new Date(fecha + 'T12:00:00').toISOString() : new Date().toISOString()
-      const { error: e1 } = await supabase.from('ordenes_trabajo').insert({
+      // Reintento: si la OT ya entró y solo falló actualizar el equipo, no se duplica
+      const { data: ya, error: e0 } = await supabase.from('ordenes_trabajo').select('id')
+        .eq('equipo_id', equipoId).eq('tipo', 'preventivo').eq('titulo', `PM#${pmNum} — ${tipo}`).eq('horometro_cierre', Number(horometro)).limit(1)
+      if (e0) throw e0
+      const { error: e1 } = ya.length ? {} : await supabase.from('ordenes_trabajo').insert({
         equipo_id: equipoId,
         tipo: 'preventivo',
         estado: 'cerrada',

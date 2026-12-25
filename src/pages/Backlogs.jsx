@@ -102,7 +102,7 @@ function FilasRepuestos({ filas, setFilas }) {
   return (<>
     <div className="p-2 border-b border-sky-200">
       <BuscarRepuesto placeholder="Buscar en almacén GDS: código o descripción"
-        onAgregar={r => setFilas(fs => [...fs.filter(f => f.codigo.trim() || f.descripcion.trim()), { codigo: r.codigo_norm, descripcion: r.descripcion ?? '', cantidad: 1 }])} />
+        onAgregar={r => setFilas(fs => [...fs.filter(f => f.codigo.trim() || f.descripcion.trim()), { codigo: r.codigo_norm ?? '', descripcion: r.descripcion ?? '', cantidad: 1 }])} />
     </div>
     <table className="w-full text-sm">
       <thead>
@@ -147,6 +147,7 @@ function BacklogForm({ onClose, esDiverso = false }) {
   const { data: equipos = [] } = useEquiposSelect()
   const create = useCreateBacklog()
   const addRep = useAddRepuesto()
+  const creado = useRef(null) // si falla un repuesto, el reintento sigue con el mismo backlog
   const [filas, setFilas] = useState([FILA_VACIA])
   const [form, setForm] = useState({ equipo_id: '', fecha: new Date().toLocaleDateString('sv'), solicitante: '', descripcion: '', prioridad: 'media' })
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
@@ -162,14 +163,16 @@ function BacklogForm({ onClose, esDiverso = false }) {
     if (!form.descripcion.trim()) errs.descripcion = 'Requerido'
     if (Object.keys(errs).length) { setErr(errs); return }
     try {
-      const bl = await create.mutateAsync({
+      creado.current ??= await create.mutateAsync({
         ...form,
         estado: 'en_gestion', // nace como Solicitado
         equipo_id: esDiverso ? null : form.equipo_id,
         es_diverso: esDiverso,
       })
-      for (const f of filas.filter(f => f.codigo.trim() || f.descripcion.trim()))
-        await addRep.mutateAsync({ backlog_id: bl.id, codigo: f.codigo, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 1 })
+      for (const f of filas.filter(f => f.codigo.trim() || f.descripcion.trim())) {
+        await addRep.mutateAsync({ backlog_id: creado.current.id, codigo: f.codigo, descripcion: f.descripcion, cantidad: Number(f.cantidad) || 1 })
+        setFilas(fs => fs.filter(x => x !== f))
+      }
       onClose()
     } catch (ex) {
       setServerErr(ex?.message ?? 'Error al guardar. Recarga la página e intenta de nuevo.')

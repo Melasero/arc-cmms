@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { RT_INTERVALO } from '../../hooks/useMonoxidoRT'
 import { fotoJpeg } from '../../lib/formatoFrenos'
+import { fechaFoto } from '../../lib/fechaFoto'
 import { borradorInforme, pdfInformeTecnico, altoLista, ALTO_LISTA, FILAS, MAX, RATIO } from '../../lib/informeTecnico'
 import logoArc from '../../assets/logo-arc.png'
 import logoVolvo from '../../assets/logo-volvo.png'
@@ -25,15 +26,16 @@ const LOGO_MARCA = { Volvo: logoVolvo, Caterpillar: logoCat }
 const png = url => fetch(url).then(r => { if (!r.ok) throw new Error('No se pudo cargar el logo'); return r.arrayBuffer() }).then(b => new Uint8Array(b))
 
 async function leerFoto(file, ratio) {
-  const foto = await fotoJpeg(file, 1000, ratio)
-  return { ...foto, url: URL.createObjectURL(new Blob([foto.bytes], { type: 'image/jpeg' })) }
+  // La principal y las pruebas van en recuadros más grandes.
+  const foto = await fotoJpeg(file, ratio === RATIO.foto ? 1000 : 1400, ratio)
+  return { ...foto, fecha: await fechaFoto(file), url: URL.createObjectURL(new Blob([foto.bytes], { type: 'image/jpeg' })) }
 }
 
-function Casillero({ label, foto, onFoto, onQuitar, comentario, onComentario, max }) {
+function Casillero({ label, foto, onFoto, onFecha, onQuitar, comentario, onComentario, max }) {
   return (
     <div className="relative border border-slate-200 rounded-xl p-2 flex flex-col gap-2">
       <label className={`cursor-pointer rounded-lg flex flex-col items-center justify-center gap-1 h-32 text-center overflow-hidden focus-within:ring-2 focus-within:ring-sky-500 ${foto ? '' : 'border-2 border-dashed border-slate-300 hover:border-sky-400'}`}>
-        {foto ? <img src={foto.url} alt={label} className="h-full w-full object-cover" /> : <>
+        {foto ? <img src={foto.url} alt={label} className="h-full w-full object-contain" /> : <>
           <Camera size={24} className="text-slate-400" />
           <span className="text-sm text-slate-700 font-medium leading-tight px-1">{label}</span>
         </>}
@@ -42,6 +44,15 @@ function Casillero({ label, foto, onFoto, onQuitar, comentario, onComentario, ma
       {foto && (
         <button type="button" onClick={onQuitar} aria-label={`Quitar foto: ${label}`}
           className="absolute top-3 right-3 w-11 h-11 flex items-center justify-center rounded-lg bg-white/90 text-red-600 border border-red-200 cursor-pointer"><X size={16} /></button>
+      )}
+      {foto && (
+        <div className="min-w-0">
+          <label className="block text-xs font-medium text-slate-600">Fecha y hora de la foto
+            <input type="datetime-local" value={foto.fecha} onChange={e => onFecha(e.target.value)}
+              className={`${inp} mt-1 min-w-0 px-1! text-xs`} />
+          </label>
+          {!foto.fecha && <p className="mt-1 text-xs text-amber-700">Esta foto no trae la fecha. Escríbela como sale en su marca de agua.</p>}
+        </div>
       )}
       <textarea rows={5} maxLength={max} value={comentario} onChange={e => onComentario(e.target.value)}
         aria-label={`Comentario: ${label}`} placeholder="Comentario…" className={`${inp} resize-none text-xs`} />
@@ -76,7 +87,8 @@ export function InformeRT({ equipo, rt, onClose }) {
     }
   })
 
-  const conFoto = k => d[k].filter(f => f.foto).map(f => ({ bytes: f.foto.bytes, comentario: f.comentario }))
+  const paraPdf = ({ foto, comentario }) => ({ bytes: foto.bytes, fecha: foto.fecha, comentario })
+  const conFoto = k => d[k].filter(f => f.foto).map(paraPdf)
   const total = conFoto('fotos').length + conFoto('pruebas').length + (d.principal.foto ? 1 : 0)
   const excede = LISTAS.some(([k]) => altoLista(d[k]) > ALTO_LISTA)
   // Solo se rechaza el cambio que agranda una lista que ya no entra: acortar siempre se puede.
@@ -87,7 +99,7 @@ export function InformeRT({ equipo, rt, onClose }) {
 
   const generar = async () => {
     const [{ jsPDF }, arc, marca] = await Promise.all([import('jspdf'), png(logoArc), LOGO_MARCA[equipo.marca] ? png(LOGO_MARCA[equipo.marca]) : null])
-    const pdf = pdfInformeTecnico(jsPDF, { arc, marca }, { ...d, conclusiones: d.conclusiones.join('\n'), recomendaciones: d.recomendaciones.join('\n'), principal: d.principal.foto && { bytes: d.principal.foto.bytes, comentario: d.principal.comentario }, fotos: conFoto('fotos'), pruebas: conFoto('pruebas') })
+    const pdf = pdfInformeTecnico(jsPDF, { arc, marca }, { ...d, conclusiones: d.conclusiones.join('\n'), recomendaciones: d.recomendaciones.join('\n'), principal: d.principal.foto && paraPdf(d.principal), fotos: conFoto('fotos'), pruebas: conFoto('pruebas') })
     return URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }))
   }
   const descargar = () => conAviso(async () => {
@@ -112,6 +124,7 @@ export function InformeRT({ equipo, rt, onClose }) {
   const casilla = (k, f, max, ratio) => (
     <Casillero key={f.id} label={f.label} foto={f.foto} max={max} comentario={f.comentario}
       onFoto={file => poner(file, ratio, foto => cambiar(k, f.id, { foto }))}
+      onFecha={fecha => cambiar(k, f.id, { foto: { ...f.foto, fecha } })}
       onQuitar={() => quitar(k, f)} onComentario={comentario => cambiar(k, f.id, { comentario })} />
   )
   const masFotos = (k, texto, ratio) => (
@@ -147,6 +160,7 @@ export function InformeRT({ equipo, rt, onClose }) {
           <div className={grilla}>
             <Casillero label="Foto principal de la unidad" foto={d.principal.foto} max={MAX.foto}
               comentario={d.principal.comentario} onComentario={comentario => setPrincipal({ comentario })}
+              onFecha={fecha => setPrincipal({ foto: { ...d.principal.foto, fecha } })}
               onQuitar={() => setPrincipal({ foto: null })} onFoto={file => poner(file, RATIO.principal, foto => setPrincipal({ foto }))} />
             {d.fotos.map(f => casilla('fotos', f, MAX.foto, RATIO.foto))}
             {masFotos('fotos', 'Otras fotos (puedes elegir varias)', RATIO.foto)}

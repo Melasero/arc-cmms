@@ -76,7 +76,7 @@ export function ValeSalida({ open, onClose, items, inicial }) {
     setF(i, it ? { codigo: it.codigo, descripcion: it.descripcion, candidatos: [] } : { codigo: v })
   }
 
-  const validas = filas.filter(f => f.codigo.trim() || f.descripcion.trim())
+  const validas = filas.filter(f => f.codigo?.trim() || f.descripcion?.trim())
   const sinCodigo = validas.filter(f => !porNorm.has(normCodigo(f.codigo))).length
   // stock que quedaría por fila, encadenado si el mismo código sale dos veces
   const previa = useMemo(() => {

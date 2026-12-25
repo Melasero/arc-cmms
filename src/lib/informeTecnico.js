@@ -122,11 +122,11 @@ const lineasDe = t => Math.ceil((t.trim().length * 4.3 + (t.match(/\p{Lu}/gu)?.l
 export const altoLista = items => items.reduce((h, t) => h + lineasDe(t) * 11.9 + 4, 0)
 export const ALTO_LISTA = 298 // caja de 314 pt menos su padding de 8
 
-// Proporción ancho/alto de cada casillero: las fotos se recortan al centro al subirlas.
+// Proporción ancho/alto de cada casillero: al subirlas, las fotos se ajustan a ella sin perder la marca de agua (fotoJpeg).
 const X0 = 38.5, ANCHO = 518.28, COL = ANCHO * 0.475
 export const RATIO = { principal: (ANCHO * 0.75) / 280, foto: COL / 164, prueba: ANCHO / 250 }
 
-// d: borrador + { principal?: { bytes, comentario? }, fotos: [{ bytes, comentario }], pruebas: [igual] }; logos: { arc, marca? } en bytes PNG
+// d: borrador + { principal?: { bytes, comentario?, fecha? 'AAAA-MM-DDTHH:mm' }, fotos: [{ bytes, comentario, fecha? }], pruebas: [igual] }; logos: { arc, marca? } en bytes PNG
 export function pdfInformeTecnico(jsPDF, logos, d) {
   const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
   const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight()
@@ -139,7 +139,18 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
     if (raya) pdf.setDrawColor('#000000').setLineWidth(0.8).line(x - w / 2, y + 2, x + w / 2, y + 2)
   }
   const caja = (x, y, w, h) => pdf.setDrawColor('#000000').setLineWidth(1).rect(x, y, w, h)
-  const imagen = (bytes, x, y, w, h) => { pdf.addImage(bytes, 'JPEG', x, y, w, h); caja(x, y, w, h) }
+  // Fecha y hora de la toma, abajo a la derecha: la marca de agua del celular va a la izquierda.
+  const sello = (fecha, derecha, abajo) => {
+    const m = fecha?.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/)
+    if (!m) return
+    const [, a, mes, dia, h, min] = m
+    const txt = `${dia}/${mes}/${a} ${h % 12 || 12}:${min} ${h < 12 ? 'a.m.' : 'p.m.'}`
+    letra(8, true, '#ffffff')
+    const w = pdf.getTextWidth(txt) + 8
+    pdf.setFillColor('#000000').rect(derecha - w - 3, abajo - 16, w, 13, 'F')
+    pdf.text(txt, derecha - 7, abajo - 6.5, { align: 'right' })
+  }
+  const imagen = ({ bytes, fecha }, x, y, w, h) => { pdf.addImage(bytes, 'JPEG', x, y, w, h); caja(x, y, w, h); sello(fecha, x + w, y + h) }
   const logo = (bytes, alias, x, y, w, h, derecha) => {
     const p = pdf.getImageProperties(bytes), k = Math.min(w / p.width, h / p.height)
     pdf.addImage(bytes, 'PNG', derecha ? x + w - p.width * k : x, y + (h - p.height * k) / 2, p.width * k, p.height * k, alias)
@@ -201,7 +212,7 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
   if (d.principal) {
     centrado('UNIDAD INVOLUCRADA', y, 11)
     const w = ANCHO * 0.75, x = (W - w) / 2
-    imagen(d.principal.bytes, x, y + 12, w, 280)
+    imagen(d.principal, x, y + 12, w, 280)
     if (d.principal.comentario?.trim()) comentario(d.principal.comentario, x, y + 296, w, 40)
   }
 
@@ -209,7 +220,7 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
   d.fotos.forEach((f, i) => {
     if (i % 6 === 0) pagina()
     const x = X0 + (i % 2) * (ANCHO - COL), yy = ARRIBA + Math.floor((i % 6) / 2) * 220
-    imagen(f.bytes, x, yy, COL, 164)
+    imagen(f, x, yy, COL, 164)
     comentario(f.comentario, x, yy + 168, COL, 40)
   })
 
@@ -221,7 +232,7 @@ export function pdfInformeTecnico(jsPDF, logos, d) {
       pdf.setDrawColor('#000000').setLineWidth(0.8).line(X0, ARRIBA + 12, X0 + pdf.getTextWidth('PRUEBAS ELECTRONICAS'), ARRIBA + 12)
     }
     const yy = ARRIBA + 24 + (i % 2) * 318
-    imagen(f.bytes, X0, yy, ANCHO, 250)
+    imagen(f, X0, yy, ANCHO, 250)
     comentario(f.comentario, X0, yy + 254, ANCHO, 52)
   })
 

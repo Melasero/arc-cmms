@@ -94,7 +94,8 @@ function HorometroCell({ equipo }) {
     e?.stopPropagation()
     const h = parseFloat(val)
     if (!isNaN(h) && h >= 0 && fecha) {
-      await updateH.mutateAsync({ equipoId: equipo.id, horas: h, fecha })
+      try { await updateH.mutateAsync({ equipoId: equipo.id, horas: h, fecha }) }
+      catch (err) { alert('No se guardó el horómetro: ' + err.message); return }
     }
     setEditing(false)
   }
@@ -836,13 +837,13 @@ function PreparacionPM({ todos, pmCounts, hDia, visible }) {
   }
   const pedirFalta = (e, p, sin) => setAbierta({ equipo: e.id, prellenado: {
     filas: sin.map(f => filaFaltante(f, e, p)), origen: [{ equipo: e.codigo, pm: p.tipo, horometro: Math.round(e.horas_uso ?? 0) }],
-    avisos: sin.flatMap(f => f.viejas.map(v => `${f.cod} ${f.desc} — en la SOLPED N° ${v.numero} del ${v.fecha.split('-').reverse().join('/')}, faltan ${v.falta}`)),
+    avisos: sin.flatMap(f => f.viejas.map(v => `${f.cod} ${f.desc} — en la SOLPED N° ${v.numero} del ${v.fecha?.split('-').reverse().join('/') ?? 'sin fecha'}, faltan ${v.falta}`)),
   } })
   // SOLPED con lo que se acaba en el horizonte: una fila por repuesto con la cantidad para los PM de CUBRE días
   const pedirAcaba = (rs) => setAbierta({ equipo: rs[0].falta.e.id, prellenado: {
     filas: rs.map(r => filaFaltante({ ...r, sin: r.pedir }, { codigo: 'MANTENIMIENTO PROGRAMADO' }, { tipo: `PM de ${CUBRE} días` })),
     origen: [...new Set(rs.flatMap(r => r.pms))].filter(y => y.k === 0).map(y => ({ equipo: y.e.codigo, pm: y.p.tipo, horometro: Math.round(y.e.horas_uso ?? 0) })),
-    avisos: rs.flatMap(r => [...r.viejas.map(v => `${r.cod} ${r.desc} — en la SOLPED N° ${v.numero} del ${v.fecha.split('-').reverse().join('/')}, faltan ${v.falta}`),
+    avisos: rs.flatMap(r => [...r.viejas.map(v => `${r.cod} ${r.desc} — en la SOLPED N° ${v.numero} del ${v.fecha?.split('-').reverse().join('/') ?? 'sin fecha'}, faltan ${v.falta}`),
       ...(solApp ?? []).filter(s => s.cabecera?.emitida === false && s.filas?.some(f => codigoDe(f) && res.vigente(codigoDe(f)) === r.norm)).map(s => `${r.cod} ${r.desc} — ya está en el borrador N° ${s.numero}`)]),
   } })
   const revision = (props) => <RevisionSolped res={res} kits={kits.data} pms={pms} equipo={abierta.equipo} {...props} />

@@ -4,6 +4,7 @@ import { Layout } from './components/layout/Layout'
 import { AuthGate } from './components/AuthGate'
 import { ErrorPantalla } from './components/ErrorPantalla'
 import { Deshacer } from './components/Deshacer'
+import { AvisoError } from './components/AvisoError'
 import Dashboard from './pages/Dashboard'
 import { Equipos } from './pages/Equipos'
 import { OrdenesTrabajo } from './pages/OrdenesTrabajo'
@@ -61,6 +62,7 @@ export default function App() {
         </Routes>
       </BrowserRouter>
       <Deshacer />
+      <AvisoError />
       </AuthGate>
     </QueryClientProvider>
     </ErrorPantalla>

@@ -332,8 +332,10 @@ function FormOT({ e, nombre, onOk }) {
       horometro_cierre: isNaN(h) ? null : h,
     })
     // El horómetro de la OT también actualiza el del equipo si es mayor
-    if (!isNaN(h) && h > (e.horas_uso ?? 0)) await upd.mutateAsync({ equipoId: e.id, horas: h, fecha: hoy() })
-    onOk(`OT creada (${f.terminada ? 'cerrada' : 'abierta'})`)
+    // (la OT ya está guardada: si esto falla no se deja reintentar todo, porque la duplicaría)
+    let falta = ''
+    if (!isNaN(h) && h > (e.horas_uso ?? 0)) await upd.mutateAsync({ equipoId: e.id, horas: h, fecha: hoy() }).catch(() => { falta = '. Falta el horómetro: regístralo aparte' })
+    onOk(`OT creada (${f.terminada ? 'cerrada' : 'abierta'})${falta}`)
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
@@ -1497,7 +1499,7 @@ export default function Campo({ perfil }) {
         {modo === 'vivo' && <OperativosEnVivo puedeMarcar={!ops} />}
         {modo === 'relevos' && (ops ? <RelevosLista soloVer /> : <><RelevosLista /><FormObs modo={modo} equipos={equipos} nombre={nombre} onOk={(m) => { setOk(m) }} /></>)}
         {modo === 'repuestos' && <Repuestos />}
-        {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={onOk} /><HerramientasLista /></>}
+        {modo === 'herramientas' && <><FormObs modo={modo} nombre={nombre} onOk={setOk} /><HerramientasLista /></>}
         {modo === 'galeria' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => ops || o.area !== 'operaciones'} />}
         {modo === 'obs_operadores' && <GaleriaObs fuera={new Set(equipos.filter(inop).map(e => e.id))} incluir={o => o.area === 'operaciones'} />}
         {modo === 'almacen' && <BuscarAlmacen inicial={buscado} />}

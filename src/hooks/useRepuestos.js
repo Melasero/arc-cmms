@@ -696,7 +696,7 @@ export function useItemsAlmacen() {
       if (it) Object.assign(it, { critico: c.part_number, imagen: c.imagen ?? it.imagen, gds: c.imagen ? null : it.gds })
       else porNorm.set(c.part_number, { key: c.part_number, codigo: c.part_number, codigo_norm: c.part_number, descripcion: c.descripcion, stock: c.stock, ubicacion: c.ubicacion, imagen: c.imagen, critico: c.part_number, gds: null })
     }
-    return [...porNorm.values()].sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.descripcion.localeCompare(b.descripcion))
+    return [...porNorm.values()].sort((a, b) => (b.stock > 0) - (a.stock > 0) || (a.descripcion ?? '').localeCompare(b.descripcion ?? ''))
   }, [alm.data, criticos, gds.data])
   return { items, isLoading: crit.isLoading || gds.isLoading || alm.isLoading, error: crit.error || gds.error || alm.error }
 }

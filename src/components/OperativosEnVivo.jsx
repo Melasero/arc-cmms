@@ -69,12 +69,13 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
     if (!files?.length) return
     setSubiendoFoto(true)
     try { const urls = await Promise.all([...files].map(uploadFotoObs)); setFotosFalla(f => [...f, ...urls]) }
-    catch { /* silencioso */ } finally { setSubiendoFoto(false) }
+    catch (x) { alert('No se subió la foto: ' + x.message) } finally { setSubiendoFoto(false) }
   }
   const confirmarFalla = () => {
     if (!nuevaFalla.trim() && !fotosFalla.length) return
-    crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: fotosFalla })
-    setAgregando(false); setNuevaFalla(''); setFotosFalla([])
+    crearRelevo.mutate({ equipoCodigo: e.codigo, nota: nuevaFalla.trim(), fotos: fotosFalla }, {
+      onSuccess: () => { setAgregando(false); setNuevaFalla(''); setFotosFalla([]) },
+    })
   }
   const qc = useQueryClient()
   const [destino, setDestino] = useState(null)
@@ -105,13 +106,14 @@ function Tarjeta({ e, ahora, puedeMarcar, relevos }) {
     if (!files?.length) return
     setSubiendoEdit(true)
     try { const urls = await Promise.all([...files].map(uploadFotoObs)); setFotosEdit(f => [...f, ...urls]) }
-    catch { /* silencioso */ } finally { setSubiendoEdit(false) }
+    catch (x) { alert('No se subió la foto: ' + x.message) } finally { setSubiendoEdit(false) }
   }
   const abrirEdit = () => { setMotivoEdit(e.motivo_inop || ''); setTecnicoEdit(e.tecnico_inop || ''); setFotosEdit([]); setEditando(true); setTimeout(() => inpRef.current?.focus(), 50) }
   const cancelarEdit = () => { setEditando(false); setFotosEdit([]) }
   const guardarEdit = async () => {
     setGuardando(true)
-    await supabase.from('equipos').update({ motivo_inop: motivoEdit.trim() || null, tecnico_inop: tecnicoEdit.trim() || null }).eq('id', e.id)
+    const { error } = await supabase.from('equipos').update({ motivo_inop: motivoEdit.trim() || null, tecnico_inop: tecnicoEdit.trim() || null }).eq('id', e.id)
+    if (error) { setGuardando(false); alert('No se guardó: ' + error.message); return }
     // si tomó fotos, las guarda como relevo adjunto
     if (fotosEdit.length) crearRelevo.mutate({ equipoCodigo: e.codigo, nota: motivoEdit.trim() || 'Foto adjunta', fotos: fotosEdit })
     qc.invalidateQueries({ queryKey: ['equipos'] })

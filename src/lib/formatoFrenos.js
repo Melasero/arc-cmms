@@ -35,14 +35,20 @@ export const FOTOS = [
   { rid: 'rId3', label: 'Calibración sensor de carga' },
 ]
 
-// Foto → JPEG con su tamaño, para encajarla en la casilla. Con `ratio` (ancho/alto) la recorta al centro.
+// Foto → JPEG con su tamaño, para encajarla en la casilla. Con `ratio` (ancho/alto) sale en esa proporción:
+// si llenar la casilla pierde hasta 15 %, se recorta abajo a la izquierda (ahí va la marca de agua); si no, entra entera sobre blanco.
 export async function fotoJpeg(file, max = 1280, ratio) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const w = ratio ? Math.min(bmp.width, bmp.height * ratio) : bmp.width, h = ratio ? w / ratio : bmp.height
-  const k = Math.min(1, max / Math.max(w, h))
+  const llena = ratio && Math.min(bmp.width / bmp.height / ratio, (ratio * bmp.height) / bmp.width) >= 0.85
+  const w = llena ? Math.min(bmp.width, bmp.height * ratio) : bmp.width, h = llena ? w / ratio : bmp.height
+  const W = ratio ? Math.max(w, h * ratio) : w, H = ratio ? W / ratio : h
+  const k = Math.min(1, max / Math.max(W, H))
   const cv = document.createElement('canvas')
-  cv.width = Math.round(w * k); cv.height = Math.round(h * k)
-  cv.getContext('2d').drawImage(bmp, (bmp.width - w) / 2, (bmp.height - h) / 2, w, h, 0, 0, cv.width, cv.height)
+  cv.width = Math.round(W * k); cv.height = Math.round(H * k)
+  const ctx = cv.getContext('2d')
+  if (ratio) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height) }
+  const dw = cv.width * (w / W), dh = cv.height * (h / H)
+  ctx.drawImage(bmp, 0, bmp.height - h, w, h, (cv.width - dw) / 2, (cv.height - dh) / 2, dw, dh)
   const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.8))
   return { bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }
 }

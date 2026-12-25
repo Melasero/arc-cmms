@@ -273,7 +273,7 @@ export function Equipos() {
               text='Presiona "Nuevo Equipo" para agregar el primero'
             />
           ) : (
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 text-left">
