@@ -946,15 +946,15 @@ function PedidoLlantas() {
   const { data: stock, error: errStock } = useNeuStock()
   const llantas = Object.fromEntries(Object.keys(TITULO_TIPO).map(t => [t, { desc: TIPOS_LLANTA[t].pedido }]))
   const { precioDe, listo, error: errPrecio } = usePrecios(Object.values(llantas))
-  if (error) return <p className="self-center text-sm text-red-700">No se pudo leer las SOLPED: {error.message}</p>
-  if (!data) return <p className="self-center text-sm text-slate-500">Buscando pedidos de llantas...</p>
+  if (error) return <p className="text-sm text-red-700">No se pudo leer las SOLPED: {error.message}</p>
+  if (!data) return <p className="text-sm text-slate-500">Buscando pedidos de llantas...</p>
   const hoy = new Date().toLocaleDateString('sv-SE')
   const hDia = (e) => sim.uso[e.id] ?? horasDia(e.linea).prom
   const fallo = errSim || errStock
   const conCosto = listo && !errPrecio
   const conPedido = [] // tipos con algo que costear: ahí hace falta su precio
   return (
-    <div className="min-w-0 basis-full">
+    <div>
     {fallo && <p className="mb-2 text-sm text-red-700">No se pudo calcular cuándo pedir llantas: {fallo.message}</p>}
     <ul className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 xl:grid-cols-4" aria-label="Pedido de llantas">
       {Object.entries(TITULO_TIPO).map(([tipo, titulo]) => {
@@ -1073,7 +1073,7 @@ export default function Neumaticos() {
 
       <StockNeu />
 
-      <div className="mb-4 flex flex-wrap items-start gap-3">
+      <div className="mb-4">
       <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Cocada a mostrar">
         {[[false, 'Medido', Gauge], [true, 'Simulado a hoy', TrendingDown]].map(([v, t, Icon]) => (
           <button key={t} type="button" aria-pressed={simulado === v} onClick={() => setSimulado(v)}
@@ -1082,7 +1082,6 @@ export default function Neumaticos() {
           </button>
         ))}
       </div>
-      <PedidoLlantas />
       </div>
       {simulado && <NotaSimulado sim={sim} error={errSim} />}
 
@@ -1146,6 +1145,8 @@ export default function Neumaticos() {
           {lista.map(m => <EquipoNeu key={m.id} row={m} simulado={simulado && !!sim} onSelect={() => setDetalle(m)} />)}
         </div>
       )}
+
+      <div className="mt-6"><PedidoLlantas /></div>
 
       {/* Modal detalle */}
       <Modal
