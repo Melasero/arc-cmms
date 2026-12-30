@@ -850,7 +850,7 @@ function PreparacionPM({ todos, pmCounts, hDia, visible }) {
   const cerca = lista.filter(x => x.p.horasRest <= 150) // críticos y próximos; el resto, con el botón
   const hayMas = cerca.length > 0 && cerca.length < lista.length
   return (
-    <section className="mb-5" aria-labelledby="prep-pm">
+    <section className="mt-6" aria-labelledby="prep-pm">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
         <h2 id="prep-pm" className="text-sm font-bold text-slate-800">Repuestos del próximo PM</h2>
         <p className="text-xs text-slate-600">{Object.entries(PREPARACION).map(([k, v]) => `${v.txt}: ${lista.filter(x => x.estado === k).length}`).join(' · ')}
@@ -998,11 +998,11 @@ export default function Mantenimiento() {
         <PlanMensual equipos={equipos} hechos={pmHechos} pmCounts={pmCounts} pmBase={pmBase} busqueda={busqueda} />
       )}
       {!isLoading && !error && !mensual && (
-        <PreparacionPM todos={todos} pmCounts={pmCounts} hDia={hDia} visible={(e, p) => equipos.includes(e) && (linea === 'todas' || e.linea === linea)
-          && (!filtro || nivelDe(p.horasRest) === filtro) && e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase())} />
+        <TablaLinea equipos={equipos} hDia={hDia} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
       )}
       {!isLoading && !error && !mensual && (
-        <TablaLinea equipos={equipos} hDia={hDia} pmCounts={pmCounts} pmBase={pmBase} pmFechas={pmFechas} linea={linea} filtro={filtro} busqueda={busqueda} />
+        <PreparacionPM todos={todos} pmCounts={pmCounts} hDia={hDia} visible={(e, p) => equipos.includes(e) && (linea === 'todas' || e.linea === linea)
+          && (!filtro || nivelDe(p.horasRest) === filtro) && e.codigo.toLowerCase().includes(busqueda.trim().toLowerCase())} />
       )}
     </div>
   )

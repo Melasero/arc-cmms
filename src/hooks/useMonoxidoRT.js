@@ -99,6 +99,22 @@ export function useRegistrarMonoxido() {
   })
 }
 
+export function useEditarFechaMonoxido() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, fecha }) => {
+      const { data, error } = await supabase.from('monoxido_registros')
+        .update({ fecha: new Date(fecha + 'T12:00:00').toISOString() }).eq('id', id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('la base no permitió editar el registro')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['monoxido_registros'] })
+      qc.invalidateQueries({ queryKey: ['monoxido_historial'] })
+    },
+  })
+}
+
 // ── Revisiones Técnicas ───────────────────────────────────────
 
 export function useRevisionesTecnicas() {

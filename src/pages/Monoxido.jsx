@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Plus, X, Wind, Search, Printer } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Plus, X, Wind, Search, Printer, Pencil } from 'lucide-react'
 import { FormatoMonoxido } from '../components/monoxido/FormatoMonoxido'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -7,7 +7,7 @@ import { Button } from '../components/ui/Button'
 import { FlechaOrden } from '../components/ui/FlechaOrden'
 import { SURFACE, KpiCard, EmptyState, StatusDot } from '../components/ui/Card'
 import {
-  useMonoxido, useHistorialMonoxido, useRegistrarMonoxido,
+  useMonoxido, useHistorialMonoxido, useRegistrarMonoxido, useEditarFechaMonoxido,
   MONOXIDO_INTERVALO, estadoIntervalo, diasDesde, porVencer,
 } from '../hooks/useMonoxidoRT'
 
@@ -24,13 +24,24 @@ function EstadoBadge({ estado }) {
   return <StatusDot tone={tone}>{label}</StatusDot>
 }
 
+// Fechas 'AAAA-MM-DD' en hora local (toISOString correría el día); '' si el input está vacío o a medias
+const aDia = d => `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+function sumarDias(dia, n) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return ''
+  const d = new Date(dia + 'T12:00:00')
+  d.setDate(d.getDate() + n)
+  return aDia(d)
+}
+
 // Modal para registrar nueva medición
 function ModalRegistrar({ equipo, onClose }) {
   const [form, setForm] = useState({ fecha: new Date().toLocaleDateString('sv'), aprobado: true })
   const registrar = useRegistrarMonoxido()
+  const [hoy] = useState(() => aDia(new Date()))
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (form.fecha > hoy) return
     await registrar.mutateAsync({
       equipoId: equipo.id,
       fecha: form.fecha,
@@ -46,7 +57,7 @@ function ModalRegistrar({ equipo, onClose }) {
 
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">Fecha de medición</label>
-          <input type="date" required value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
+          <input type="date" required min="2020-01-01" max={hoy} value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
         </div>
 
@@ -71,6 +82,75 @@ function ModalRegistrar({ equipo, onClose }) {
         </div>
       </form>
     </Modal>
+  )
+}
+
+// Modal para corregir la fecha del último control: vence = control + intervalo
+function ModalEditarFecha({ equipo, ultimo, foco, onClose }) {
+  const original = aDia(new Date(ultimo.fecha))
+  const [control, setControl] = useState(original)
+  const editar = useEditarFechaMonoxido()
+  const { data: historial = [] } = useHistorialMonoxido(equipo.id)
+  const [hoy] = useState(() => aDia(new Date()))
+  // Si queda otro control más reciente que la fecha corregida, la fila mostrará ese
+  const posterior = control && historial.find(h => h.id !== ultimo.id && aDia(new Date(h.fecha)) > control)
+  const bloqueado = !control || control === original || editar.isPending
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    if (bloqueado || control > hoy) return
+    editar.mutate({ id: ultimo.id, fecha: control }, { onSuccess: onClose })
+  }
+
+  const inputCls = 'w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500'
+
+  return (
+    <Modal open onClose={onClose} title={`Corregir fecha — ${equipo.codigo}`}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <p className="text-sm text-slate-500">{equipo.nombre}</p>
+
+        <label className="block text-xs font-medium text-slate-700">
+          <span className="block mb-1">Último control</span>
+          <input type="date" required min="2020-01-01" autoFocus={foco === 'control'} max={hoy} value={control}
+            onChange={e => setControl(e.target.value)} className={inputCls} />
+        </label>
+
+        <label className="block text-xs font-medium text-slate-700">
+          <span className="block mb-1">Vence ({MONOXIDO_INTERVALO} días después)</span>
+          <input type="date" required min="2020-01-01" autoFocus={foco === 'vence'} max={sumarDias(hoy, MONOXIDO_INTERVALO)}
+            value={sumarDias(control, MONOXIDO_INTERVALO)}
+            onChange={e => setControl(sumarDias(e.target.value, -MONOXIDO_INTERVALO))} className={inputCls} />
+        </label>
+
+        {posterior && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Hay otro control del {new Date(posterior.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })},
+            posterior a esta fecha: la fila mostrará ese.
+          </p>
+        )}
+        {editar.error && <p role="alert" className="text-sm text-red-600">No se pudo guardar: {editar.error.message}</p>}
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onClick={onClose}
+            className="px-4 py-2 text-sm text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">
+            Cancelar
+          </button>
+          <button type="submit" disabled={bloqueado}
+            className="px-4 py-2 text-sm text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
+            {editar.isPending ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function BotonEditar({ label, onClick }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label}
+      className="p-1 rounded-md text-slate-500 hover:text-emerald-700 hover:bg-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+      <Pencil size={13} />
+    </button>
   )
 }
 
@@ -126,6 +206,7 @@ function ModalHistorial({ equipo, onClose }) {
 function EquipoCard({ equipo, ultimo }) {
   const [modalReg, setModalReg] = useState(false)
   const [modalHist, setModalHist] = useState(false)
+  const [editar, setEditar] = useState(null) // 'control' | 'vence'
 
   const dias = ultimo ? diasDesde(ultimo.fecha) : null
   const estado = estadoIntervalo(dias, MONOXIDO_INTERVALO)
@@ -164,7 +245,12 @@ function EquipoCard({ equipo, ultimo }) {
         {/* Último control */}
         <div className="w-28 shrink-0">
           {fechaUltimaStr
-            ? <p className="text-sm text-slate-700 tabular-nums">{fechaUltimaStr}</p>
+            ? (
+              <div className="flex items-center gap-1">
+                <p className="text-sm text-slate-700 tabular-nums">{fechaUltimaStr}</p>
+                <BotonEditar label={`Editar último control de ${equipo.codigo}`} onClick={() => setEditar('control')} />
+              </div>
+            )
             : <p className="text-xs text-slate-500 italic">Sin registro</p>}
           {dias !== null && <p className="text-xs text-slate-500 tabular-nums">{Math.round(dias)}d atrás</p>}
         </div>
@@ -172,9 +258,14 @@ function EquipoCard({ equipo, ultimo }) {
         {/* Vence */}
         <div className="w-28 shrink-0">
           {fechaVencStr
-            ? <p className={`text-sm font-medium tabular-nums ${diasRestantes !== null && diasRestantes <= 0 ? 'text-red-600' : diasRestantes !== null && diasRestantes <= 3 ? 'text-amber-600' : 'text-slate-700'}`}>
-                {fechaVencStr}
-              </p>
+            ? (
+              <div className="flex items-center gap-1">
+                <p className={`text-sm font-medium tabular-nums ${diasRestantes !== null && diasRestantes <= 0 ? 'text-red-600' : diasRestantes !== null && diasRestantes <= 3 ? 'text-amber-600' : 'text-slate-700'}`}>
+                  {fechaVencStr}
+                </p>
+                <BotonEditar label={`Editar vencimiento de ${equipo.codigo}`} onClick={() => setEditar('vence')} />
+              </div>
+            )
             : <p className="text-xs text-slate-500">—</p>}
           {fechaVencStr && <p className="text-[12px] text-slate-500">vence</p>}
         </div>
@@ -214,6 +305,7 @@ function EquipoCard({ equipo, ultimo }) {
       </div>
 
       {modalReg && <ModalRegistrar equipo={equipo} onClose={() => setModalReg(false)} />}
+      {editar && ultimo && <ModalEditarFecha equipo={equipo} ultimo={ultimo} foco={editar} onClose={() => setEditar(null)} />}
       {modalHist && <ModalHistorial equipo={equipo} onClose={() => setModalHist(false)} />}
     </>
   )
